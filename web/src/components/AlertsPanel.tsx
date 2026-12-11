@@ -2,6 +2,8 @@ import { AlertOctagon, Check, CircleHelp, Download, Eye, FileText, RotateCcw, Se
 import { useEffect, useRef, useState } from "react";
 import { ReportIncident } from "./Governance";
 import { Alert, AlertContext, api, Assessment, BeforeInfo, CLASS_COLOUR, CLASS_LABEL, CLASSES, Context, can, pct, REVIEW_LABEL, ReviewEntry, Reviews, ReviewStatus, tileNo, titleCase, User } from "../api";
+import { agents } from "../api";
+import { AgentButton } from "./Agents";
 
 interface Props {
   assessment: Assessment | null; loading: boolean; onAlert: (a: Alert) => void;
@@ -190,6 +192,7 @@ export default function AlertsPanel({ assessment: a, loading, onAlert, alertId, 
           <div className="actions">
             <a className="button" href={api.reportUrl(a.id, "html")} target="_blank" rel="noreferrer"><FileText size={16} aria-hidden />Situation report</a>
             <a className="button ghost" href={api.reportUrl(a.id, "md")} download><Download size={16} aria-hidden />Markdown</a>
+            <AgentButton label="Draft with AI" title="The situation-report drafter writes a draft from the stored results; every number is checked, and you decide" start={() => agents.draftReport(a.id)} />
           </div>
         )}
       </section>

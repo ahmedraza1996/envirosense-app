@@ -34,6 +34,12 @@ LIMITS = {
     "live_precision_window": (30.0, 5.0, 500.0, "Number of recent decided alerts the live precision uses"),
     "drift_ratio": (2.0, 1.1, 10.0, "Incident when the share of unusual uploads grows by this factor"),
     "rubber_stamp_seconds": (5.0, 1.0, 60.0, "A confirmation faster than this (s) counts as a possible rubber stamp"),
+    "agents_enabled": (1.0, 0.0, 1.0, "Agents may run (1) or not (0)"),
+    "agent_daily_token_cap": (2000000.0, 10000.0, 50000000.0, "Incident, and no more agent runs that day, above this many tokens per day"),
+    "agent_check_fail_rate": (0.1, 0.0, 1.0, "Incident when more than this share of recent agent runs failed their checks"),
+    "agent_check_window": (20.0, 5.0, 200.0, "Number of recent agent runs the check-failure rate uses"),
+    "agent_unedited_share": (0.8, 0.1, 1.0, "Possible over-reliance when more than this share of recent drafts were accepted unedited"),
+    "agent_quick_accept_seconds": (20.0, 1.0, 600.0, "An agent output accepted faster than this (s) counts as a possible rubber stamp"),
 }
 DEFAULTS = {k: v[0] for k, v in LIMITS.items()}
 

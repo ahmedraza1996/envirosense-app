@@ -9,6 +9,9 @@ see damage on the image and on the street map, raise area alerts, review and exp
   situation report, facilities and roads from OpenStreetMap around each alert.
 - **Maps:** image view and street-map view with outlines on pixel edges, north-up images for rotated grids, image opacity slider.
 - **Events:** all tiles of a disaster on one map, ranked.
+- **Agents:** a report drafter, an incident investigator and an audit assistant (A2A services) that read only through a read-only MCP tool
+  server; every number they write is checked against the recorded tool results, and a person accepts, edits or rejects each output. They use
+  any OpenAI-compatible language model (see below).
 - **Governance:** `governance/` documents (intended use, risk register, control matrix, decision log, datasheet, model cards); approved default model; hash-chained audit log; named reviewers with history, reasons and retraction; provenance and quality flags on every new assessment.
 
 - `api/`: FastAPI backend. Engines reuse the training code, so the app runs exactly the evaluated models
@@ -36,14 +39,34 @@ sh app/scripts/db_docker.sh                                   # 1. database in D
 (cd app && uv run alembic -c alembic.ini upgrade head)        # 2. create the tables
 sh app/scripts/setup_node.sh                                  # 3. Node 22 inside the project (once)
 (cd app/web && PATH="../../.cache/node/bin:$PATH" npm ci && PATH="../../.cache/node/bin:$PATH" npm run build)   # 4. build the web pages
-uv run uvicorn app.api.main:app --host 127.0.0.1 --port 8000  # 5. start
+cp app/.env.example app/.env && chmod 600 app/.env            # 5. settings: language model for the agents, demo accounts, admin
+uv run uvicorn app.api.main:app --host 127.0.0.1 --port 8000  # 6. start
 ```
 Open http://127.0.0.1:8000 and pick one of the demo accounts on the sign-in page (password `abc12345`; see `docs/operations.md`).
 Uploads work with any before/after pair, for example the folders in `demo_set/`. The **Events** page also needs the xBD dataset in `data/`.
 
-Next time only step 5 is needed (Docker Desktop must be running). Tests: `uv run python -m pytest app/tests -q`.
+Next time only step 6 is needed (Docker Desktop must be running). Tests: `uv run python -m pytest app/tests -q`.
 
-**Before any real use:** start with `ENVIROSENSE_DEMO_ACCOUNTS=0` so the shared demo password is switched off.
+**Before any real use:** set `ENVIROSENSE_DEMO_ACCOUNTS=0` in `app/.env` so the shared demo password is switched off.
+
+## Language model for the agents
+The agents call any **OpenAI-compatible** chat-completions server with the official `openai` client: our GPUStack server, vLLM, SGLang,
+Ollama, LM Studio, OpenRouter or OpenAI. Set it in `app/.env` (template: [`.env.example`](.env.example)):
+
+| Setting | What it is |
+| --- | --- |
+| `LLM_BASE_URL` | base URL ending in `/v1`, for example `https://api.openai.com/v1` or `http://127.0.0.1:11434/v1` (Ollama) |
+| `LLM_API_KEY` | the key; any text for a local server without keys |
+| `MODEL_NAME` | main model; needs tool calling and JSON-schema output |
+| `AGENT_MODEL_FAST` | cheaper model for short steps (may be the same) |
+| `GUARD_MODEL` | model that flags prompt injection in untrusted text |
+| `LLM_FLAVOUR` | `vllm` (GPUStack, vLLM, SGLang; default), `openai`, or `basic` (Ollama, LM Studio, OpenRouter, others): which optional fields are sent |
+
+The older names `GPUSTACK_BASE_URL` and `GPUSTACK_API_KEY` still work. Then, from the project root:
+```sh
+sh app/scripts/agents.sh start      # MCP tool server :8104 and the three A2A agents :8101-8103 on 127.0.0.1 (stop | status)
+```
+A new agent version runs only after two administrators release it on the **Agents** page. The rest of the app works without a language model.
 
 ## On the project server
 ```sh

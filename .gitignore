@@ -3,3 +3,8 @@ web/dist/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# local secrets (never commit)
+.env
+.env.*
+!.env.example

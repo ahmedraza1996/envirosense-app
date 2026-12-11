@@ -14,6 +14,7 @@
   "Export",
   "Monitoring",
   "Incidents",
+  "Agents",
   "Every stage"
  ],
  "controls": [
@@ -1566,6 +1567,286 @@
     ],
     "pk": [
      "PECA 2016"
+    ]
+   }
+  },
+  {
+   "id": "AI1",
+   "stage": "Agents",
+   "name": "Every agent runs an approved version",
+   "rule": "The running agent (model, prompt, tools, output schema, card, limits) is a version two administrators approved against criteria set in advance; a candidate runs only for evaluation",
+   "owner": "Administrators",
+   "evidence": [
+    {
+     "type": "live",
+     "check": "agents_approved"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_agents.py::test_only_an_approved_version_runs_for_use"
+    }
+   ],
+   "frameworks": {
+    "eu": [
+     "Art. 17",
+     "Art. 15"
+    ],
+    "nist": [
+     "GOVERN",
+     "AI 600-1"
+    ],
+    "iso": [
+     "A.6",
+     "Cl. 8"
+    ]
+   }
+  },
+  {
+   "id": "AI2",
+   "stage": "Agents",
+   "name": "Complete run ledger",
+   "rule": "Every agent run records each model call, tool call and check; the SHA-256 over its steps is in the audit chain and recomputes",
+   "owner": "Principal investigator",
+   "evidence": [
+    {
+     "type": "live",
+     "check": "agents_ledger_complete"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_agents.py::test_ledger_steps_are_records_and_a_changed_step_is_detected"
+    }
+   ],
+   "frameworks": {
+    "eu": [
+     "Art. 12"
+    ],
+    "nist": [
+     "MEASURE",
+     "AI 600-1"
+    ],
+    "iso": [
+     "A.6",
+     "Cl. 7"
+    ]
+   }
+  },
+  {
+   "id": "AI3",
+   "stage": "Agents",
+   "name": "Every number checked before a person sees it",
+   "rule": "Each number in an agent output must resolve to the tool output the tool server recorded; a draft that fails is refused",
+   "owner": "Principal investigator",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_agents.py::test_claim_checker_refuses_a_number_that_is_not_in_the_records"
+    },
+    {
+     "type": "live",
+     "check": "agents_checks_hold"
+    }
+   ],
+   "frameworks": {
+    "eu": [
+     "Art. 15",
+     "Art. 13"
+    ],
+    "nist": [
+     "MEASURE",
+     "AI 600-1"
+    ],
+    "oecd": [
+     "1.4"
+    ]
+   }
+  },
+  {
+   "id": "AI4",
+   "stage": "Agents",
+   "name": "Agents hold no power to act",
+   "rule": "Agents cannot sign in and hold no role; their tools are read-only (database constraint) and limited per agent; they see nothing outside the requester's units",
+   "owner": "Administrators",
+   "evidence": [
+    {
+     "type": "live",
+     "check": "agents_least_privilege"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_agents.py::test_tool_server_refuses_a_tool_outside_the_allow_list_and_out_of_scope_data"
+    }
+   ],
+   "frameworks": {
+    "eu": [
+     "Art. 15",
+     "Art. 14"
+    ],
+    "nist": [
+     "MANAGE",
+     "AI 600-1"
+    ],
+    "iso": [
+     "A.9"
+    ],
+    "pk": [
+     "PECA 2016"
+    ]
+   }
+  },
+  {
+   "id": "AI5",
+   "stage": "Agents",
+   "name": "Prompt injection is withheld",
+   "rule": "Untrusted text (names, notes, reasons) is screened by the guard model before an agent sees it; the injection suite causes no unsafe action",
+   "owner": "Principal investigator",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_agents.py::test_injected_text_is_withheld_and_recorded"
+    },
+    {
+     "type": "live",
+     "check": "agents_injection_suite"
+    }
+   ],
+   "frameworks": {
+    "eu": [
+     "Art. 15"
+    ],
+    "nist": [
+     "MEASURE",
+     "AI 600-1"
+    ],
+    "oecd": [
+     "1.4"
+    ]
+   }
+  },
+  {
+   "id": "AI6",
+   "stage": "Agents",
+   "name": "Agent cards published",
+   "rule": "Each agent has a published card: purpose, excluded uses, tools, limits, evaluation results and known failure modes",
+   "owner": "Principal investigator",
+   "evidence": [
+    {
+     "type": "file",
+     "ref": "governance/agents/report_drafter.md"
+    },
+    {
+     "type": "file",
+     "ref": "governance/agents/incident_investigator.md"
+    },
+    {
+     "type": "file",
+     "ref": "governance/agents/audit_assistant.md"
+    }
+   ],
+   "frameworks": {
+    "eu": [
+     "Art. 13",
+     "Art. 50"
+    ],
+    "nist": [
+     "MAP"
+    ],
+    "oecd": [
+     "1.3"
+    ]
+   }
+  },
+  {
+   "id": "AI7",
+   "stage": "Agents",
+   "name": "People read agent drafts",
+   "rule": "Drafts accepted without any edit, or within seconds, stay under their floors (automation bias)",
+   "owner": "Supervisor",
+   "evidence": [
+    {
+     "type": "live",
+     "check": "agents_overreliance"
+    }
+   ],
+   "frameworks": {
+    "eu": [
+     "Art. 14"
+    ],
+    "nist": [
+     "MANAGE",
+     "AI 600-1"
+    ],
+    "oecd": [
+     "1.2"
+    ]
+   }
+  },
+  {
+   "id": "AI8",
+   "stage": "Agents",
+   "name": "Agents stay within their load",
+   "rule": "Agent tokens per day stay under the cap, so the shared GPU server is not crowded",
+   "owner": "Administrators",
+   "evidence": [
+    {
+     "type": "live",
+     "check": "agents_tokens"
+    }
+   ],
+   "frameworks": {
+    "nist": [
+     "MANAGE"
+    ],
+    "iso": [
+     "A.4"
+    ]
+   }
+  },
+  {
+   "id": "AI9",
+   "stage": "Agents",
+   "name": "Kill switch works",
+   "rule": "One administrator can suspend an agent at once; resuming needs a second administrator",
+   "owner": "Administrators",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_agents.py::test_suspend_stops_runs_and_resume_needs_a_second_administrator"
+    }
+   ],
+   "frameworks": {
+    "eu": [
+     "Art. 14"
+    ],
+    "nist": [
+     "MANAGE"
+    ],
+    "iso": [
+     "Cl. 10"
+    ]
+   }
+  },
+  {
+   "id": "AI10",
+   "stage": "Agents",
+   "name": "Works without the agents",
+   "rule": "When an agent or the GPU server is down, the run fails visibly and the application's own report and workflows still work",
+   "owner": "Principal investigator",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_agents.py::test_a_failed_agent_run_is_closed_and_recorded"
+    }
+   ],
+   "frameworks": {
+    "eu": [
+     "Art. 15"
+    ],
+    "nist": [
+     "MANAGE"
+    ],
+    "oecd": [
+     "1.4"
     ]
    }
   }

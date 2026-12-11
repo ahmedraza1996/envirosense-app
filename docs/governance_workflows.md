@@ -598,3 +598,96 @@ flowchart TD
   H -- yes --> I(["Incidents, risks or decisions; fixed and re-checked"])
   H -- no --> J(["Recorded: internal_audit_date.md"])
 ```
+
+## 16. Agents (report drafter, incident investigator, audit assistant)
+
+Three AI agents draft, investigate and prepare audits. They are governed like the damage model, and more tightly in one respect: they never act.
+Design and the governance case: `docs/agentic_ai_plan.md`; agent cards: `governance/agents/`.
+
+**How a run works**
+
+1. A person asks: an approving officer drafts a report, an incident manager starts an investigation, or the monitoring starts one for a new incident.
+   An auditor prepares the audit.
+2. The **gateway** in the application checks that agents may run:
+   - switched on;
+   - not suspended;
+   - under the daily token cap;
+   - the running agent is the **approved version** (an evaluation run may use a candidate).
+
+   It opens a run in the ledger and issues the run's token. The token is Ed25519-signed and names the agent, the run and the person. Only the gateway
+   holds the private key.
+3. The gateway sends the task over **A2A 1.0** after verifying the agent's **signed Agent Card**. The agent's server refuses any call without a valid
+   token for that agent.
+4. The agent calls tools through the **tool server (MCP)**, the only way to EnviroSense data. For every call the tool server:
+   - checks the token, the run and the agent's allow-list;
+   - runs the tool as the requesting person (their units only);
+   - passes untrusted text through the **guard model**, withholding and recording anything flagged;
+   - replaces every name with a **pseudonym**;
+   - writes the call and its output to the ledger.
+5. The agent answers as strict JSON. Every sentence lists the claims behind its numbers: a step id and a field path.
+6. The gateway records the agent's model calls and **checks** the answer:
+   - every number against the value the tool server recorded;
+   - privacy;
+   - the agent's rules.
+
+   A refused answer goes back once with the reasons. The run closes with its checks, its tokens and the SHA-256 over all its steps, which also goes into
+   the hash-chained audit log.
+7. A **person decides** on a run that passed: accept, edit then accept, or reject with a reason. The time taken and the size of the edits are
+   recorded. Only then does anything happen:
+   - a report is issued (an export);
+   - an investigation is added to the incident as a note;
+   - an audit is signed and written to `governance/records/`.
+
+**Decisions and who takes them**
+
+| Decision | Who | Held by |
+| --- | --- | --- |
+| Release an agent version | An administrator files; a second approves; a closed release gate needs a written exception | Approval workflow (database), decision log |
+| Suspend an agent | Any one administrator (safer needs one person) | Gateway; audit log; decision log |
+| Resume an agent | An administrator files; a second approves | Approval workflow |
+| Accept a draft report | Approving officer (export) | Gateway; audit log (export) |
+| Accept an investigation | Incident manager (incident_manage) | Gateway; incident note |
+| Sign the internal audit | Auditor (audit) | Gateway; `internal_audit_*.md`; decision log |
+| What an agent may call | Migration only (tools are read-only by a database constraint) | `agt.tools`, `agt.agent_tools` |
+
+**Records** (schema `agt`):
+- runs, steps, claims and output decisions. Steps, claims and decisions can never be changed; a run is frozen once it ends.
+- versions, fixed by the hashes of model, prompt, tools, output schema, card and limits.
+
+**Monitoring.** Incidents open when:
+- more than 10% of recent runs fail their checks;
+- more than 80% of drafts are accepted without edits;
+- untrusted text was withheld;
+- the daily token cap is reached.
+
+**Screens:** Agents, Agent runs (run, claims, ledger), the buttons on an assessment, an incident and the Compliance page, and the Agents card on
+Monitoring. **Controls:** AI1–AI10. **Frameworks:**
+- EU AI Act Art. 12–15 and 50;
+- NIST AI RMF with the Generative AI Profile (AI 600-1);
+- ISO/IEC 42001 change control;
+- the OWASP Top 10 for LLM Applications (prompt injection, excessive agency).
+
+```mermaid
+flowchart TD
+  P["Person (or the monitoring) asks"] --> G{"Gateway: agents on, not suspended,<br/>under the token cap, approved version?"}
+  G -- no --> X(["Refused with the reason"])
+  G -- yes --> R["Run opened in the ledger; Ed25519 token issued"]
+  R --> A["A2A task to the agent (signed card verified)"]
+  A --> L["Agent loop: model calls on our GPU server"]
+  L --> T["Tool server (MCP): token, allow-list, requester's units,<br/>guard on untrusted text, pseudonyms, step recorded"]
+  T --> L
+  L --> O["Answer as JSON: sentences with claims (step id, field path)"]
+  O --> C{"Checks: every number = recorded value;<br/>privacy; agent rules"}
+  C -- "fail (first time)" --> A
+  C -- "fail again" --> F(["Run closed: checks failed; cannot be used"])
+  C -- pass --> D{"Person decides"}
+  D -- reject --> Z(["Recorded with the reason"])
+  D -- "accept / edit" --> E(["Report issued / incident note / audit signed;<br/>recorded with time and edit size"])
+```
+
+```mermaid
+flowchart LR
+  AA["Audit assistant"] -- "A2A task with its own token and run" --> II["Incident investigator"]
+  II -- "artifact: how incidents were handled" --> AA
+  AA --> GW["Gateway records both runs and checks both"]
+```

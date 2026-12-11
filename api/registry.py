@@ -34,12 +34,13 @@ def register(rec: dict, record_path: Path | None = None, created_by: str | None 
     upload = rec["pair_id"] if scene.get("source") == "upload" else None
     kind = "upload" if upload else ("area" if rec.get("kind") == "area" else "benchmark")
     prov = rec.get("provenance") or {}
-    sha = (((prov.get("checkpoint") or {}).get("sha256")) or None)
     alerts = rec.get("alerts") or []
     pts = [(x, y) for a in alerts for x, y in a.get("hull_lonlat", [])]
     hull = MultiPoint(pts).convex_hull if len(pts) >= 3 else None
     foot = mapping(hull) if hull is not None and hull.geom_type == "Polygon" else None      # footprint: hull of all alert outlines
     path = str(record_path.relative_to(ROOT)) if record_path and record_path.is_absolute() and ROOT in record_path.parents else (str(record_path) if record_path else f"runs/app/assessments/{rec['id']}.json")
+    file = ROOT / path
+    sha = record_sha256(file) if file.exists() else None     # the hash of the stored record itself (the checkpoint's hash is in provenance)
     with tx() as c:
         mv = one(c, "SELECT id FROM sem.model_versions WHERE id = :m", m=rec["model"]["id"])
         run(c, "INSERT INTO core.assessments (id, kind, upload_id, scene, model_id, model_version_id, record_path, record_sha256, thresholds, provenance, n_alerts, footprint, "

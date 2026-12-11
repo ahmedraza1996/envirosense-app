@@ -72,6 +72,12 @@ def _apply(kind: str, subject: str, payload: dict, requester: str, approver_labe
             raise KeyError(subject)
         auth.set_role_permissions(subject, payload["permissions"], c=c)
         return {"role": subject, "before": before, "after": sorted(set(payload["permissions"]))}
+    if kind == "agent_version":
+        from . import agent_gateway
+        return agent_gateway.approve_version(int(subject), approver_label, c)
+    if kind == "agent_resume":
+        from . import agent_gateway
+        return agent_gateway.resume_agent(subject, approver_label, c)
     raise ApprovalError(f"unknown kind of request {kind}")
 
 
@@ -113,6 +119,16 @@ def _after(kind: str, subject: str, payload: dict, requester: str, approver: str
         decisions.record("access", f"Permissions of role {subject} set to {', '.join(outcome['after']) or 'none'}", payload["reason"], requester, second, ref,
                          {"role": subject, "before": outcome["before"], "after": outcome["after"]})
         audit.log("role_permissions_change", approver, role=subject, before=outcome["before"], after=outcome["after"], reason=payload["reason"], **how)
+    elif kind == "agent_version":
+        gate = payload.get("gate") or {}
+        exc = f" Released with a written exception (gate closed: {', '.join(gate.get('failed', []) + gate.get('missing', []))}): {gate['exception']}" \
+            if gate.get("exception") else ""
+        decisions.record("agent_release", f"Agent {outcome['agent']} version {outcome['version']} approved for use (was {outcome.get('previous') or 'none'})",
+                         payload["reason"] + exc, requester, second, ref, {"agent": outcome["agent"], "version": outcome["version"], "gate": gate})
+        audit.log("agent_release", approver, agent=outcome["agent"], version=outcome["version"], previous=outcome.get("previous"), gate=gate, **how)
+    elif kind == "agent_resume":
+        decisions.record("agent", f"Agent {subject} resumed", payload["reason"], requester, second, ref, {"agent": subject})
+        audit.log("agent_resumed", approver, agent=subject, reason=payload["reason"], **how)
 
 
 # ---- requests -------------------------------------------------------------------------------------------------

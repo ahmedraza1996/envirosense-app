@@ -1,7 +1,7 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import {
-  Activity, AlertOctagon, BadgeCheck, ClipboardCheck, ClipboardList, Cpu, Database, FlaskConical, Globe2, Layers, LucideIcon, Network, ScrollText, ShieldAlert,
-  ShieldCheck, SlidersHorizontal, UserCheck, Users as UsersIcon,
+  Activity, AlertOctagon, BadgeCheck, Bot, ClipboardCheck, ClipboardList, Cpu, Database, FlaskConical, Globe2, Layers, LucideIcon, Network, ScrollText, ShieldAlert,
+  ShieldCheck, SlidersHorizontal, Sparkles, UserCheck, Users as UsersIcon,
 } from "lucide-react";
 import { accounts, can, User } from "../api";
 import { AccountChip } from "./Account";
@@ -10,7 +10,7 @@ import { AccountChip } from "./Account";
  *  the server still decides what each request may do. */
 
 export type Section = "assessments" | "events" | "benchmark" | "compliance" | "registry" | "thresholds" | "monitoring" | "incidents" | "risks" | "data"
-  | "decisions" | "approvals" | "audit" | "users" | "units" | "roles" | "access";
+  | "decisions" | "approvals" | "audit" | "agents" | "agent-runs" | "users" | "units" | "roles" | "access";
 
 interface NavItem { id: Section; label: string; icon: LucideIcon; group: string; show: (u: User) => boolean; full?: boolean }
 
@@ -30,6 +30,8 @@ export const NAV: NavItem[] = [
   { id: "decisions", label: "Decision log", icon: ClipboardList, group: "Governance", show: (u) => can(u, "audit") },
   { id: "approvals", label: "Approvals", icon: ClipboardCheck, group: "Governance", show: (u) => admin(u) || can(u, "model_approve") },
   { id: "audit", label: "Audit log", icon: ScrollText, group: "Governance", show: (u) => admin(u) || can(u, "audit") },
+  { id: "agents", label: "Agents", icon: Bot, group: "Agents", show: (u) => oversee(u) || can(u, "agent_manage") },
+  { id: "agent-runs", label: "Agent runs", icon: Sparkles, group: "Agents", show: (u) => can(u, "export") || can(u, "incident_manage") || can(u, "audit") },
   { id: "users", label: "Users", icon: UsersIcon, group: "Access", show: admin },
   { id: "units", label: "Units", icon: Network, group: "Access", show: admin },
   { id: "roles", label: "Roles", icon: BadgeCheck, group: "Access", show: admin },
