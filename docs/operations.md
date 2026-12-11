@@ -102,3 +102,34 @@ default model is the one `sem.model_versions` row with status `approved` (the da
   again. The audit row of the reset says that two-step was cleared.
 - **Thresholds** are append-only: a value is changed only through an approval request (Thresholds page). The test suite's owner-only clean-up is the
   only place the trigger is switched off.
+
+## Agents (migrations 0008 and 0009)
+
+- **Services**: `sh app/scripts/agents.sh start|stop|status` starts four processes on 127.0.0.1, each with its own log in `runs/logs/agent_*.log`:
+  - the tool server (MCP, :8104);
+  - the report drafter (A2A, :8101);
+  - the incident investigator (A2A, :8102);
+  - the audit assistant (A2A, :8103).
+
+  A service refuses to start with less than 1.5 GB of memory available.
+- **Memory**: about 0.8 GB for the tool server, which loads the application modules, and about 0.12 GB per agent.
+- **GPU server settings**: `app/.env` (git-ignored, mode 600) holds `GPUSTACK_BASE_URL`, `GPUSTACK_API_KEY`, `MODEL_NAME` (qwen3.8-27b),
+  `AGENT_MODEL_FAST` and `GUARD_MODEL` (gpt-oss-safeguard-20b). `.env.example` lists the names only. The VM reaches the GPU server over Tailscale.
+- **Context window**: the agent model's context is 16,384 tokens. `AGENT_CONTEXT_TOKENS` sets it if the deployment changes.
+- **Keys**: the gateway's Ed25519 key is `runs/app/auth/agents_ed25519.pem` (owner-only); agents and the tool server need only the `.pub` file.
+  Pseudonyms use an HMAC of the application secret.
+- **OS-level isolation is not in place**: the agents and the tool server run under the same operating-system user as the application, so separation
+  is enforced in software. Running each agent as its own OS user, without read access to the database settings or the private key, is the
+  production hardening step; it needs administrator rights on the host.
+- **Traces**: set `OTEL_EXPORTER_OTLP_ENDPOINT` (for example a local Jaeger at http://127.0.0.1:4318) before starting the services. Spans carry
+  the `gen_ai.*` attributes, metadata only; prompts and answers stay in the run ledger.
+- **Evaluation**:
+  - `.venv/bin/python -m app.agents.evals.run_evals drafter|audit` reads only the records.
+  - `sh app/scripts/agents_eval.sh drills|injection` runs the planted incidents and the injection cases on the test database.
+  - `run_evals scorecard` writes each running version's scorecard, which the release gate reads.
+
+  Results are in `runs/agents/evals/`.
+- **Switching agents off**:
+  - all agents: the threshold `agents_enabled` (two people);
+  - one agent: **Suspend** on the Agents page (one administrator; resuming needs two).
+- **Stale runs**: a run still open 20 minutes after it started, with no gateway thread behind it, is closed as failed the next time the Agents page loads.

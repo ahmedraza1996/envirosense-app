@@ -44,6 +44,10 @@
      "title": "Fundamental-rights impact assessment (public bodies deploying)"
     },
     {
+     "id": "Art. 50",
+     "title": "Transparency of AI-generated content (agent drafts labelled)"
+    },
+    {
      "id": "Art. 72",
      "title": "Post-market monitoring"
     },
@@ -74,6 +78,10 @@
     {
      "id": "MANAGE",
      "title": "Treat risks, respond to incidents, monitor and improve"
+    },
+    {
+     "id": "AI 600-1",
+     "title": "Generative AI profile: confabulation, information integrity and security, human-AI configuration"
     }
    ]
   },

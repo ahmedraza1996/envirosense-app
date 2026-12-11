@@ -4,6 +4,7 @@ import { ChangePassword, Login } from "./components/Account";
 import AppShell, { Section, sectionsFor } from "./components/AppShell";
 import { Approvals, AuditView, Roles, Units, Users } from "./components/Admin";
 import { AccessReview, Compliance, DataRegisterView, DecisionLog, Incidents, ModelRegistry, MonitoringView, RiskRegister, Thresholds } from "./components/Governance";
+import { AgentRuns, AgentsPage } from "./components/Agents";
 import { Workspace } from "./App";
 
 /** Signed-out, first-sign-in and the one application frame for every role. The server decides what each role may do; this only
@@ -13,6 +14,12 @@ export default function Shell() {
   const [section, setSection] = useState<Section | null>(null);
   const [visit, setVisit] = useState(0);            // a click on the current section (or its crumb) goes back to that section's start
   const [crumb, setCrumb] = useState<string | null>(null);
+  const [runId, setRunId] = useState<number | null>(null);
+  useEffect(() => {                                    // an agent button anywhere opens its run
+    const open = (e: Event) => { setRunId((e as CustomEvent<number>).detail); setSection("agent-runs"); };
+    window.addEventListener("open-agent-run", open);
+    return () => window.removeEventListener("open-agent-run", open);
+  }, []);
   useEffect(() => {
     accounts.me().then(setUser).catch(() => setUser(null));
     const out = () => setUser(null);
@@ -27,7 +34,7 @@ export default function Shell() {
   const allowed = sectionsFor(user).map((n) => n.id);
   const current = section && allowed.includes(section) ? section : allowed[0];
   if (!current) return <main className="auth-page"><p className="hint">This account has no sections. Ask an administrator for a role.</p></main>;
-  const go = (s: Section) => { setSection(s); setVisit((v) => v + 1); setCrumb(null); };
+  const go = (s: Section) => { setSection(s); setVisit((v) => v + 1); setCrumb(null); setRunId(null); };
   const work = current === "assessments" || current === "events" || current === "benchmark";
 
   return (
@@ -47,6 +54,8 @@ export default function Shell() {
       {current === "data" && <DataRegisterView />}
       {current === "decisions" && <DecisionLog />}
       {current === "access" && <AccessReview me={user} />}
+      {current === "agents" && <AgentsPage me={user} />}
+      {current === "agent-runs" && <AgentRuns me={user} runId={runId} onRun={setRunId} />}
     </AppShell>
   );
 }

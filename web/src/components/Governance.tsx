@@ -8,6 +8,8 @@ import {
   Scorecard, Threshold, ThresholdVersion, titleCase, User,
 } from "../api";
 import { Avatar, Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, when } from "../ui";
+import { agents } from "../api";
+import { AgentButton } from "./Agents";
 
 /** The governance screens: compliance, model registry, thresholds, monitoring, incidents, risks, data register, decision log and access review.
  *  Every number comes from the server; the server also decides who may change what (iam.route_policy). */
@@ -68,6 +70,7 @@ export function Compliance({ me }: { me: User }) {
     <>
       <PageHeader title="Compliance" subtitle="Every control is a check with a rule, an owner and evidence the system verifies now. Frameworks are scored from the controls; they are alignment targets, not certificates."
         actions={<>{can(me, "audit") && <Button icon={RefreshCw} onClick={() => void run()}>Run checks</Button>}
+          {can(me, "audit") && <AgentButton label="Prepare internal audit with AI" title="The audit assistant drafts the internal audit (control G8); you review and sign it" start={() => agents.prepareAudit(20)} />}
           <a className="button primary" href={gov.technicalFileUrl} download><Download size={16} aria-hidden />Technical file</a></>} />
       {note && <Notice tone="info" onClose={() => setNote(null)}>{note}</Notice>}
       <Loading l={reg} />
@@ -315,6 +318,15 @@ export function MonitoringView() {
               <table className="data compact"><thead><tr><th>Month</th><th className="num">Uploads</th><th className="num">Unusual</th><th className="num">Blank/cloud</th><th className="num">Brightness</th></tr></thead>
                 <tbody>{d.drift.months.map((r) => <tr key={r.month}><td>{r.month}</td><td className="num">{r.uploads}</td><td className="num">{r.unusual}</td><td className="num">{pct(r.empty_share)}</td><td className="num">{r.brightness ?? "–"}</td></tr>)}</tbody></table>
             </Card>
+            {d.agents && <Card title="Agents" subtitle="Drafts refused by the checks, drafts accepted without edits or within seconds (over-reliance), untrusted text withheld before an agent saw it, and the load on the shared GPU server.">
+              <table className="data compact"><tbody>
+                <tr><td>Refused by the checks (last {d.agents.window} runs)</td><td className="num">{d.agents.checks_failed} of {d.agents.runs}</td><td className="num">{pct(d.agents.fail_rate)} (floor {pct(d.agents.fail_floor)})</td></tr>
+                <tr><td>Accepted without any edit</td><td className="num">{d.agents.decisions.unedited} of {d.agents.decisions.n}</td><td className="num">{pct(d.agents.unedited_share)} (floor {pct(d.agents.unedited_floor)})</td></tr>
+                <tr><td>Accepted in under {d.agents.quick_seconds} s</td><td className="num">{d.agents.decisions.quick}</td><td /></tr>
+                <tr><td>Untrusted text withheld (today)</td><td className="num">{d.agents.guard_flags_today}</td><td /></tr>
+                <tr><td>Tokens today</td><td className="num">{d.agents.tokens_today.toLocaleString()}</td><td className="num">cap {d.agents.token_cap.toLocaleString()}</td></tr>
+              </tbody></table>
+            </Card>}
             <Card title="Why the system abstained (30 days)">
               {d.abstention.reasons.length ? <table className="data compact"><tbody>{d.abstention.reasons.map((r) => <tr key={r.reason}><td>{titleCase(r.reason.toLowerCase().replace(/_/g, "-"))}</td><td className="num">{r.n}</td></tr>)}</tbody></table>
                 : <Empty icon={Activity} title="No abstentions" />}
@@ -406,6 +418,7 @@ export function Incidents({ me }: { me: User }) {
                 {sel.state !== "closed" && <Button onClick={() => { setForm({ note: "", severity: "", cause: "", resolution: "" }); setAct("assess"); }}>Assess</Button>}
                 {sel.state !== "closed" && <Button onClick={() => { setForm({ note: "", severity: "", cause: "", resolution: "" }); setAct("note"); }}>Add note</Button>}
                 {sel.state !== "closed" && <Button variant="primary" icon={Check} onClick={() => { setForm({ note: "", severity: "", cause: "", resolution: "" }); setAct("close"); }}>Close with cause</Button>}
+                {sel.state !== "closed" && <AgentButton label="Investigate with AI" title="The incident investigator reads the records and drafts a cause and an action; you decide" start={() => agents.investigate(sel.id)} />}
                 {sel.state === "closed" && <Button icon={RotateCcw} onClick={() => { setForm({ note: "", severity: "", cause: "", resolution: "" }); setAct("reopen"); }}>Reopen</Button>}
               </div>
             )}

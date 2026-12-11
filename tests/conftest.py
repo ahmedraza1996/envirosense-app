@@ -18,7 +18,7 @@ from app.db import semantic
 APP = Path(__file__).resolve().parents[1]
 RESET = ("audit.log, iam.sessions, iam.login_throttle, iam.users, iam.units, ingest.job_steps, ingest.jobs, ingest.uploads, "
          "core.alerts, core.assessments, wf.alert_review_events, wf.alert_reviews, wf.approval_requests, sem.model_versions, "
-         "gov.incident_events, gov.incidents, gov.decisions, gov.access_reviews")
+         "gov.incident_events, gov.incidents, gov.decisions, gov.access_reviews, agt.output_decisions, agt.claims, agt.steps, agt.runs, agt.agent_versions")
 
 
 # ---- the result of every test, as evidence for the compliance page (api/compliance.py reads runs/app/test_results.json) ----------
@@ -68,6 +68,7 @@ def reset_database():
         c.exec_driver_sql("DELETE FROM sem.thresholds WHERE set_by <> 'migration'")
         c.exec_driver_sql("ALTER TABLE sem.thresholds ENABLE TRIGGER USER")
         c.exec_driver_sql("DELETE FROM iam.roles WHERE NOT builtin")
+        c.exec_driver_sql("UPDATE agt.agents SET suspended = false, suspended_by = NULL, suspended_at = NULL, suspend_reason = NULL")
     semantic._threshold_cache.clear()
     auth.invalidate_roles()
 

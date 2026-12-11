@@ -324,6 +324,7 @@ export interface Monitoring {
     rising: boolean; months: { month: string; uploads: number; unusual: number; empty_share: number | null; brightness: number | null }[] };
   review_behaviour: { seconds: number; confirmations: number; measured: number; quick: number; no_evidence: number; flagged: number; median_seconds: number | null;
     share_flagged: number | null; by_reviewer: { actor: string; confirmations: number; flagged: number }[] };
+  agents?: AgentMonitoring;
   incidents: { open: number; urgent: number; total: number }; pending_approvals: number;
 }
 export interface IncidentEvent { actor: string; action: string; note: string; utc: string }
@@ -364,3 +365,50 @@ export const gov = {
   accessReviews: () => fetch("/api/gov/access-reviews").then(json<AccessRow[]>),
   reviewAccess: (username: string, decision: "keep" | "disable", note: string) => send("POST", "/api/gov/access-reviews", { username, decision, note }).then(json<unknown>),
 };
+
+// ---- agents ---------------------------------------------------------------------------------------------------------
+export type AgentKey = "report_drafter" | "incident_investigator" | "audit_assistant";
+export type RunState = "submitted" | "working" | "completed" | "checks_failed" | "failed" | "rejected" | "canceled";
+export interface AgentGate { open: boolean; failed: string[]; missing: string[]; evaluated_utc?: string | null }
+export interface AgentCriterion { id: string; text: string; target: string; measured: number | string | null; result: "pass" | "fail" | "not measured" }
+export interface AgentVersion { id: number; agent_key: AgentKey; version: string; model: string; prompt_sha256: string; tools_sha256: string; schema_sha256: string;
+  card_sha256: string; limits: Record<string, number | string>; status: "candidate" | "approved" | "retired"; approved_by: string | null; approved_utc: string | null;
+  created_utc: string; scorecard: { evaluated_utc?: string; criteria?: AgentCriterion[]; summary?: Record<string, unknown> }; gate: AgentGate }
+export interface AgentInfo { key: AgentKey; label: string; description: string; port: number; suspended: boolean; suspended_by: string | null; suspend_reason: string | null;
+  suspended_utc: string | null; versions: AgentVersion[]; approved: AgentVersion | null; tools: { tool_name: string; effect: string; description: string }[];
+  stats: { runs: number; passed: number; checks_failed: number; failed: number; tokens: number } }
+export interface AgentRegistry { agents: AgentInfo[]; enabled: boolean; tokens_today: number; token_cap: number; trace_ui: string | null }
+export interface AgentChecks { passed?: boolean; errors?: string[]; numbers?: number; claims_total?: number; claims_verified?: number; privacy_errors?: number;
+  rule_errors?: number; attempts?: number; stop_reason?: string; seconds?: number }
+export interface AgentRunRow { id: number; agent_key: AgentKey; agent_label: string; version: string; purpose: "use" | "evaluation"; trigger: string; state: RunState;
+  requested_by: string; subject: Record<string, unknown>; checks: AgentChecks; tokens: number; llm_calls: number; tool_calls: number; model_used: string | null;
+  parent_run_id: number | null; started_utc: string; finished_utc: string | null; seconds: number; decision: string | null; decided_by: string | null }
+export interface AgentStep { id: number; kind: "llm_call" | "tool_call" | "a2a_call" | "guard"; source: string; name: string; input: unknown; output: unknown; ok: boolean;
+  error: string | null; ms: number | null; prompt_tokens: number | null; completion_tokens: number | null; sha256: string; utc: string }
+export interface AgentClaim { claim_no: number; text: string; value: string; step_id: number | null; field_path: string; recorded: string | null; verified: boolean; reason: string }
+export interface AgentRun extends Omit<AgentRunRow, "decision" | "decided_by" | "tokens"> {
+  agent_label: string; output: unknown; output_md: string | null; error: string | null; trace_id: string | null; steps_sha256: string | null; prompt_tokens: number;
+  completion_tokens: number; version_model: string; version_status: string; steps: AgentStep[]; steps_verified: { ok: boolean; bad_steps: number[] };
+  claims: AgentClaim[]; children: { id: number; agent_key: string; state: RunState }[]; pseudonyms: Record<string, string>; can_decide: boolean;
+  decision: { decision: string; reason: string; edited_md: string | null; edit_chars: number; seconds_to_decide: number | null; decided_by: string; decided_utc: string } | null;
+  effect?: Record<string, unknown> | null }
+export interface AgentMonitoring { window: number; runs: number; checks_failed: number; fail_rate: number | null; fail_floor: number;
+  decisions: { n: number; unedited: number; quick: number; rejected: number }; unedited_share: number | null; unedited_floor: number; quick_seconds: number;
+  guard_flags_today: number; tokens_today: number; token_cap: number }
+
+export const agents = {
+  registry: () => fetch("/api/agents").then(json<AgentRegistry>),
+  runs: (agent?: string) => fetch(`/api/agents/runs${agent ? `?agent=${agent}` : ""}`).then(json<AgentRunRow[]>),
+  run: (id: number) => fetch(`/api/agents/runs/${id}`).then(json<AgentRun>),
+  draftReport: (assessment_id: string) => send("POST", "/api/agents/report-drafts", { assessment_id }).then(json<{ id: number }>),
+  investigate: (incident_id: number) => send("POST", "/api/agents/investigations", { incident_id }).then(json<{ id: number }>),
+  prepareAudit: (traceability_sample = 20) => send("POST", "/api/agents/audits", { traceability_sample }).then(json<{ id: number }>),
+  decide: (id: number, b: { decision: "accepted" | "edited" | "rejected"; reason?: string; edited_md?: string; seconds?: number }) =>
+    send("POST", `/api/agents/runs/${id}/decision`, b).then(json<AgentRun>),
+  suspend: (key: string, reason: string) => send("POST", `/api/agents/${key}/suspend`, { reason }).then(json<AgentRegistry>),
+  release: (key: string, reason: string, exception: string) => send("POST", `/api/agents/${key}/release`, { reason, exception }).then(json<ApprovalOutcome>),
+  resume: (key: string, reason: string) => send("POST", `/api/agents/${key}/resume`, { reason }).then(json<ApprovalOutcome>),
+};
+
+/** Ask the shell to open the Agent runs page at one run (used by the in-context agent buttons). */
+export const openAgentRun = (id: number) => window.dispatchEvent(new CustomEvent("open-agent-run", { detail: id }));

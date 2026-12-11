@@ -281,3 +281,36 @@ Tests: 42 pass (7 new in `tests/test_governance.py`, which also covers the appro
   Access review; evidence viewer, abstention banner and "report a problem" on alerts; source, licence and rights in the upload dialog.
 - Migration 0007. Tests: 20 new (`tests/test_governance_modules.py`); the documentation test now checks the register. Workflows, decisions and flow
   diagrams per stage: `docs/governance_workflows.md`.
+
+## A21 Agents over A2A, on the project's GPU server (2026-12-04)
+
+**Agents**: three, each an A2A 1.0 server with a signed Agent Card:
+- situation-report drafter;
+- incident investigator;
+- audit assistant, which delegates to the investigator over A2A.
+
+**Tools**: agents reach data only through an MCP tool server. It enforces each agent's read-only allow-list and the requester's units, screens
+untrusted text with a guard model, pseudonymises people and records every call.
+
+**Checks and decisions**:
+- the gateway checks every number in an answer against the tool server's records;
+- a person accepts, edits or rejects every output;
+- versions are approved by two administrators against criteria written in advance.
+
+**Database**: migration 0008 (schema `agt`, approval kinds, thresholds, routes, risks R16–R20, scope decision) and 0009 (aggregated audit tools).
+
+**Lessons from the first runs**:
+- **Claims**: the model filled a claim's value with unrelated text, so claims became step id + field path only.
+- **Citations**: it wrote sources into the sentences; the prompt and the retry message now forbid that.
+- **Reasoning budget**: reasoning used the whole output budget, so effort is low with a no-reasoning retry.
+- **Context**: an audit exceeded the 16k-token context, so aggregated tools and a context budget were added.
+
+## A22 Any OpenAI-compatible language model; set-up for new users (2026-12-11)
+
+- **Provider-neutral model settings** (`agents/common/config.py`, `llm.py`): `LLM_BASE_URL` and `LLM_API_KEY` replace the GPUStack-only names,
+  which still work as a fallback. `LLM_FLAVOUR` picks the optional request fields: `vllm` (GPUStack, vLLM, SGLang: `reasoning_effort` and
+  the Qwen thinking switch), `openai` (`max_completion_tokens`; `reasoning_effort` only with `LLM_REASONING=1`), or `basic` (standard fields only).
+  The trace label comes from `LLM_PROVIDER`.
+- **`.env.example`** lists every setting, with examples for OpenAI, vLLM, Ollama and OpenRouter. The README has a language-model section.
+- **macOS**: `scripts/agents.sh` reads available memory with `vm_stat` when there is no `/proc/meminfo`, and the project's `scripts/bg.sh`
+  falls back to `nohup` without `setsid`.

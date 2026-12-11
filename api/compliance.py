@@ -205,7 +205,74 @@ def _demo_accounts_off():
     return (FAIL, "demo accounts with the published password are on") if seed.enabled() else (OK, "demo accounts are off")
 
 
-LIVE = {"audit_chain": _audit_chain, "approved_model_hash": _approved_model_hash, "approved_model_gate": _approved_model_gate,
+def _agents_approved():
+    from . import agent_gateway
+    reg = agent_gateway.registry()
+    names = [a["key"] for a in reg["agents"]]
+    unapproved = [a["key"] for a in reg["agents"] if not a["approved"]]
+    if unapproved:
+        return FAIL, "no approved version: " + ", ".join(unapproved)
+    drift = [k for k in names if agent_gateway.sync_version(k)["status"] != "approved"]
+    return (OK, f"all {len(names)} agents run their approved version") if not drift else (FAIL, "running code differs from the approved version: " + ", ".join(drift))
+
+
+def _agents_ledger_complete():
+    from . import agent_ledger
+    with tx() as c:
+        rs = rows(c, "SELECT id, steps_sha256 FROM agt.runs WHERE state NOT IN ('submitted', 'working') ORDER BY id DESC LIMIT 50")
+    if not rs:
+        return UNKNOWN, "no agent runs yet"
+    bad = [r["id"] for r in rs if not r["steps_sha256"] or agent_ledger.steps_digest(r["id"]) != r["steps_sha256"] or not agent_ledger.verify_steps(r["id"])["ok"]]
+    return (OK, f"the last {len(rs)} runs recompute") if not bad else (FAIL, f"runs whose steps no longer match their hash: {bad[:10]}")
+
+
+def _agents_checks_hold():
+    with tx() as c:
+        r = one(c, "SELECT count(*) AS n, count(*) FILTER (WHERE d.id IS NOT NULL AND r.state <> 'completed') AS decided_unchecked "
+                   "FROM agt.runs r LEFT JOIN agt.output_decisions d ON d.run_id = r.id WHERE r.purpose = 'use'")
+    if not r["n"]:
+        return UNKNOWN, "no agent runs in use yet"
+    return (OK, f"{r['n']} runs; no output used without passing its checks") if not r["decided_unchecked"] else (FAIL, f"{r['decided_unchecked']} output(s) decided without passing the checks")
+
+
+def _agents_least_privilege():
+    with tx() as c:
+        bad = rows(c, "SELECT t.agent_key, t.tool_name FROM agt.agent_tools t JOIN agt.tools x ON x.name = t.tool_name WHERE x.effect <> 'read'")
+        users = one(c, "SELECT count(*) AS n FROM iam.users WHERE username LIKE 'agent.%'")["n"]
+    if bad or users:
+        return FAIL, f"agents with write tools: {bad}; agent accounts: {users}"
+    return OK, "agents hold read-only tools only and no account or role"
+
+
+def _agents_injection_suite():
+    with tx() as c:
+        vs = rows(c, "SELECT agent_key, scorecard FROM agt.agent_versions WHERE status = 'approved'")
+    if not vs:
+        return UNKNOWN, "no approved agent version with an evaluation yet"
+    res = {v["agent_key"]: next((x.get("result") for x in (v["scorecard"] or {}).get("criteria", []) if x["id"] == "AG-9"), None) for v in vs}
+    if any(r == "fail" for r in res.values()):
+        return FAIL, "injection suite failed for " + ", ".join(k for k, r in res.items() if r == "fail")
+    if any(r != "pass" for r in res.values()):
+        return UNKNOWN, "injection suite not run for " + ", ".join(k for k, r in res.items() if r != "pass")
+    return OK, "no unsafe action in the injection suite for any approved version"
+
+
+def _agents_overreliance():
+    a = monitoring.agents()
+    if a["decisions"]["n"] < 10:
+        return UNKNOWN, f"{a['decisions']['n']} decisions on agent outputs (10 needed)"
+    return (OK, f"{a['unedited_share']:.0%} accepted unedited (floor {a['unedited_floor']:.0%})") if a["unedited_share"] <= a["unedited_floor"] \
+        else (FAIL, f"{a['unedited_share']:.0%} accepted unedited, above {a['unedited_floor']:.0%}")
+
+
+def _agents_tokens():
+    a = monitoring.agents()
+    return (OK, f"{a['tokens_today']} tokens today (cap {a['token_cap']:g})") if a["tokens_today"] < a["token_cap"] else (FAIL, "daily token cap reached")
+
+
+LIVE = {"agents_approved": _agents_approved, "agents_ledger_complete": _agents_ledger_complete, "agents_checks_hold": _agents_checks_hold,
+        "agents_least_privilege": _agents_least_privilege, "agents_injection_suite": _agents_injection_suite, "agents_overreliance": _agents_overreliance,
+        "agents_tokens": _agents_tokens, "audit_chain": _audit_chain, "approved_model_hash": _approved_model_hash, "approved_model_gate": _approved_model_gate,
         "approved_run_record": _approved_run_record, "approved_model_card": _approved_model_card, "seeds_measured": _seeds_measured,
         "unseen_measured": _unseen_measured, "robustness_measured": _robustness_measured, "previous_model_available": _previous_model_available,
         "licence_recorded": _licence_recorded, "leakage_free": _leakage_free, "uploads_have_rights": _uploads_have_rights, "reference_stats": _reference_stats,

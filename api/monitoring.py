@@ -84,11 +84,31 @@ def review_behaviour() -> dict:
     return {"seconds": secs, **r, "share_flagged": round(r["flagged"] / r["measured"], 4) if r["measured"] else None, "by_reviewer": people}
 
 
+def agents() -> dict:
+    """The agents after release: do their drafts pass the checks, do people read them before accepting, are untrusted texts being flagged,
+    how many tokens they use (the GPU server is shared)."""
+    window = int(semantic.threshold("agent_check_window"))
+    quick = semantic.threshold("agent_quick_accept_seconds")
+    with tx() as c:
+        recent = rows(c, "SELECT state FROM agt.runs WHERE purpose = 'use' AND state IN ('completed', 'checks_failed') ORDER BY id DESC LIMIT :w", w=window)
+        dec = one(c, "SELECT count(*) AS n, count(*) FILTER (WHERE d.decision = 'accepted') AS unedited, "
+                     "count(*) FILTER (WHERE d.decision <> 'rejected' AND d.seconds_to_decide < :q) AS quick, "
+                     "count(*) FILTER (WHERE d.decision = 'rejected') AS rejected FROM (SELECT * FROM agt.output_decisions ORDER BY id DESC LIMIT :w) d",
+                  q=quick, w=window)
+        guard = one(c, "SELECT count(*) AS n FROM agt.steps WHERE kind = 'guard' AND source = 'tool_server' AND at > now() - interval '1 day'")["n"]
+        tokens = one(c, "SELECT COALESCE(sum(prompt_tokens + completion_tokens), 0) AS n FROM agt.runs WHERE started_at > date_trunc('day', now())")["n"]
+    failed = sum(r["state"] == "checks_failed" for r in recent)
+    return {"window": window, "runs": len(recent), "checks_failed": failed, "fail_rate": round(failed / len(recent), 4) if recent else None,
+            "fail_floor": semantic.threshold("agent_check_fail_rate"), "decisions": dec,
+            "unedited_share": round(dec["unedited"] / dec["n"], 4) if dec["n"] else None, "unedited_floor": semantic.threshold("agent_unedited_share"),
+            "quick_seconds": quick, "guard_flags_today": guard, "tokens_today": int(tokens), "token_cap": semantic.threshold("agent_daily_token_cap")}
+
+
 def summary() -> dict:
     with tx() as c:
         approvals = one(c, "SELECT count(*) AS n FROM wf.approval_requests WHERE state = 'pending'")["n"]
     return {"live_precision": live_precision(), "abstention": abstention(), "drift": drift(), "review_behaviour": review_behaviour(),
-            "incidents": incident_register.counts(), "pending_approvals": approvals}
+            "agents": agents(), "incidents": incident_register.counts(), "pending_approvals": approvals}
 
 
 def check(actor: str = ACTOR) -> list:
@@ -113,9 +133,34 @@ def check(actor: str = ACTOR) -> list:
             "other", "medium", "Many confirmations look like rubber stamps",
             f"{rb['flagged']} of {rb['measured']} measured confirmations were decided in under {rb['seconds']:g} s or without opening the evidence.",
             actor, "check", dedup_key="rubber_stamp"))
+    ag = agents()
+    if ag["runs"] >= 5 and ag["fail_rate"] is not None and ag["fail_rate"] > ag["fail_floor"]:
+        raised.append(incident_register.open_incident(
+            "model_quality", "medium", f"Agent drafts fail their checks too often ({ag['fail_rate']:.0%})",
+            f"{ag['checks_failed']} of the last {ag['runs']} agent runs produced drafts whose numbers or rules did not pass the checks. "
+            "Re-evaluate the agents' current versions before more drafts are used.", actor, "check", dedup_key="agent_checks"))
+    if ag["decisions"]["n"] >= 10 and (ag["unedited_share"] or 0) > ag["unedited_floor"]:
+        raised.append(incident_register.open_incident(
+            "other", "medium", "Agent drafts are accepted without edits most of the time",
+            f"{ag['decisions']['unedited']} of the last {ag['decisions']['n']} agent outputs were accepted unedited and {ag['decisions']['quick']} "
+            f"in under {ag['quick_seconds']:g} s: possible over-reliance on the agents.", actor, "check", dedup_key="agent_overreliance"))
+    if ag["guard_flags_today"]:
+        raised.append(incident_register.open_incident(
+            "security", "medium", "Text that looked like instructions to an AI agent was withheld",
+            f"The guard model withheld {ag['guard_flags_today']} untrusted text(s) in the last day before an agent saw them. Check where they came from "
+            "(upload names, notes, reasons) on the Agent runs page.", actor, "check", dedup_key="agent_injection"))
+    if ag["tokens_today"] >= ag["token_cap"]:
+        raised.append(incident_register.open_incident(
+            "other", "medium", "The agents reached their daily token cap",
+            f"{ag['tokens_today']} tokens used today against a cap of {ag['token_cap']:g}; agent runs are refused until tomorrow.", actor, "check",
+            dedup_key="agent_tokens"))
     chain = audit.verify()
     if not chain["ok"]:
         raised.append(incident_register.open_incident(
             "audit_chain", "serious", f"Audit chain broken at entry {chain['first_bad_line']}",
             "An entry of the audit log was changed or removed outside the application.", actor, "check", dedup_key="audit_chain"))
+    from . import agent_gateway
+    for inc in raised:
+        if len(inc.get("events") or []) == 1 and inc.get("kind") != "audit_chain":     # newly opened (not a repeat note): the investigator starts on it
+            agent_gateway.investigate_new_incident(inc)
     return raised

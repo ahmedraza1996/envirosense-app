@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from ..db import semantic
-from . import (accounts, audit, auth, catalogue_routes, context, engines, events, geocal, geoimage, gov_routes, incident_register, input_quality,
+from . import (accounts, agent_routes, audit, auth, catalogue_routes, context, engines, events, geocal, geoimage, gov_routes, incident_register, input_quality,
                monitoring, report, reviews, seed, service, uploads)
 from .scenes import catalogue, image_jpeg, scene
 
@@ -46,6 +46,7 @@ app = FastAPI(title="EnviroSense damage assessment", version="0.1", dependencies
 app.include_router(accounts.router)
 app.include_router(catalogue_routes.router)
 app.include_router(gov_routes.router)
+app.include_router(agent_routes.router)
 WEB = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 
