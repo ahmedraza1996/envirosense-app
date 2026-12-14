@@ -173,7 +173,7 @@ async function json<T>(r: Response): Promise<T> {
 export const api = {
   models: () => fetch("/api/models").then(json<ModelInfo[]>),
   scene: (pair_id: string) => fetch(`/api/scenes/${pair_id}`).then(json<Scene>),
-  scenes: (split = "hold") => fetch(`/api/scenes?split=${split}`).then(json<{ disasters: string[]; scenes: Scene[] }>),
+  scenes: (split = "hold") => fetch(`/api/scenes?split=${split}`).then(json<{ disasters: string[]; scenes: Scene[]; dataset?: boolean }>),
   assess: async (pair_id: string, model_id: string): Promise<Assessment> => {
     const r = await fetch("/api/assess", {
       method: "POST", headers: { "Content-Type": "application/json", }, body: JSON.stringify({ pair_id, model_id }),
@@ -412,3 +412,5 @@ export const agents = {
 
 /** Ask the shell to open the Agent runs page at one run (used by the in-context agent buttons). */
 export const openAgentRun = (id: number) => window.dispatchEvent(new CustomEvent("open-agent-run", { detail: id }));
+
+export const NO_XBD = "The benchmark tiles come from the xBD dataset, which is not installed here. Uploads work without it; to add it, see the README (Train and evaluate).";

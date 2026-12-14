@@ -324,3 +324,14 @@ untrusted text with a guard model, pseudonymises people and records every call.
   imported, so a setting read at import time (`APP_TORCH_THREADS`, the demo password) depended on import order.
 - **README**: where the models go (folder tree, which program reads which path), every setting in `app/.env`; the models come from Google
   Drive through `scripts/get_models.sh` in the parent repository.
+
+## A24 The app without the xBD dataset; a test database that recovers (2026-12-14)
+
+- **No dataset, no error**: someone who has only the downloaded models has no `data/xbd`. `/api/scenes` failed with a server error, and because
+  the page loaded the models and the benchmark tiles together, the model list stayed empty, so uploads had no model either. The scene catalogue
+  is now empty without the dataset (`scenes.dataset_present()`), the response says `dataset: false`, the page loads the models on their own, and
+  Model check and Events show a note instead of "Loading…". Checked in the browser with the final model only: a GeoTIFF demo pair was
+  assessed by `unet_paired_mis` (143 structures; the system abstained because 71% were below the review confidence).
+- **Tests**: the 18 tests that compare against xBD are skipped, with the reason, when the dataset is missing; a new test covers the app
+  without it. The test database rebuilds itself when an interrupted run left it part-way through the migrations (only a database whose name
+  ends in `_test`). Mac without xBD: 101 passed, 18 skipped.

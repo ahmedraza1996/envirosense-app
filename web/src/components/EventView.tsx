@@ -8,7 +8,7 @@ import { api, CLASS_COLOUR, EventDetail, EventJob, EventSummary, EventTile, Mode
 const area = (m2: number) => (m2 >= 10000 ? `${(m2 / 10000).toFixed(1)} ha` : `${Math.round(m2).toLocaleString()} m²`);
 const ll = (ring: [number, number][]) => ring.map(([lon, lat]) => L.latLng(lat, lon));
 
-export function EventList({ events, selected, onSelect, model }: { events: EventSummary[]; selected: string | null; onSelect: (d: string) => void; model: ModelInfo | undefined }) {
+export function EventList({ events, selected, onSelect, model, note }: { events: EventSummary[]; selected: string | null; onSelect: (d: string) => void; model: ModelInfo | undefined; note?: string }) {
   return (
     <>
       <div className="sidebar-head">
@@ -16,6 +16,7 @@ export function EventList({ events, selected, onSelect, model }: { events: Event
           Every tile of a disaster, ranked by severely damaged roof. {model ? `Model: ${model.label}.` : ""}
         </span>
       </div>
+      {note && events.length === 0 && <p className="empty-note">{note}</p>}
       <ul className="scene-list" role="listbox">
         {events.map((e) => (
           <li key={e.disaster} role="option" aria-selected={e.disaster === selected} onClick={() => onSelect(e.disaster)}>
@@ -137,7 +138,7 @@ export default function EventView({ disaster, modelId, onTile, onChanged }: {
                 ))}
               </tbody>
             </table>
-          ) : <p className="empty-note">{error ?? "Loading…"}</p>}
+          ) : <p className="empty-note">{error ?? (disaster ? "Loading…" : "Select an event.")}</p>}
           <p className="rank-note">
             {missing > 0 && <>{missing} of {detail?.tiles.length} tiles are not assessed yet (grey on the map). </>}
             Alerts: high + medium. The xBD column counts severely damaged buildings in the labels, for scoring only.

@@ -27,8 +27,19 @@ def centre_lat_lon(pair_id: str):
     return t[3] + 512 * t[5], t[0] + 512 * t[1]
 
 
+CATALOGUE_COLUMNS = ["pair_id", "split", "disaster", "disaster_type", "buildings", "true_none", "true_minor", "true_major", "true_destroyed",
+                     "true_unclassified", "pre_date", "post_date", "severe_true", "centre_lat", "centre_lon"]
+
+
+def dataset_present() -> bool:
+    """The xBD benchmark tiles (Model check, Events) need the dataset; uploads and assessments do not."""
+    return (ROOT / "data/xbd_crops/index.parquet").exists() and (ROOT / "data/xbd/_meta/images.parquet").exists()
+
+
 @lru_cache(maxsize=1)
 def catalogue() -> pd.DataFrame:
+    if not dataset_present():                  # without xBD there are no benchmark tiles; the rest of the app works
+        return pd.DataFrame(columns=CATALOGUE_COLUMNS)
     idx = pd.read_parquet(ROOT / "data/xbd_crops/index.parquet",
                           columns=["pair_id", "official_split", "disaster", "disaster_type", "label"])
     g = idx.groupby("pair_id")
