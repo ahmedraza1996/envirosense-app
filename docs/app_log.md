@@ -356,3 +356,13 @@ untrusted text with a guard model, pseudonymises people and records every call.
   e.g. Karachi at 24° N 67° E), or click two corners on an OpenStreetMap map; "Edit each corner" keeps the four fields. The line under it
   says where the box is, its size on the ground and the pixel size it implies (warning outside 0.2 to 1.2 m). The before image takes the
   after image's area unless "covers the same area" is unticked.
+- **The location field reads what people paste** (`parseLocation`): four numbers; a GDAL geotransform (bare, or an xBD
+  `xview_geotransforms.json` entry with its name and WKT), using the chosen image's real pixel size; a STAC item or any JSON `bbox`; GeoJSON
+  (extent of all coordinates); our metadata.json corners; a whole xBD label file (affine fit of `features.xy` to `features.lng_lat`).
+  Multi-line pastes are read before the input flattens them; the line under the field says what it read. Checked in the browser: the xBD
+  geotransform entry for santa-rosa-wildfire_00000157 gives exactly the corners in demo_set/01.
+- **Finding:** over 383 xBD hold tiles, the label files' pixel-to-lon/lat mapping is an exact affine (residual 0 m) with square pixels on the
+  ground, while `xview_geotransforms.json` uses equal degrees per pixel in both axes; they differ in scale by 1 to 9 % (38 m median, 55 m at
+  most at the far corner of a 1024 px tile). The geotransforms (and the demo_set corners made from them) are the approximate source;
+  `geocal.py` corrects only a translation.
+- **Incident panel:** long unbroken text (titles, descriptions, notes) wraps inside the panel instead of running out of it.

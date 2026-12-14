@@ -709,3 +709,8 @@ tr.row-warn td { background: color-mix(in srgb, var(--danger, #c0392b) 6%, trans
 .loc-corners input { width: 100%; min-width: 0; }
 .ud-same { font-size: 13px; color: var(--ink-2); }
 @media (max-width: 640px) { .loc-corners { grid-template-columns: 1fr 1fr; } .loc-row { flex-wrap: wrap; } }
+/* long unbroken text (pasted ids, URLs, keyboard mashing) wraps instead of running out of its panel */
+.split > * { min-width: 0; }
+.pre-line, ol.timeline li > div, table.data td, .card-head h2, .card-head h3, dl.facts dd { overflow-wrap: anywhere; }
+ol.timeline li > div { min-width: 0; flex: 1; }
+.card-head > div:first-child { min-width: 0; }
