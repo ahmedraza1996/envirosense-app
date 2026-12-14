@@ -335,3 +335,15 @@ untrusted text with a guard model, pseudonymises people and records every call.
 - **Tests**: the 18 tests that compare against xBD are skipped, with the reason, when the dataset is missing; a new test covers the app
   without it. The test database rebuilds itself when an interrupted run left it part-way through the migrations (only a database whose name
   ends in `_test`). Mac without xBD: 101 passed, 18 skipped.
+
+## A25 Examples in the upload dialog; colour opacity on the damage map (2026-12-14)
+
+- **Start from an example** (`api/examples.py`, `UploadDialog.tsx`, migration 0010): the dialog lists the example pairs in the examples folder
+  (default `demo_set/`, `ENVIROSENSE_EXAMPLES_DIR`), fetches the chosen pair's images and `metadata.json`, and fills in the form. The upload
+  is an ordinary one: same checks, rights confirmation and audit row. Only an example's own three files are served; the route needs the
+  upload permission. Checked in the browser: Santa Rosa from the picker → alignment → 1 high alert, 5.0 ha.
+- **No model found**: the dialog says so and how to fix it (`get_models.sh` or `ENVIROSENSE_MODELS_DIR`), instead of an empty model list.
+- **Colour slider** in the map legend (`maskOpacity`, image and map views): fades the damage colours and the pixel damage map so the roofs
+  underneath can be read; outlines stay.
+- `demo_set/` metadata now carries the source and licence of the imagery (xBD, CC BY-NC-SA 4.0); its JPEG pairs and the two stress GeoTIFFs
+  are in the parent repository.

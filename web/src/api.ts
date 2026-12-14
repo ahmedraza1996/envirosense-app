@@ -21,6 +21,9 @@ export const bestUnet = (models: ModelInfo[]) =>
   models.find((m) => m.kind === "unet" && m.approved_default)
   ?? models.filter((m) => m.kind === "unet").sort((a, b) => (b.test_score ?? 0) - (a.test_score ?? 0))[0];
 
+/** An example before/after pair the upload dialog offers (api/examples.py). */
+export interface Example { id: string; name: string; disaster_type: string; event_date: string; about: string; after: string; before: string | null; source: string; licence: string }
+
 export interface Scene {
   pair_id: string; split: string; disaster: string; disaster_type: string; buildings: number;
   true_none: number; true_minor: number; true_major: number; true_destroyed: number; true_unclassified: number;
@@ -193,6 +196,12 @@ export const api = {
   policy: () => fetch("/api/policy").then(json<{ upload_retention_days: number | null; notice: string }>),
   uploads: () => fetch("/api/uploads").then(json<Upload[]>),
   upload: (form: FormData) => fetch("/api/uploads", { method: "POST", body: form }).then(json<Upload>),
+  examples: () => fetch("/api/examples").then(json<Example[]>),
+  exampleFile: async (id: string, name: string) => {
+    const r = await fetch(`/api/examples/${encodeURIComponent(id)}/${encodeURIComponent(name)}`);
+    if (!r.ok) throw new Error(`${name}: ${r.status}`);
+    return new File([await r.blob()], name, { type: r.headers.get("content-type") ?? "" });
+  },
   reviews: (aid: string) => fetch(`/api/assessments/${aid}/reviews`).then(json<Reviews>),
   review: (aid: string, alertId: string, status: ReviewStatus, note: string, seconds?: number, evidence_viewed?: boolean) =>
     fetch(`/api/assessments/${aid}/alerts/${alertId}/review`, {

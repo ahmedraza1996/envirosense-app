@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { api, bestUnet, DISASTER_TYPES, ModelInfo, titleCase, Upload } from "../api";
+import { api, bestUnet, DISASTER_TYPES, Example, ModelInfo, titleCase, Upload } from "../api";
 
 interface Props { models: ModelInfo[]; onClose: () => void; onCreated: (u: Upload) => void }
 
@@ -43,6 +43,9 @@ export default function UploadDialog({ models, onClose, onCreated }: Props) {
   const [corners, setCorners] = useState<Corners>({});
   const [beforeCorners, setBeforeCorners] = useState<Corners>({});
   const [loaded, setLoaded] = useState<string | null>(null);
+  const [examples, setExamples] = useState<Example[]>([]);
+  const [example, setExample] = useState<Example | null>(null);
+  useEffect(() => { api.examples().then(setExamples).catch(() => undefined); }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -67,6 +70,30 @@ export default function UploadDialog({ models, onClose, onCreated }: Props) {
     } catch {
       setLoaded(null);
       setError(`${f.name} is not valid JSON`);
+    }
+  };
+
+  // an example pair: its images and metadata.json are fetched from the server and go through the same upload as any other imagery
+  const loadExample = async (id: string) => {
+    const ex = examples.find((x) => x.id === id) ?? null;
+    if (!ex) {                                            // back to own images: drop what the example filled in
+      if (example) { setAfter(null); setBefore(null); setLoaded(null); }
+      setExample(null);
+      return;
+    }
+    setExample(null);
+    setBusy(true);
+    try {
+      const [meta, a, b] = await Promise.all([api.exampleFile(ex.id, "metadata.json"), api.exampleFile(ex.id, ex.after),
+                                              ex.before ? api.exampleFile(ex.id, ex.before) : Promise.resolve(null)]);
+      await loadMetadata(meta);
+      setAfter(a);
+      setBefore(b);
+      setExample(ex);
+    } catch (err) {
+      setError(`Could not load the example: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -113,6 +140,23 @@ export default function UploadDialog({ models, onClose, onCreated }: Props) {
         </header>
 
         <div className="form-grid">
+          {unets.length === 0 && (
+            <p className="form-error" role="alert">No damage model was found on the server, so nothing can be assessed yet. An administrator downloads
+              the models with <code>sh scripts/get_models.sh</code>, or sets <code>ENVIROSENSE_MODELS_DIR</code> in <code>app/.env</code> to the folder
+              that holds them, and restarts the app.</p>
+          )}
+          {examples.length > 0 && (
+            <label className="field">
+              <span>Start from an example <em>optional</em></span>
+              <select value={example?.id ?? ""} onChange={(e) => loadExample(e.target.value)} disabled={busy}>
+                <option value="">Use my own images</option>
+                {examples.map((x) => <option key={x.id} value={x.id}>{x.name} · {titleCase(x.disaster_type)}</option>)}
+              </select>
+              <small>{example ? `${example.about ? example.about + ". " : ""}Filled in below: ${example.after}${example.before ? ` and ${example.before}` : ""}, with their details. Tick the box and start.`
+                : "A before/after pair from the xBD dataset, with everything filled in, to try the app."}</small>
+            </label>
+          )}
+
           <label className="field">
             <span>Metadata file <em>optional</em></span>
             <input type="file" accept=".json,application/json" onChange={(e) => loadMetadata(e.target.files?.[0] ?? null)} />
@@ -121,8 +165,8 @@ export default function UploadDialog({ models, onClose, onCreated }: Props) {
 
           <label className="field">
             <span>After image</span>
-            <input type="file" accept=".tif,.tiff,.png,.jpg,.jpeg" required onChange={(e) => setAfter(e.target.files?.[0] ?? null)} />
-            <small>GeoTIFF with its georeferencing, or PNG/JPEG with corner coordinates. Up to about 2 × 2 km.</small>
+            <input type="file" accept=".tif,.tiff,.png,.jpg,.jpeg" required={!after} onChange={(e) => { setExample(null); setAfter(e.target.files?.[0] ?? null); }} />
+            <small>{example && after ? `From the example: ${after.name}` : "GeoTIFF with its georeferencing, or PNG/JPEG with corner coordinates. Up to about 2 × 2 km."}</small>
           </label>
 
           {needCorners && <CornerInputs legend="Corner coordinates of the after image (degrees, north-up)" value={corners} onChange={setCorners} />}
@@ -130,7 +174,7 @@ export default function UploadDialog({ models, onClose, onCreated }: Props) {
           <label className="field">
             <span>Before image <em>optional</em></span>
             <input type="file" accept=".tif,.tiff,.png,.jpg,.jpeg" onChange={(e) => setBefore(e.target.files?.[0] ?? null)} />
-            <small>Leave empty to search the archive for one.</small>
+            <small>{example && before ? `From the example: ${before.name}` : "Leave empty to search the archive for one."}</small>
           </label>
 
           {needBeforeCorners && (

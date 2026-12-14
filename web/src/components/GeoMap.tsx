@@ -3,7 +3,7 @@ import L from "leaflet";
 import { CircleMarker, ImageOverlay, MapContainer, Polygon, TileLayer, Tooltip, useMap } from "react-leaflet";
 import { api, Assessment, Context, CLASS_COLOUR, CLASS_LABEL, Feature, FOOTPRINT_COLOUR, NOT_DETECTED_COLOUR, Reviews, Scene, tileNo, titleCase } from "../api";
 import type { Focus, Mode } from "../App";
-import type { MapOptions } from "./DamageMap";
+import { pixelMapOpacity, type MapOptions } from "./DamageMap";
 
 // Geographic view: OpenStreetMap basemap; the tile, its damage and its alerts placed with the image's own
 // georeferencing (GDAL geotransform, EPSG:4326). Zoomed out, every tile shows as a dot at its location.
@@ -28,9 +28,9 @@ function Features({ assessment, gt, options, selected, onSelect }: Pick<Props, "
       style: (f) => {
         const feat = f as unknown as Feature;
         const sel = feat.id === selected;
-        if (options.phase === "pre") return { color: sel ? "#FFFFFF" : FOOTPRINT_COLOUR, weight: sel ? 3 : 1.5, fillColor: FOOTPRINT_COLOUR, fillOpacity: 0.15 };
+        if (options.phase === "pre") return { color: sel ? "#FFFFFF" : FOOTPRINT_COLOUR, weight: sel ? 3 : 1.5, fillColor: FOOTPRINT_COLOUR, fillOpacity: options.maskOpacity / 3 };
         const fill = feat.properties.predicted_class ? CLASS_COLOUR[feat.properties.predicted_class] : NOT_DETECTED_COLOUR;
-        return { color: sel ? "#FFFFFF" : fill, weight: sel ? 3 : 1, fillColor: fill, fillOpacity: 0.6 };
+        return { color: sel ? "#FFFFFF" : fill, weight: sel ? 3 : 1, fillColor: fill, fillOpacity: options.maskOpacity };
       },
       onEachFeature: (f, l) => {
         const p = (f as unknown as Feature).properties;
@@ -40,7 +40,7 @@ function Features({ assessment, gt, options, selected, onSelect }: Pick<Props, "
       },
     }).addTo(map);
     return () => { layer.remove(); };
-  }, [map, assessment, gt, options.damage, options.phase, selected, onSelect]);
+  }, [map, assessment, gt, options.damage, options.phase, options.maskOpacity, selected, onSelect]);
   return null;
 }
 
@@ -104,7 +104,7 @@ export default function GeoMap({ assessment, gt, options, selected, onSelect, fo
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' />
       <Polygon positions={corners(gt, w, h)} pathOptions={{ color: "#1C1B19", weight: 1, dashArray: "2 4", fill: false, interactive: false }} />
       {options.satellite && <ImageOverlay key={assessment.pair_id + options.phase} url={satUrl} bounds={overlayBounds} opacity={options.satelliteOpacity} />}
-      {options.pixelMap && options.phase === "post" && assessment.has_damage_map && <ImageOverlay key={"dm" + assessment.id} url={damageUrl} bounds={overlayBounds} opacity={0.8} />}
+      {options.pixelMap && options.phase === "post" && assessment.has_damage_map && <ImageOverlay key={"dm" + assessment.id} url={damageUrl} bounds={overlayBounds} opacity={pixelMapOpacity(options)} />}
       <Features assessment={assessment} gt={gt} options={options} selected={selected} onSelect={onSelect} />
       {options.zones && options.phase === "post" && <Areas assessment={assessment} gt={gt} mode={mode} reviews={reviews} alertId={alertId} />}
       {options.facilities && context?.available && <Facilities context={context} />}

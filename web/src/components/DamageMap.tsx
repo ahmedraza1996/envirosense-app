@@ -11,10 +11,12 @@ export interface MapOptions {
   phase: "pre" | "post"; damage: boolean; compare: boolean; mismatches: boolean; zones: boolean; pixelMap: boolean;
   satellite: boolean;   // geographic view only: draw the satellite image over the street map
   satelliteOpacity: number;
+  maskOpacity: number;  // fill of the structures and the pixel damage map: lower it to see the roofs underneath
   facilities: boolean;  // geographic view only: hospitals, schools, ... from OpenStreetMap
 }
 
 const LABELLED_ZONES = 5;
+export const pixelMapOpacity = (o: MapOptions) => Math.min(1, o.maskOpacity + 0.35);
 // Image pixels (x right, y down) -> Leaflet CRS.Simple coordinates (lat up), for an image `h` pixels tall.
 type ToLatLng = (x: number, y: number) => L.LatLng;
 const simple = (h: number): ToLatLng => (x, y) => L.latLng(h - y, x);
@@ -41,14 +43,14 @@ function Buildings({ features, options, selected, onSelect, toLatLng }: { featur
         const isSel0 = feat.id === selected;
         if (options.phase === "pre") {
           return { color: isSel0 ? "#FFFFFF" : FOOTPRINT_COLOUR, weight: isSel0 ? 3 : 1.5, fillColor: FOOTPRINT_COLOUR,
-                   fillOpacity: options.damage ? 0.12 : 0, opacity: options.damage || isSel0 ? 1 : 0 };
+                   fillOpacity: options.damage ? options.maskOpacity / 3 : 0, opacity: options.damage || isSel0 ? 1 : 0 };
         }
         const fill = p.predicted_class ? CLASS_COLOUR[p.predicted_class] : NOT_DETECTED_COLOUR;
         const edge = options.compare ? (p.true_class ? CLASS_COLOUR[p.true_class] : "#FFFFFF") : fill;
         const isSel = feat.id === selected;
         return {
           color: isSel ? "#FFFFFF" : edge, weight: isSel ? 3 : options.compare ? 2 : 1,
-          fillColor: fill, fillOpacity: options.damage ? 0.45 : 0, opacity: options.damage || options.compare || isSel ? 1 : 0,
+          fillColor: fill, fillOpacity: options.damage ? options.maskOpacity : 0, opacity: options.damage || options.compare || isSel ? 1 : 0,
           dashArray: p.review_status === "needs_review" ? "3 3" : undefined,
         };
       },
@@ -155,7 +157,7 @@ export default function DamageMap({ assessment, loading, error, options, onOptio
           <>
             <ImageOverlay key={assessment.pair_id + options.phase} url={api.imageUrl(assessment.pair_id, options.phase)} bounds={bounds} />
             {options.pixelMap && assessment.has_damage_map && (
-              <ImageOverlay key={"pm" + assessment.id} url={api.damageMapUrl(assessment.id)} bounds={bounds} opacity={0.8} />
+              <ImageOverlay key={"pm" + assessment.id} url={api.damageMapUrl(assessment.id)} bounds={bounds} opacity={pixelMapOpacity(options)} />
             )}
             <Buildings features={features} options={options} selected={selected} onSelect={onSelect} toLatLng={toLatLng} />
             {options.zones && options.phase === "post" && <Areas assessment={assessment} mode={mode} toLatLng={toLatLng} reviews={reviews} alertId={alertId} />}
@@ -197,6 +199,14 @@ export default function DamageMap({ assessment, loading, error, options, onOptio
               <span><i className="swatch dashed" />Needs review</span>
               {options.compare && <span className="subtle">Fill: model · outline: xBD</span>}
             </>
+          )}
+          {(options.damage || options.pixelMap) && (
+            <label className="mask-slider" title="How strongly the damage colours cover the image. Lower it to see the roofs underneath; outlines stay.">
+              Colour
+              <input type="range" min={0} max={1} step={0.05} value={options.maskOpacity}
+                onChange={(e) => set({ maskOpacity: Number(e.target.value) })} aria-label="Opacity of the damage colours" />
+              <output>{Math.round(options.maskOpacity * 100)}%</output>
+            </label>
           )}
         </div>
       )}
