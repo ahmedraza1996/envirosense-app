@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { FileJson, ImageUp, ShieldCheck, Sparkles, X } from "lucide-react";
 import { api, bestUnet, DISASTER_TYPES, Example, ModelInfo, titleCase, Upload } from "../api";
 
 interface Props { models: ModelInfo[]; onClose: () => void; onCreated: (u: Upload) => void }
@@ -21,6 +22,39 @@ function CornerInputs({ legend, value, onChange, action }: { legend: string; val
       ))}
       {action}
     </fieldset>
+  );
+}
+
+const sentence = (t?: string | null) => t ? t.charAt(0).toUpperCase() + t.slice(1).replace(/[.\s]*$/, ".") : "";
+const fmtSize = (b: number) => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+
+/** A file picker drawn as a drop zone: click or drop a file; shows the chosen file with its size and a button to clear it. */
+function FilePick({ label, optional, hint, file, from, accept, required, onFile }: {
+  label: string; optional?: boolean; hint: string; file: File | null; from?: string; accept: string; required?: boolean; onFile: (f: File | null) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+  return (
+    <div className="pick-field">
+      <span className="pick-label">{label}{optional && <em>optional</em>}</span>
+      <label className={`dropzone${file ? " has-file" : ""}${over ? " over" : ""}`}
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); }}>
+        <input ref={input} type="file" accept={accept} required={required && !file} className="visually-hidden"
+          onChange={(e) => onFile(e.target.files?.[0] ?? null)} />
+        <ImageUp size={20} aria-hidden />
+        {file ? (
+          <span className="dz-text"><strong title={file.name}>{file.name}</strong><small>{fmtSize(file.size)}{from ? ` · ${from}` : ""}</small></span>
+        ) : (
+          <span className="dz-text"><strong>Choose a file</strong><small>or drop it here</small></span>
+        )}
+        {file && (
+          <button type="button" className="icon-btn dz-clear" aria-label={`Remove ${label.toLowerCase()}`}
+            onClick={(e) => { e.preventDefault(); if (input.current) input.current.value = ""; onFile(null); }}><X size={16} aria-hidden /></button>
+        )}
+      </label>
+      <small className="pick-hint">{hint}</small>
+    </div>
   );
 }
 
@@ -126,113 +160,123 @@ export default function UploadDialog({ models, onClose, onCreated }: Props) {
   };
 
   return (
-    <dialog ref={dialog} className="dialog" onClose={onClose} onCancel={onClose}>
+    <dialog ref={dialog} className="dialog upload-dialog" onClose={onClose} onCancel={onClose}>
       <form onSubmit={submit}>
         <header>
-          <h1>Upload imagery</h1>
-          <ol className="steps compact" aria-label="Progress">
-            <li className="current"><span className="step-dot">1</span>Upload</li><li><span className="step-dot">2</span>Check alignment</li>
-            <li><span className="step-dot">3</span>Assess</li><li><span className="step-dot">4</span>Review alerts</li>
+          <div className="ud-title">
+            <h1>New assessment</h1>
+            <button type="button" className="icon-btn" aria-label="Close" onClick={onClose} disabled={busy}><X size={18} aria-hidden /></button>
+          </div>
+          <ol className="ud-steps" aria-label="Progress">
+            <li className="current"><span>1</span>Upload</li><li><span>2</span>Check alignment</li><li><span>3</span>Assess</li><li><span>4</span>Review alerts</li>
           </ol>
-          <p className="meta">The after image is assessed for damage. The before image shows where buildings stood: upload it with the after image,
-            or leave it out and one is looked for in the archive. Next you will see the two images on top of each other and confirm that they line up.</p>
-          {policy && <p className="meta note">{policy}</p>}
         </header>
 
-        <div className="form-grid">
+        <div className="ud-body">
           {unets.length === 0 && (
             <p className="form-error" role="alert">No damage model was found on the server, so nothing can be assessed yet. An administrator downloads
               the models with <code>sh scripts/get_models.sh</code>, or sets <code>ENVIROSENSE_MODELS_DIR</code> in <code>app/.env</code> to the folder
               that holds them, and restarts the app.</p>
           )}
+
           {examples.length > 0 && (
-            <label className="field">
-              <span>Start from an example <em>optional</em></span>
-              <select value={example?.id ?? ""} onChange={(e) => loadExample(e.target.value)} disabled={busy}>
-                <option value="">Use my own images</option>
-                {examples.map((x) => <option key={x.id} value={x.id}>{x.name} · {titleCase(x.disaster_type)}</option>)}
-              </select>
-              <small>{example ? `${example.about ? example.about + ". " : ""}Filled in below: ${example.after}${example.before ? ` and ${example.before}` : ""}, with their details. Tick the box and start.`
-                : "A before/after pair from the xBD dataset, with everything filled in, to try the app."}</small>
-            </label>
+            <div className={`ud-example${example ? " active" : ""}`}>
+              <Sparkles size={18} aria-hidden />
+              <label className="ud-example-pick">
+                <span>Try an example</span>
+                <select value={example?.id ?? ""} onChange={(e) => loadExample(e.target.value)} disabled={busy}>
+                  <option value="">Use my own images</option>
+                  {examples.map((x) => <option key={x.id} value={x.id}>{x.name} · {titleCase(x.disaster_type)}</option>)}
+                </select>
+                <small>{example ? `${sentence(example.about) || "Images and details are filled in below."} Confirm your right to use them and start.`
+                  : "A before/after pair from the xBD dataset with every field filled in."}</small>
+              </label>
+            </div>
           )}
 
-          <label className="field">
-            <span>Metadata file <em>optional</em></span>
-            <input type="file" accept=".json,application/json" onChange={(e) => loadMetadata(e.target.files?.[0] ?? null)} />
-            <small>{loaded ? `Filled from ${loaded}` : "A metadata.json fills in the name, type, date and corner coordinates below."}</small>
-          </label>
-
-          <label className="field">
-            <span>After image</span>
-            <input type="file" accept=".tif,.tiff,.png,.jpg,.jpeg" required={!after} onChange={(e) => { setExample(null); setAfter(e.target.files?.[0] ?? null); }} />
-            <small>{example && after ? `From the example: ${after.name}` : "GeoTIFF with its georeferencing, or PNG/JPEG with corner coordinates. Up to about 2 × 2 km."}</small>
-          </label>
-
-          {needCorners && <CornerInputs legend="Corner coordinates of the after image (degrees, north-up)" value={corners} onChange={setCorners} />}
-
-          <label className="field">
-            <span>Before image <em>optional</em></span>
-            <input type="file" accept=".tif,.tiff,.png,.jpg,.jpeg" onChange={(e) => setBefore(e.target.files?.[0] ?? null)} />
-            <small>{example && before ? `From the example: ${before.name}` : "Leave empty to search the archive for one."}</small>
-          </label>
-
-          {needBeforeCorners && (
-            <CornerInputs legend="Corner coordinates of the before image (degrees, north-up)" value={beforeCorners} onChange={setBeforeCorners}
-              action={needCorners ? <button type="button" className="link copy-corners" onClick={() => setBeforeCorners(corners)}>Same as after image</button> : undefined} />
-          )}
-
-          <div className="row-2">
-            <label className="field">
-              <span>Name</span>
-              <input type="text" value={name} placeholder={after?.name.replace(/\.[^.]+$/, "") ?? "e.g. Lahaina, west side"}
-                onChange={(e) => setName(e.target.value)} />
+          <section className="ud-section">
+            <h2>Images</h2>
+            <div className="ud-grid">
+              <FilePick label="After image" file={after} from={example ? "example" : undefined} required accept=".tif,.tiff,.png,.jpg,.jpeg"
+                hint="Assessed for damage. GeoTIFF, or PNG/JPEG with corner coordinates; about 0.3 to 1 m per pixel."
+                onFile={(f) => { setExample(null); setAfter(f); }} />
+              <FilePick label="Before image" optional file={before} from={example ? "example" : undefined} accept=".tif,.tiff,.png,.jpg,.jpeg"
+                hint="Shows where buildings stood. Left empty, one is looked for in the archive."
+                onFile={(f) => { setExample(null); setBefore(f); }} />
+            </div>
+            {needCorners && <CornerInputs legend="Corners of the after image (decimal degrees, north-up)" value={corners} onChange={setCorners} />}
+            {needBeforeCorners && (
+              <CornerInputs legend="Corners of the before image (decimal degrees, north-up)" value={beforeCorners} onChange={setBeforeCorners}
+                action={needCorners ? <button type="button" className="link copy-corners" onClick={() => setBeforeCorners(corners)}>Same as after image</button> : undefined} />
+            )}
+            <label className="ud-meta">
+              <FileJson size={16} aria-hidden />
+              <input type="file" accept=".json,application/json" className="visually-hidden" onChange={(e) => loadMetadata(e.target.files?.[0] ?? null)} />
+              <span>{loaded ? <>Filled in from {loaded}</> : <><span className="link">Fill in from a metadata.json</span> (name, type, date, corners, source)</>}</span>
             </label>
-            <label className="field">
-              <span>Disaster type</span>
-              <select value={type} onChange={(e) => setType(e.target.value)}>
-                {DISASTER_TYPES.map((t) => <option key={t} value={t}>{titleCase(t)}</option>)}
-              </select>
-            </label>
-          </div>
+          </section>
 
-          <div className="row-2">
-            <label className="field">
-              <span>Event date <em>optional</em></span>
-              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-              <small>Before images must be captured earlier.</small>
-            </label>
-            <label className="field">
-              <span>Model</span>
-              <select value={model} onChange={(e) => setModel(e.target.value)}>
-                {unets.map((m) => <option key={m.id} value={m.id}>{m.label}{m.test_score != null ? ` · test ${m.test_score.toFixed(2)}` : ""}</option>)}
-              </select>
-            </label>
-          </div>
-          <fieldset className="field rights">
-            <legend>Where the images come from</legend>
-            <div className="row-2">
+          <section className="ud-section">
+            <h2>Details</h2>
+            <div className="ud-grid">
+              <label className="field">
+                <span>Name</span>
+                <input type="text" value={name} placeholder={after?.name.replace(/\.[^.]+$/, "") ?? "e.g. Lahaina, west side"}
+                  onChange={(e) => setName(e.target.value)} />
+              </label>
+              <label className="field">
+                <span>Disaster type</span>
+                <select value={type} onChange={(e) => setType(e.target.value)}>
+                  {DISASTER_TYPES.map((t) => <option key={t} value={t}>{titleCase(t)}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                <span>Event date <em>optional</em></span>
+                <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+                <small>The before image must be older.</small>
+              </label>
+              <label className="field">
+                <span>Model</span>
+                <select value={model} onChange={(e) => setModel(e.target.value)}>
+                  {unets.map((m) => <option key={m.id} value={m.id}>{m.label}{m.test_score != null ? ` · test ${m.test_score.toFixed(2)}` : ""}</option>)}
+                </select>
+              </label>
+            </div>
+          </section>
+
+          <section className="ud-section">
+            <h2>Source and rights</h2>
+            <div className="ud-grid">
               <label className="field">
                 <span>Source</span>
-                <input type="text" required value={source} placeholder="e.g. Maxar Open Data, SUPARCO, own drone survey" onChange={(e) => setSource(e.target.value)} />
+                <input type="text" required value={source} placeholder="e.g. Maxar Open Data, SUPARCO" onChange={(e) => setSource(e.target.value)} />
               </label>
               <label className="field">
                 <span>Licence or agreement</span>
-                <input type="text" required value={licence} placeholder="e.g. CC BY-NC 4.0, data-sharing agreement 2026/14" onChange={(e) => setLicence(e.target.value)} />
+                <input type="text" required value={licence} placeholder="e.g. CC BY-NC 4.0" onChange={(e) => setLicence(e.target.value)} />
               </label>
             </div>
-            <label className="inline-check">
+            <label className={`ud-consent${rights ? " checked" : ""}`}>
               <input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} />
-              I have the right to process these images for damage assessment. Camera and device details are removed from the files on upload.
+              <span><strong>I have the right to process these images for damage assessment.</strong>
+                <small>Camera and device details are removed on upload; the location is kept.</small></span>
             </label>
-          </fieldset>
+            <details className="ud-policy">
+              <summary><ShieldCheck size={14} aria-hidden />How uploaded images are handled</summary>
+              <p>{policy || "Uploaded images and their results stay on the project server and are used only for the assessment you ask for."}</p>
+              <p>Next you will see the two images on top of each other and confirm that they line up. Results are drafts for review,
+                not for dispatch or safety decisions.</p>
+            </details>
+          </section>
         </div>
 
         {error && <p className="form-error" role="alert">{error}</p>}
         <footer>
+          <span className="ud-missing">{busy ? "" : !after ? "Add the after image" : source.trim().length < 3 || licence.trim().length < 2 ? "Add the source and licence"
+            : !rights ? "Confirm your right to use the images" : ""}</span>
           <button type="button" className="button" onClick={onClose} disabled={busy}>Cancel</button>
           <button type="submit" className="button primary" disabled={busy || !after || !model || source.trim().length < 3 || licence.trim().length < 2 || !rights}>
-            {busy ? "Uploading…" : "Upload and check alignment"}
+            {busy ? "Working…" : "Upload and check alignment"}
           </button>
         </footer>
       </form>
