@@ -158,7 +158,7 @@ def area_record(key: str, scene_info: dict, model_id: str, eng, loc, dmg, dmg_pr
         al_["low_confidence_structures"] = n_low
         al_["low_confidence_share"] = round(n_low / max(len(al_["member_ids"]), 1), 3)
     from . import engines as _eng
-    run_dir = ROOT / "runs" / eng.info["run"]
+    run_dir = _eng.MODELS / eng.info["run"]
     if scene_info.get("source") == "upload":
         from .uploads import folder
         d = folder(key)

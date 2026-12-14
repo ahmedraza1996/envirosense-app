@@ -25,6 +25,9 @@ from data import CLASS_NAMES, CropConfig, model_input  # noqa: E402
 from models import Paired, PostOnly  # noqa: E402
 
 XBD = ROOT / "data" / "xbd"
+# Trained models: one folder per run, <MODELS>/<run>/best.pt with its config.json and test_metrics.json. Default <project>/runs;
+# ENVIROSENSE_MODELS_DIR in app/.env points elsewhere (absolute, or relative to the project folder).
+MODELS = ROOT / os.path.expanduser(os.environ.get("ENVIROSENSE_MODELS_DIR") or "runs")
 LABEL_IDS = {"no-damage": 0, "minor-damage": 1, "major-damage": 2, "destroyed": 3}
 MIN_LOCALIZED = 0.2           # U-Net: share of the footprint that must be predicted as building
 _LOCK = threading.Lock()      # one inference at a time: the app never stacks jobs on the server
@@ -38,7 +41,8 @@ def read_rgb(split, pair_id, phase):
 
 def run_info(run_dir: Path) -> dict:
     cfg = json.loads((run_dir / "config.json").read_text()) if (run_dir / "config.json").exists() else {}
-    return {"run": run_dir.name, "checkpoint": str((run_dir / "best.pt").relative_to(ROOT)),
+    ck = run_dir / "best.pt"
+    return {"run": run_dir.name, "checkpoint": str(ck.relative_to(ROOT)) if ck.is_relative_to(ROOT) else str(ck),
             "git_commit": cfg.get("git_commit") or "not recorded (run predates provenance logging)"}
 
 
@@ -229,7 +233,7 @@ class UNetEngine:
 
 
 def discover_models() -> dict:
-    """Model registry: only checkpoints that exist on disk."""
+    """Model registry: only checkpoints that exist on disk (under MODELS)."""
     spec = [
         ("clf_B", "Crop classifier B (pre + post)", "classifier", "B_r18_official"),
         ("clf_A", "Crop classifier A (post only)", "classifier", "A_r18_official"),
@@ -242,7 +246,7 @@ def discover_models() -> dict:
     ]
     found = {}
     for mid, label, kind, run in spec:
-        d = ROOT / "runs" / run
+        d = MODELS / run
         if (d / "best.pt").exists() and (kind != "unet" or (d / "test_metrics.json").exists()):
             score = None
             if (d / "test_metrics.json").exists():  # official xView2 score on the test split, used to pick the default

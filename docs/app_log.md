@@ -314,3 +314,13 @@ untrusted text with a guard model, pseudonymises people and records every call.
 - **`.env.example`** lists every setting, with examples for OpenAI, vLLM, Ollama and OpenRouter. The README has a language-model section.
 - **macOS**: `scripts/agents.sh` reads available memory with `vm_stat` when there is no `/proc/meminfo`, and the project's `scripts/bg.sh`
   falls back to `nohup` without `setsid`.
+
+## A23 Models folder in the settings; app/.env read before anything else (2026-12-14)
+
+- **`ENVIROSENSE_MODELS_DIR`** (`api/engines.py`, `api/service.py`): the folder holding one sub-folder per trained model. Default `runs/` in
+  the project folder, as before; an absolute path or one relative to the project folder. A checkpoint outside the project is recorded with its
+  full path in the provenance.
+- **`app/.env` is loaded in `api/__init__.py`**, before any API module reads a setting. Until now it was loaded only when the agent modules were
+  imported, so a setting read at import time (`APP_TORCH_THREADS`, the demo password) depended on import order.
+- **README**: where the models go (folder tree, which program reads which path), every setting in `app/.env`; the models come from Google
+  Drive through `scripts/get_models.sh` in the parent repository.
