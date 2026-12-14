@@ -22,24 +22,29 @@ see damage on the image and on the street map, raise area alerts, review and exp
 
 ## Layout requirement
 This repo is checked out at `app/` inside the **envirosense-ai** repo (which ignores `app/`). The app reads the
-training code (`src/`), data (`data/`) and checkpoints (`runs/`) from that parent checkout:
+training code (`src/`), data (`data/`) and trained models (`runs/`) from that parent checkout:
 
 ```
-envirosense/            <- envirosense-ai
-  src/ data/ runs/ ...
-  app/                  <- envirosense-app (this repo)
+envirosense/                     <- envirosense-ai
+  src/ data/ ...
+  runs/S_r34_paired_mis/best.pt  <- the approved model, with its config.json and test_metrics.json (sh scripts/get_models.sh)
+  app/                           <- envirosense-app (this repo)
+    .env                         <- your settings, from .env.example
 ```
+
+The models come from Google Drive through `sh scripts/get_models.sh` in the parent repo (see its README, "Where the models go"). To keep
+them in another folder, set `ENVIROSENSE_MODELS_DIR` in `app/.env`; each model is a sub-folder named after its run.
 
 ## Run it on your own machine (macOS or Linux)
-You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) running, and the **envirosense-ai** checkout set up as in its README
-(`uv sync` and `sh scripts/get_models.sh`). Then, from the project root (`envirosense/`):
+You need [uv](https://docs.astral.sh/uv/), [Docker Desktop](https://www.docker.com/products/docker-desktop/) running, and the
+**envirosense-ai** checkout set up as in its README (`uv sync` and `sh scripts/get_models.sh`). Then, from the project root (`envirosense/`):
 
 ```sh
 sh app/scripts/db_docker.sh                                   # 1. database in Docker; writes the connection strings to .env.db
 (cd app && uv run alembic -c alembic.ini upgrade head)        # 2. create the tables
 sh app/scripts/setup_node.sh                                  # 3. Node 22 inside the project (once)
 (cd app/web && PATH="../../.cache/node/bin:$PATH" npm ci && PATH="../../.cache/node/bin:$PATH" npm run build)   # 4. build the web pages
-cp app/.env.example app/.env && chmod 600 app/.env            # 5. settings: language model for the agents, demo accounts, admin
+cp app/.env.example app/.env && chmod 600 app/.env            # 5. settings: language model, models folder, demo accounts, admin
 uv run uvicorn app.api.main:app --host 127.0.0.1 --port 8000  # 6. start
 ```
 Open http://127.0.0.1:8000 and pick one of the demo accounts on the sign-in page (password `abc12345`; see `docs/operations.md`).
