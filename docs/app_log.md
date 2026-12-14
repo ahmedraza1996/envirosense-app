@@ -347,3 +347,7 @@ untrusted text with a guard model, pseudonymises people and records every call.
   underneath can be read; outlines stay.
 - `demo_set/` metadata now carries the source and licence of the imagery (xBD, CC BY-NC-SA 4.0); its JPEG pairs and the two stress GeoTIFFs
   are in the parent repository.
+- **Upload dialog redesigned** (same fields and checks): example picker as a highlighted card at the top; drop zones for the after and before
+  images showing the chosen file and size, with a remove button; metadata.json as a link; sections Images, Details, Source and rights; the
+  rights confirmation as one clickable card; the handling notice folded into "How uploaded images are handled"; the footer says what is
+  still missing; the body scrolls, the header and buttons stay.
