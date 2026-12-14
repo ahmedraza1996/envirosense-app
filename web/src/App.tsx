@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, api, Assessment, bestUnet, Context, EventSummary, ModelInfo, Reviews, ReviewStatus, Scene, tileNo, titleCase, Upload, User } from "./api";
+import { Alert, api, Assessment, bestUnet, Context, EventSummary, ModelInfo, NO_XBD, Reviews, ReviewStatus, Scene, tileNo, titleCase, Upload, User } from "./api";
 import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
 import ScenePanel from "./components/ScenePanel";
 import UploadDialog from "./components/UploadDialog";
@@ -35,6 +35,7 @@ export function Workspace({ user, section, visit, onSection, onCrumb }:
   const [modelId, setModelId] = useState<string | null>(null);
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [disasters, setDisasters] = useState<string[]>([]);
+  const [dataset, setDataset] = useState(true);
   const [sceneId, setSceneId] = useState<string | null>(null);
   const [source, setSource] = useState<Source>(SOURCE[section] ?? "upload");
   const [editing, setEditing] = useState<"rename" | "delete" | null>(null);
@@ -59,12 +60,14 @@ export function Workspace({ user, section, visit, onSection, onCrumb }:
 
   useEffect(() => {
     api.uploads().then((u) => { setUploads(u); setUploadsLoaded(true); }).catch((e) => { setError(String(e)); setUploadsLoaded(true); });
-    Promise.all([api.models(), api.scenes("hold")])
-      .then(([m, s]) => {
-        setModels(m);
-        setModelId(preferred(m, "area") ?? null);
+    api.models()                                     // on their own: uploads need the models even without the benchmark tiles
+      .then((m) => { setModels(m); setModelId(preferred(m, "area") ?? null); })
+      .catch((e) => setError(String(e)));
+    api.scenes("hold")
+      .then((s) => {
         setScenes(s.scenes);
         setDisasters(s.disasters);
+        setDataset(s.dataset !== false);
         const first = [...s.scenes].sort((a, b) => b.severe_true - a.severe_true)[0];
         if (first) setSceneId(first.pair_id);
       })
@@ -213,7 +216,7 @@ export function Workspace({ user, section, visit, onSection, onCrumb }:
   if (section === "events") {
     return (
       <div className="work-grid events">
-        <nav className="sidebar" aria-label="Events"><EventList events={events} selected={eventName} onSelect={setEventName} model={bestUnet(models)} /></nav>
+        <nav className="sidebar" aria-label="Events"><EventList events={events} selected={eventName} onSelect={setEventName} model={bestUnet(models)} note={dataset ? undefined : NO_XBD} /></nav>
         <EventView disaster={eventName} modelId={bestUnet(models)?.id ?? null} onTile={openTile} onChanged={loadEvents} />
       </div>
     );
@@ -237,7 +240,7 @@ export function Workspace({ user, section, visit, onSection, onCrumb }:
           </div>
         </div>
         <div className="work-grid three">
-          <nav className="sidebar" aria-label="Benchmark tiles"><ScenePanel scenes={scenes} disasters={disasters} sceneId={sceneId} onScene={setSceneId} /></nav>
+          <nav className="sidebar" aria-label="Benchmark tiles"><ScenePanel scenes={scenes} disasters={disasters} sceneId={sceneId} onScene={setSceneId} note={dataset ? undefined : NO_XBD} /></nav>
           {mapAndPanel()}
         </div>
       </div>

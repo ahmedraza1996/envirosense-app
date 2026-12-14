@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from ..db import semantic
 from . import (accounts, agent_routes, audit, auth, catalogue_routes, context, engines, events, geocal, geoimage, gov_routes, incident_register, input_quality,
                monitoring, report, reviews, seed, service, uploads)
-from .scenes import catalogue, image_jpeg, scene
+from .scenes import catalogue, dataset_present, image_jpeg, scene
 
 
 
@@ -85,7 +85,7 @@ def list_scenes(split: str = "hold", disaster: str | None = None):
     if disaster:
         df = df[df.disaster == disaster]
     return {"disasters": sorted(catalogue()[catalogue().split == split].disaster.unique().tolist()),
-            "scenes": df.sort_values(["disaster", "pair_id"]).to_dict(orient="records")}
+            "scenes": df.sort_values(["disaster", "pair_id"]).to_dict(orient="records"), "dataset": dataset_present()}
 
 
 @app.get("/api/scenes/{pair_id}")

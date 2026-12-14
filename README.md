@@ -48,9 +48,10 @@ cp app/.env.example app/.env && chmod 600 app/.env            # 5. settings: lan
 uv run uvicorn app.api.main:app --host 127.0.0.1 --port 8000  # 6. start
 ```
 Open http://127.0.0.1:8000 and pick one of the demo accounts on the sign-in page (password `abc12345`; see `docs/operations.md`).
-Uploads work with any before/after pair, for example the folders in `demo_set/`. The **Events** page also needs the xBD dataset in `data/`.
+Uploads work with any before/after pair, for example the folders in `demo_set/`. The **Events** and **Model check** pages compare against the xBD benchmark tiles, so they stay empty (with a note) until the xBD dataset is in `data/`; everything else works without it.
 
-Next time only step 6 is needed (Docker Desktop must be running). Tests: `uv run python -m pytest app/tests -q`.
+Next time only step 6 is needed (Docker Desktop must be running). Tests: `uv run python -m pytest app/tests -q` (they use their own database, `envirosense_test`, made by step 1; without the xBD dataset the 18 tests that compare against it are skipped, with the reason).
+Port 5432 taken by another database? Run step 1 as `ENVIROSENSE_DB_PORT=5441 sh app/scripts/db_docker.sh`.
 
 **Before any real use:** set `ENVIROSENSE_DEMO_ACCOUNTS=0` in `app/.env` so the shared demo password is switched off.
 

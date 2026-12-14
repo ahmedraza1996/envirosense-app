@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { CLASS_COLOUR, Scene, tileNo, titleCase } from "../api";
 
-interface Props { scenes: Scene[]; disasters: string[]; sceneId: string | null; onScene: (id: string) => void }
+interface Props { scenes: Scene[]; disasters: string[]; sceneId: string | null; onScene: (id: string) => void; note?: string }
 
 const SORTS = { severe: "By damage", buildings: "By size", tile: "By tile" } as const;
 type Sort = keyof typeof SORTS;
 
-export default function ScenePanel({ scenes, disasters, sceneId, onScene }: Props) {
+export default function ScenePanel({ scenes, disasters, sceneId, onScene, note }: Props) {
   const [query, setQuery] = useState("");
   const [disaster, setDisaster] = useState("");
   const [sort, setSort] = useState<Sort>("severe");
@@ -33,6 +33,7 @@ export default function ScenePanel({ scenes, disasters, sceneId, onScene }: Prop
         </div>
         <span className="count">{list.length} of {scenes.length} tiles</span>
       </div>
+      {note && scenes.length === 0 && <p className="empty-note">{note}</p>}
       <ul className="scene-list" role="listbox">
         {list.map((s) => (
           <li key={s.pair_id} role="option" aria-selected={s.pair_id === sceneId} onClick={() => onScene(s.pair_id)}>

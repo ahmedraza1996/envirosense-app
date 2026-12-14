@@ -20,6 +20,21 @@ def test_health_and_models():
     assert "clf_B" in ids and "clf_A" in ids
 
 
+def test_without_the_dataset_the_benchmark_is_empty_and_the_models_still_load(monkeypatch):
+    """Someone with only the downloaded models (no xBD): no benchmark tiles, no error, uploads still have their models."""
+    from app.api import main, scenes
+    monkeypatch.setattr(scenes, "dataset_present", lambda: False)
+    monkeypatch.setattr(main, "dataset_present", lambda: False)
+    scenes.catalogue.cache_clear()
+    try:
+        r = client.get("/api/scenes", params={"split": "hold"})
+        assert r.status_code == 200 and r.json() == {"disasters": [], "scenes": [], "dataset": False}
+        assert client.get("/api/events", params={"model_id": "unet_paired_mis"}).json() == []
+        assert "unet_paired_mis" in [m["id"] for m in client.get("/api/models").json()]
+    finally:
+        scenes.catalogue.cache_clear()
+
+
 def test_scene_list_and_detail(small_scene):
     r = client.get("/api/scenes", params={"split": "hold"}).json()
     assert len(r["scenes"]) > 100 and r["disasters"]
