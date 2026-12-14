@@ -629,3 +629,6 @@ tr.row-warn td { background: color-mix(in srgb, var(--danger, #c0392b) 6%, trans
 .markdown table { margin: 8px 0; }
 .detail-row pre { max-height: 360px; overflow: auto; font-size: 11.5px; background: var(--surface-2, #f6f5f2); padding: 8px; border-radius: 4px; white-space: pre-wrap; word-break: break-word; }
 .detail-row h5 { margin: 4px 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted, #6b6a66); }
+.legend .mask-slider { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); padding-left: 10px; border-left: 1px solid var(--line); }
+.legend .mask-slider input { width: 96px; }
+.legend .mask-slider output { min-width: 3ch; color: var(--ink-3); font-variant-numeric: tabular-nums; }

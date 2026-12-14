@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from ..db import semantic
-from . import (accounts, agent_routes, audit, auth, catalogue_routes, context, engines, events, geocal, geoimage, gov_routes, incident_register, input_quality,
+from . import (accounts, agent_routes, audit, auth, catalogue_routes, context, engines, events, examples, geocal, geoimage, gov_routes, incident_register, input_quality,
                monitoring, report, reviews, seed, service, uploads)
 from .scenes import catalogue, dataset_present, image_jpeg, scene
 
@@ -392,6 +392,20 @@ def get_context(aid: str, refresh: bool = False):
 def get_policy():
     """Upload notice and retention rule shown in the upload dialog."""
     return uploads.policy()
+
+
+@app.get("/api/examples")
+def get_examples():
+    """Example before/after pairs the upload dialog offers (api/examples.py)."""
+    return examples.list_examples()
+
+
+@app.get("/api/examples/{example_id}/{name}")
+def get_example_file(example_id: str, name: str):
+    try:
+        return FileResponse(examples.file_path(example_id, name))
+    except KeyError:
+        raise HTTPException(404, "no such example file")
 
 
 @app.on_event("startup")

@@ -50,7 +50,7 @@ export function Workspace({ user, section, visit, onSection, onCrumb }:
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<Focus>(null);
-  const [opts, setOpts] = useState<MapOptions>({ phase: "post", damage: true, compare: false, mismatches: false, zones: true, pixelMap: false, satellite: false, satelliteOpacity: 0.92, facilities: true });
+  const [opts, setOpts] = useState<MapOptions>({ phase: "post", damage: true, compare: false, mismatches: false, zones: true, pixelMap: false, satellite: false, satelliteOpacity: 0.92, maskOpacity: 0.45, facilities: true });
   const [alertId, setAlertId] = useState<string | null>(null);
   const [reviews, setReviews] = useState<Reviews | null>(null);
   const [context, setContext] = useState<Context | null>(null);
