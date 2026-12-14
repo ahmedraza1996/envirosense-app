@@ -1,30 +1,11 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { FileJson, ImageUp, ShieldCheck, Sparkles, X } from "lucide-react";
+import LocationPicker, { CORNERS, Corners, cornersComplete } from "./LocationPicker";
 import { api, bestUnet, DISASTER_TYPES, Example, ModelInfo, titleCase, Upload } from "../api";
 
 interface Props { models: ModelInfo[]; onClose: () => void; onCreated: (u: Upload) => void }
 
 const isGeoTiff = (f: File | null) => !!f && /\.tiff?$/i.test(f.name);
-const CORNERS = ["west", "south", "east", "north"] as const;
-type Corners = Record<string, string>;
-
-function CornerInputs({ legend, value, onChange, action }: { legend: string; value: Corners; onChange: (v: Corners) => void; action?: React.ReactNode }) {
-  return (
-    <fieldset className="field corners">
-      <legend>{legend}</legend>
-      {CORNERS.map((c) => (
-        <label key={c}>
-          <span>{titleCase(c)}</span>
-          <input type="number" step="any" required value={value[c] ?? ""}
-            placeholder={c === "west" || c === "east" ? "longitude" : "latitude"}
-            onChange={(e) => onChange({ ...value, [c]: e.target.value })} />
-        </label>
-      ))}
-      {action}
-    </fieldset>
-  );
-}
-
 const sentence = (t?: string | null) => t ? t.charAt(0).toUpperCase() + t.slice(1).replace(/[.\s]*$/, ".") : "";
 const fmtSize = (b: number) => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 
@@ -76,6 +57,7 @@ export default function UploadDialog({ models, onClose, onCreated }: Props) {
   const [model, setModel] = useState(bestUnet(models)?.id ?? "");
   const [corners, setCorners] = useState<Corners>({});
   const [beforeCorners, setBeforeCorners] = useState<Corners>({});
+  const [sameArea, setSameArea] = useState(true);
   const [loaded, setLoaded] = useState<string | null>(null);
   const [examples, setExamples] = useState<Example[]>([]);
   const [example, setExample] = useState<Example | null>(null);
@@ -85,6 +67,8 @@ export default function UploadDialog({ models, onClose, onCreated }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const needCorners = !!after && !isGeoTiff(after);
   const needBeforeCorners = !!before && !isGeoTiff(before);
+  const beforeUsesAfter = needBeforeCorners && needCorners && sameArea;
+  const locationMissing = (needCorners && !cornersComplete(corners)) || (needBeforeCorners && !beforeUsesAfter && !cornersComplete(beforeCorners));
 
   // metadata.json (from the demo set, or written by hand): fills the form
   const loadMetadata = async (f: File | null) => {
@@ -99,6 +83,7 @@ export default function UploadDialog({ models, onClose, onCreated }: Props) {
       const a = asCorners(m.after_corners), b = asCorners(m.before_corners);
       if (a) setCorners(a);
       if (b) setBeforeCorners(b);
+      setSameArea(!b || !a || CORNERS.every((c) => Number(a[c]) === Number(b[c])));
       setLoaded(`${f.name}: ${[m.name && "name", m.disaster_type && "type", m.event_date && "date", a && "after corners", b && "before corners"].filter(Boolean).join(", ")}`);
       setError(null);
     } catch {
@@ -148,7 +133,7 @@ export default function UploadDialog({ models, onClose, onCreated }: Props) {
     form.append("licence", licence.trim());
     form.append("rights_confirmed", rights ? "true" : "false");
     if (needCorners) CORNERS.forEach((c) => form.append(c, corners[c] ?? ""));
-    if (needBeforeCorners) CORNERS.forEach((c) => form.append(`before_${c}`, beforeCorners[c] ?? ""));
+    if (needBeforeCorners) CORNERS.forEach((c) => form.append(`before_${c}`, (beforeUsesAfter ? corners : beforeCorners)[c] ?? ""));
     setBusy(true);
     setError(null);
     try {
@@ -204,10 +189,16 @@ export default function UploadDialog({ models, onClose, onCreated }: Props) {
                 hint="Shows where buildings stood. Left empty, one is looked for in the archive."
                 onFile={(f) => { setExample(null); setBefore(f); }} />
             </div>
-            {needCorners && <CornerInputs legend="Corners of the after image (decimal degrees, north-up)" value={corners} onChange={setCorners} />}
-            {needBeforeCorners && (
-              <CornerInputs legend="Corners of the before image (decimal degrees, north-up)" value={beforeCorners} onChange={setBeforeCorners}
-                action={needCorners ? <button type="button" className="link copy-corners" onClick={() => setBeforeCorners(corners)}>Same as after image</button> : undefined} />
+            {needCorners && <LocationPicker legend="Where the after image lies" value={corners} onChange={setCorners} image={after} />}
+            {needBeforeCorners && needCorners && (
+              <label className="inline-check ud-same">
+                <input type="checkbox" checked={sameArea} onChange={(e) => setSameArea(e.target.checked)} />
+                The before image covers the same area
+              </label>
+            )}
+            {needBeforeCorners && !beforeUsesAfter && (
+              <LocationPicker legend="Where the before image lies" value={beforeCorners} onChange={setBeforeCorners} image={before}
+                extra={needCorners && cornersComplete(corners) ? <button type="button" className="link" onClick={() => setBeforeCorners(corners)}>Copy from the after image</button> : undefined} />
             )}
             <label className="ud-meta">
               <FileJson size={16} aria-hidden />
@@ -273,9 +264,9 @@ export default function UploadDialog({ models, onClose, onCreated }: Props) {
         {error && <p className="form-error" role="alert">{error}</p>}
         <footer>
           <span className="ud-missing">{busy ? "" : !after ? "Add the after image" : source.trim().length < 3 || licence.trim().length < 2 ? "Add the source and licence"
-            : !rights ? "Confirm your right to use the images" : ""}</span>
+            : locationMissing ? "Add where the images lie" : !rights ? "Confirm your right to use the images" : ""}</span>
           <button type="button" className="button" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="submit" className="button primary" disabled={busy || !after || !model || source.trim().length < 3 || licence.trim().length < 2 || !rights}>
+          <button type="submit" className="button primary" disabled={busy || !after || !model || locationMissing || source.trim().length < 3 || licence.trim().length < 2 || !rights}>
             {busy ? "Working…" : "Upload and check alignment"}
           </button>
         </footer>

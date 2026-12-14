@@ -351,3 +351,8 @@ untrusted text with a guard model, pseudonymises people and records every call.
   images showing the chosen file and size, with a remove button; metadata.json as a link; sections Images, Details, Source and rights; the
   rights confirmation as one clickable card; the handling notice folded into "How uploaded images are handled"; the footer says what is
   still missing; the body scrolls, the header and buttons stay.
+- **Location of a PNG/JPEG without typing four boxes** (`LocationPicker.tsx`): paste the four numbers in one field (any separators or
+  brackets; a box written latitude first is swapped when that is certain, and a "Swap latitude and longitude" link covers the ambiguous case,
+  e.g. Karachi at 24° N 67° E), or click two corners on an OpenStreetMap map; "Edit each corner" keeps the four fields. The line under it
+  says where the box is, its size on the ground and the pixel size it implies (warning outside 0.2 to 1.2 m). The before image takes the
+  after image's area unless "covers the same area" is unticked.
