@@ -5,13 +5,14 @@ import AppShell, { Section, sectionsFor } from "./components/AppShell";
 import { Approvals, AuditView, Roles, Units, Users } from "./components/Admin";
 import { AccessReview, Compliance, DataRegisterView, DecisionLog, Incidents, ModelRegistry, MonitoringView, RiskRegister, Thresholds } from "./components/Governance";
 import { AgentRuns, AgentsPage } from "./components/Agents";
+import { NotificationsView } from "./components/Notifications";
 import { Workspace } from "./App";
 
 /** Signed-out, first-sign-in and the one application frame for every role. The server decides what each role may do; this only
  *  chooses which sections to show. */
 export default function Shell() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
-  const [section, setSection] = useState<Section | null>(null);
+  const [section, setSection] = useState<Section | null>(() => (new URLSearchParams(window.location.search).get("section") as Section | null));   // a link in an email opens its page
   const [visit, setVisit] = useState(0);            // a click on the current section (or its crumb) goes back to that section's start
   const [crumb, setCrumb] = useState<string | null>(null);
   const [runId, setRunId] = useState<number | null>(null);
@@ -45,6 +46,7 @@ export default function Shell() {
       {current === "roles" && <Roles />}
       {current === "approvals" && <Approvals me={user} onChange={() => undefined} />}
       {current === "audit" && <AuditView />}
+      {current === "notifications" && <NotificationsView />}
       {current === "compliance" && <Compliance me={user} />}
       {current === "registry" && <ModelRegistry me={user} />}
       {current === "thresholds" && <Thresholds me={user} />}

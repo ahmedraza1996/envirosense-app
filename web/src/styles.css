@@ -714,3 +714,23 @@ tr.row-warn td { background: color-mix(in srgb, var(--danger, #c0392b) 6%, trans
 .pre-line, ol.timeline li > div, table.data td, .card-head h2, .card-head h3, dl.facts dd { overflow-wrap: anywhere; }
 ol.timeline li > div { min-width: 0; flex: 1; }
 .card-head > div:first-child { min-width: 0; }
+
+/* notifications: the bell in the top bar, its panel, and the email bodies on the Notifications page */
+.bell { position: relative; }
+.bell-btn { position: relative; display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.bell-btn:hover { background: var(--sunken); }
+.bell-count { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #DC2626; color: #fff; font: 700 10.5px/18px var(--sans); text-align: center; }
+.bell-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 1500; width: 380px; max-width: calc(100vw - 32px); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--sh-2); overflow: hidden; }
+.bell-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.bell-head .link-btn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--accent, #2457A6); cursor: pointer; font-size: 12.5px; }
+.bell-empty { padding: 18px 14px; color: var(--ink-3); font-size: 13px; line-height: 1.5; }
+.bell-list { list-style: none; margin: 0; padding: 4px; max-height: 420px; overflow-y: auto; }
+.bell-item { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer; color: var(--ink); }
+.bell-item:hover { background: var(--sunken); }
+.bell-item.unread { background: color-mix(in srgb, #2457A6 7%, transparent); }
+.bell-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bell-time { color: var(--ink-3); font-size: 11.5px; white-space: nowrap; }
+.bell-subject { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.mail-body { margin: 0; padding: 12px 14px; background: var(--sunken); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.5 var(--mono, ui-monospace, monospace); color: var(--ink-2); }
+tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--sunken); }
+td.wrap { white-space: normal; overflow-wrap: anywhere; } td.nowrap { white-space: nowrap; }

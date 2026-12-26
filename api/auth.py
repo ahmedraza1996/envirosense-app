@@ -96,7 +96,7 @@ _current: contextvars.ContextVar = contextvars.ContextVar("current_user", defaul
 _STAMP = "YYYY-MM-DD HH24:MI:SS"
 _USER_COLS = (f"u.username, u.full_name AS name, u.role, u.unit_id AS unit, u.pw_hash AS pw, u.active, u.must_change, "
               f"to_char(u.created_at AT TIME ZONE 'UTC', '{_STAMP}') AS created_utc, u.created_by, "
-              f"to_char(u.last_login_at AT TIME ZONE 'UTC', '{_STAMP}') AS last_login_utc, u.totp_secret, (u.totp_enabled_at IS NOT NULL) AS two_step")
+              f"to_char(u.last_login_at AT TIME ZONE 'UTC', '{_STAMP}') AS last_login_utc, u.totp_secret, (u.totp_enabled_at IS NOT NULL) AS two_step, u.email")
 _USER_SQL = f"SELECT {_USER_COLS} FROM iam.users u"
 
 
@@ -203,7 +203,7 @@ def public_user(name: str, rec: dict, _units: dict | None = None) -> dict:
             "unit_name": u.get(rec["unit"], {}).get("name", ""), "unit_path": path_names(rec["unit"], u), "active": rec.get("active", True),
             "must_change_password": rec.get("must_change", False), "created_utc": rec.get("created_utc"),
             "last_login_utc": rec.get("last_login_utc"), "permissions": sorted(perms_of(rec["role"])),
-            "two_step": bool(rec.get("two_step")), "two_step_expected": bool(perms_of(rec["role"]) & TWO_STEP_FOR)}
+            "email": rec.get("email"), "two_step": bool(rec.get("two_step")), "two_step_expected": bool(perms_of(rec["role"]) & TWO_STEP_FOR)}
 
 
 def list_users(in_units: set | None = None) -> list:

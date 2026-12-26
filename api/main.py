@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from ..db import semantic
 from . import (accounts, agent_routes, audit, auth, catalogue_routes, context, engines, events, examples, geocal, geoimage, gov_routes, incident_register, input_quality,
-               monitoring, report, reviews, seed, service, uploads)
+               monitoring, notify, report, reviews, seed, service, uploads)
 from .scenes import catalogue, dataset_present, image_jpeg, scene
 
 
@@ -340,6 +340,7 @@ def put_review(aid: str, alert_id: str, body: ReviewBody):
     if body.status == "retracted":            # a confirmed alert turned out wrong: that is an incident (control N2)
         incident_register.open_incident("wrong_alert", "high", f"Confirmed alert {alert_id} retracted", f"Reason given: {body.note}", auth.actor(), "check",
                                         u["unit"], {"assessment": aid, "alert_id": alert_id}, dedup_key=f"retract:{aid}:{alert_id}")
+    notify.on_review(aid, rec, alert_id, body.status, u, body.note, e.get("proposed_by"))   # officers, responders or the proposer are told
     return {"alert_id": alert_id, **e, "counts": reviews.counts(rec, reviews.load(aid))}
 
 
@@ -421,6 +422,53 @@ def _retention():
         monitoring.check()                                    # the monitoring floors and the audit chain, once at every start
     except Exception as e:  # noqa: BLE001  a failing check must not stop the application; it is logged
         audit.log("monitoring_failed", "system (monitoring)", None, error=f"{type(e).__name__}: {e}")
+    notify.start_scheduler()                                  # monitoring, reminders, escalation and email delivery every scheduler_interval_s
+    notify.kick()                                             # emails queued before this start
+
+
+# ---- notifications ------------------------------------------------------------------------------------------------
+
+class EmailBody(BaseModel):
+    email: str | None = None
+
+
+@app.get("/api/notifications")
+def get_notifications(limit: int = 50):
+    return notify.inbox(auth.actor(), min(max(limit, 1), 200))
+
+
+@app.post("/api/notifications/{nid}/read")
+def read_notification(nid: int):
+    return {"read": notify.mark_read(nid, auth.actor())}
+
+
+@app.post("/api/notifications/read-all")
+def read_all_notifications():
+    return {"read": notify.mark_read(None, auth.actor())}
+
+
+@app.post("/api/notifications/test")
+def test_notification():
+    return notify.send_test(auth.current())
+
+
+@app.put("/api/auth/email")
+def put_email(body: EmailBody):
+    try:
+        notify.set_email(auth.actor(), body.email)
+    except Exception as e:  # noqa: BLE001  the database checks the address
+        raise HTTPException(400, "that does not look like an email address") from e
+    return {"email": (body.email or "").strip() or None}
+
+
+@app.get("/api/gov/notifications")
+def get_outbox(limit: int = 200):
+    return notify.outbox(min(max(limit, 1), 1000))
+
+
+@app.post("/api/gov/scheduler/run")
+def run_scheduler():
+    return notify.run_once(f"{auth.actor()} (run now)")
 
 
 # ---- audit ------------------------------------------------------------------------------------------------------

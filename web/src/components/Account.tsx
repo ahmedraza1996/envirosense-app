@@ -1,7 +1,8 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { BadgeCheck, ChevronDown, Eye, EyeOff, KeyRound, LogOut, ScrollText, ShieldCheck, Smartphone, Users, Lock } from "lucide-react";
+import { BadgeCheck, ChevronDown, Eye, EyeOff, KeyRound, LogOut, Mail, ScrollText, ShieldCheck, Smartphone, Users, Lock } from "lucide-react";
 import { accounts, DemoAccounts, TwoStepNeeded, User } from "../api";
 import { Avatar, Badge, Button, Field, Modal, Notice } from "../ui";
+import { EmailSettings } from "./Notifications";
 
 const msg = (e: unknown) => String(e).replace(/^Error: /, "");
 
@@ -155,6 +156,7 @@ export function AccountChip({ user, onSignOut, onUser }: { user: User; onSignOut
   const [open, setOpen] = useState(false);
   const [pw, setPw] = useState(false);
   const [twoStep, setTwoStep] = useState(false);
+  const [mail, setMail] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -177,11 +179,14 @@ export function AccountChip({ user, onSignOut, onUser }: { user: User; onSignOut
           <button role="menuitem" onClick={() => { setOpen(false); setPw(true); }}><KeyRound size={16} aria-hidden />Change password</button>
           <button role="menuitem" onClick={() => { setOpen(false); setTwoStep(true); }}><Smartphone size={16} aria-hidden />Two-step sign-in
             {user.two_step ? <Badge tone="green">On</Badge> : user.two_step_expected ? <Badge tone="amber">Expected</Badge> : null}</button>
+          <button role="menuitem" onClick={() => { setOpen(false); setMail(true); }}><Mail size={16} aria-hidden />Email for notifications
+            {user.email ? <Badge tone="green">Set</Badge> : null}</button>
           <button role="menuitem" onClick={onSignOut}><LogOut size={16} aria-hidden />Sign out</button>
         </div>
       )}
       {pw && <ChangePassword user={user} onDone={() => { setPw(false); void accounts.me().then(onUser); }} onCancel={() => setPw(false)} />}
       {twoStep && <TwoStepSetup user={user} onClose={() => setTwoStep(false)} onUser={onUser} />}
+      {mail && <EmailSettings user={user} onClose={() => setMail(false)} onUser={onUser} />}
     </div>
   );
 }

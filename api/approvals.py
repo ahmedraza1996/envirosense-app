@@ -157,6 +157,8 @@ def submit(kind: str, subject: str, payload: dict, user: dict) -> dict:
         raise
     if others:
         audit.log("approval_request", me, request=rid, kind=kind, subject=subject, waiting_for=len(others))
+        from . import notify
+        notify.on_approval(rid, kind, subject, me, others)
         return {"status": "pending", "id": rid, "approvers": len(others)}
     _after(kind, subject, payload, me, me, rid, outcome, True)
     return {"status": "applied", "id": rid, "approvers": 0}

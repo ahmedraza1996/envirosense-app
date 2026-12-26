@@ -1,16 +1,17 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import {
-  Activity, AlertOctagon, BadgeCheck, Bot, ClipboardCheck, ClipboardList, Cpu, Database, FlaskConical, Globe2, Layers, LucideIcon, Network, ScrollText, ShieldAlert,
+  Activity, AlertOctagon, BadgeCheck, Bot, ClipboardCheck, ClipboardList, Cpu, Database, FlaskConical, Globe2, Layers, LucideIcon, Mail, Network, ScrollText, ShieldAlert,
   ShieldCheck, SlidersHorizontal, Sparkles, UserCheck, Users as UsersIcon,
 } from "lucide-react";
 import { accounts, can, User } from "../api";
 import { AccountChip } from "./Account";
+import { NotificationBell } from "./Notifications";
 
 /** One frame for every role: the same navigation, top bar and account menu. Each role sees only the sections it may use;
  *  the server still decides what each request may do. */
 
 export type Section = "assessments" | "events" | "benchmark" | "compliance" | "registry" | "thresholds" | "monitoring" | "incidents" | "risks" | "data"
-  | "decisions" | "approvals" | "audit" | "agents" | "agent-runs" | "users" | "units" | "roles" | "access";
+  | "decisions" | "approvals" | "notifications" | "audit" | "agents" | "agent-runs" | "users" | "units" | "roles" | "access";
 
 interface NavItem { id: Section; label: string; icon: LucideIcon; group: string; show: (u: User) => boolean; full?: boolean }
 
@@ -29,6 +30,7 @@ export const NAV: NavItem[] = [
   { id: "data", label: "Data register", icon: Database, group: "Governance", show: (u) => can(u, "audit") },
   { id: "decisions", label: "Decision log", icon: ClipboardList, group: "Governance", show: (u) => can(u, "audit") },
   { id: "approvals", label: "Approvals", icon: ClipboardCheck, group: "Governance", show: (u) => admin(u) || can(u, "model_approve") },
+  { id: "notifications", label: "Notifications", icon: Mail, group: "Governance", show: (u) => can(u, "audit") },
   { id: "audit", label: "Audit log", icon: ScrollText, group: "Governance", show: (u) => admin(u) || can(u, "audit") },
   { id: "agents", label: "Agents", icon: Bot, group: "Agents", show: (u) => oversee(u) || can(u, "agent_manage") },
   { id: "agent-runs", label: "Agent runs", icon: Sparkles, group: "Agents", show: (u) => can(u, "export") || can(u, "incident_manage") || can(u, "audit") },
@@ -79,6 +81,7 @@ export default function AppShell({ user, onUser, onSignOut, section, onSection, 
             {crumb ? <><button className="crumb-link" onClick={() => onSection(section)}>{current?.label}</button><span className="slash">/</span>{crumb}</> : <span>{current?.label}</span>}
           </nav>
           <div className="spacer" />
+          <NotificationBell onOpen={(s) => { if (items.some((n) => n.id === s)) onSection(s as Section); }} />
           <AccountChip user={user} onSignOut={onSignOut} onUser={onUser} />
         </div>
         {current?.full ? <main className="work">{children}</main> : <main className="page"><div className="page-inner">{children}</div></main>}

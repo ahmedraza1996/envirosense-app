@@ -11,14 +11,15 @@ from alembic import command
 from alembic.config import Config
 from starlette.testclient import TestClient
 
-from app.api import approvals, auth, engines, uploads
+from app.api import approvals, auth, engines, notify, uploads
 from app.db import engine as dbe
 from app.db import semantic
 
 APP = Path(__file__).resolve().parents[1]
 RESET = ("audit.log, iam.sessions, iam.login_throttle, iam.users, iam.units, ingest.job_steps, ingest.jobs, ingest.uploads, "
          "core.alerts, core.assessments, wf.alert_review_events, wf.alert_reviews, wf.approval_requests, sem.model_versions, "
-         "gov.incident_events, gov.incidents, gov.decisions, gov.access_reviews, agt.output_decisions, agt.claims, agt.steps, agt.runs, agt.agent_versions")
+         "gov.incident_events, gov.incidents, gov.decisions, gov.access_reviews, gov.notifications, agt.output_decisions, agt.claims, agt.steps, agt.runs, "
+         "agt.agent_versions")
 
 
 # ---- tests that compare against the xBD benchmark tiles: skipped, with the reason, where the dataset is not installed -------------
@@ -117,6 +118,10 @@ def _isolated_state(tmp_path, monkeypatch):
     and signs in as a test officer (a request that carries its own Authorization header is left alone)."""
     reset_database()
     monkeypatch.setattr(auth, "DIR", tmp_path / "auth")
+    for k in ("ENVIROSENSE_SMTP_HOST", "ENVIROSENSE_NOTIFY_DEFAULT_EMAIL"):     # a test never sends real email, nor writes to the real outbox
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(notify, "OUTBOX_DIR", tmp_path / "outbox")
+    monkeypatch.setattr(notify, "kick", lambda: None)                            # delivery runs only when a test calls it
     approved = tmp_path / "approved_model.json"
     approved.write_text('{"default_model": "unet_paired_mis", "approved_by": "seed (test)", "reason": "test seed"}')
     monkeypatch.setattr(engines, "APPROVED", approved)

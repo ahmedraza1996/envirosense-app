@@ -57,7 +57,10 @@ def open_incident(kind: str, severity: str, title: str, description: str, actor:
         with tx() as c:
             return get(one(c, "SELECT id FROM gov.incidents WHERE dedup_key = :k AND state <> 'closed'", k=dedup_key)["id"])
     audit.log("incident_opened", actor, (links or {}).get("assessment"), incident=iid, kind=kind, severity=severity, title=title, source=source)
-    return get(iid)
+    inc = get(iid)
+    from . import notify                                   # the people who must act are told (email and inbox); never blocks the opening
+    notify.on_incident(inc, actor)
+    return inc
 
 
 def _visible(user: dict | None):

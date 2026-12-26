@@ -246,7 +246,7 @@ export type Role = string;   // a role key: the four built-in roles or one an ad
 export interface User {
   username: string; name: string; role: Role; role_label: string; unit: string; unit_name: string; unit_path: string; active: boolean;
   must_change_password: boolean; created_utc?: string; last_login_utc?: string | null; permissions: string[]; temporary_password?: string | null;
-  two_step?: boolean; two_step_expected?: boolean;
+  two_step?: boolean; two_step_expected?: boolean; email?: string | null;
 }
 export interface RoleInfo { key: string; label: string; description: string; builtin: boolean; permissions: string[]; users: number }
 export interface PermissionInfo { key: string; description: string; sensitive: boolean }
@@ -373,6 +373,30 @@ export const gov = {
   addRisk: (b: Partial<Risk> & { reason: string }) => send("POST", "/api/gov/risks", b).then(json<Risk>),
   accessReviews: () => fetch("/api/gov/access-reviews").then(json<AccessRow[]>),
   reviewAccess: (username: string, decision: "keep" | "disable", note: string) => send("POST", "/api/gov/access-reviews", { username, decision, note }).then(json<unknown>),
+};
+
+// ---- notifications --------------------------------------------------------------------------------------------------
+export interface Notification {
+  id: number; event: string; severity: string; unit_id: string | null; ref: Record<string, unknown>; recipient_username: string | null;
+  recipient_email: string | null; channel: "inbox" | "email"; subject: string; body: string; link: string | null;
+  status: "queued" | "sent" | "failed" | "skipped" | "delivered"; transport: string | null; attempts: number; error: string | null;
+  created_utc: string; sent_utc: string | null; read: boolean;
+}
+export interface NotifyRule { event: string; audience: string; target: string; channel: string; min_severity: string; note: string }
+export interface Outbox {
+  items: Notification[]; counts: Record<string, number>; rules: NotifyRule[];
+  lists: { unit_id: string; unit: string; kind: string; name: string; addresses: number }[];
+  transport: { transport: "smtp" | "file"; smtp_host: string | null; smtp_port: number | null; sender: string; default_recipient_set: boolean; outbox_dir: string | null };
+  scheduler: { enabled: boolean; interval_s: number | null; last_run_utc: string | null; last_result: Record<string, unknown> | null };
+}
+export const notifications = {
+  inbox: () => fetch("/api/notifications").then(json<{ unread: number; items: Notification[] }>),
+  read: (id: number) => send("POST", `/api/notifications/${id}/read`).then(json<{ read: number }>),
+  readAll: () => send("POST", "/api/notifications/read-all").then(json<{ read: number }>),
+  test: () => send("POST", "/api/notifications/test").then(json<{ email: Notification | null; transport: Outbox["transport"] }>),
+  setEmail: (email: string | null) => send("PUT", "/api/auth/email", { email }).then(json<{ email: string | null }>),
+  outbox: () => fetch("/api/gov/notifications").then(json<Outbox>),
+  runNow: () => send("POST", "/api/gov/scheduler/run").then(json<Record<string, unknown>>),
 };
 
 // ---- agents ---------------------------------------------------------------------------------------------------------

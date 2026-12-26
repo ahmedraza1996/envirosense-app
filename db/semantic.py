@@ -40,6 +40,12 @@ LIMITS = {
     "agent_check_window": (20.0, 5.0, 200.0, "Number of recent agent runs the check-failure rate uses"),
     "agent_unedited_share": (0.8, 0.1, 1.0, "Possible over-reliance when more than this share of recent drafts were accepted unedited"),
     "agent_quick_accept_seconds": (20.0, 1.0, 600.0, "An agent output accepted faster than this (s) counts as a possible rubber stamp"),
+    "scheduler_interval_s": (300.0, 30.0, 86400.0, "Seconds between scheduled runs of the monitoring checks, reminders, escalation and delivery"),
+    "alert_reminder_hours": (4.0, 0.25, 168.0, "A proposed alert not decided after this many hours goes to the officers one unit up"),
+    "incident_reminder_hours": (8.0, 0.25, 168.0, "An open high or serious incident not yet assessed after this many hours is sent again"),
+    "serious_escalation_hours": (24.0, 1.0, 168.0, "A serious incident not assessed after this many hours goes to the supervisor"),
+    "approval_reminder_hours": (24.0, 1.0, 336.0, "A request still waiting after this many hours is sent again to the approvers"),
+    "notify_max_attempts": (3.0, 1.0, 10.0, "Delivery attempts for one email before it is marked failed"),
 }
 DEFAULTS = {k: v[0] for k, v in LIMITS.items()}
 
