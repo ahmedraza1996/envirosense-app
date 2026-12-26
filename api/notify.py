@@ -269,7 +269,7 @@ def reminders(ahead_hours: float = 0.0) -> dict:
     """Events nobody acted on in time: a serious incident not assessed, an incident left open, a proposal not decided, a request waiting.
     `ahead_hours` judges the deadlines as if that much time had passed (only for demonstrating escalation; scripts/demo_notify.py)."""
     from . import approvals
-    out = {"incident_escalated": 0, "incident_reminder": 0, "alert_reminder": 0, "approval_reminder": 0}
+    out = {"incident_escalated": 0, "incident_reminder": 0, "incident_overdue": 0, "alert_reminder": 0, "approval_reminder": 0}
     esc_h, inc_h = semantic.threshold("serious_escalation_hours"), semantic.threshold("incident_reminder_hours")
     alert_h, appr_h = semantic.threshold("alert_reminder_hours"), semantic.threshold("approval_reminder_hours")
     with tx() as c:
@@ -283,6 +283,8 @@ def reminders(ahead_hours: float = 0.0) -> dict:
         pending = rows(c, "SELECT id, kind, subject, requested_by FROM wf.approval_requests WHERE state = 'pending' AND expires_at > now() "
                           "AND requested_at < now() - (:h * interval '1 hour')", h=appr_h - ahead_hours)
         parents = {w["unit_id"]: (_chain(c, w["unit_id"])[1:2] or [None])[0] for w in waiting if w["unit_id"]}
+        late = rows(c, "SELECT id, title, unit_id, severity, state, assignee, to_char(due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS due_utc "
+                       "FROM gov.incidents WHERE state <> 'closed' AND due_at < now() + (:h * interval '1 hour')", h=ahead_hours)
     for i in serious:
         r = emit("incident_escalated", "serious", i["unit_id"], f"Escalated: serious incident #{i['id']} not assessed in {esc_h:g} h",
                  f"Serious incident #{i['id']} has not been assessed {esc_h:g} hours after it was opened.",
@@ -294,6 +296,16 @@ def reminders(ahead_hours: float = 0.0) -> dict:
                  f"Incident #{i['id']} ({i['severity']}) is still open and nobody has assessed it.", [f"Incident: {i['title']}"], "incidents",
                  {"incident": i["id"]}, dedup=f"rem:{i['id']}")
         out["incident_reminder"] += bool(r.get("email") or r.get("inbox"))
+    for i in late:
+        r = emit("incident_overdue", i["severity"], i["unit_id"], f"Overdue: incident #{i['id']} ({i['state']}) was due {i['due_utc']} UTC",
+                 f"Incident #{i['id']} ({i['severity']}) passed its due date at the step '{i['state']}'. Assignee: {i['assignee'] or 'nobody'}.",
+                 [f"Incident: {i['title']}", "Assess it, record the cause and the fix, or pass it on with a reason."], "incidents",
+                 {"incident": i["id"]}, people={"assignee": [i["assignee"]] if i["assignee"] else []}, dedup=f"due:{i['id']}:{i['state']}:{i['due_utc']}")
+        if r.get("email") or r.get("inbox"):
+            out["incident_overdue"] += 1
+            with tx() as c:
+                run(c, "INSERT INTO gov.incident_events (incident_id, actor, action, note) VALUES (:i, :a, 'escalated', :n)",
+                    i=i["id"], a=ACTOR, n=f"Overdue at '{i['state']}' (due {i['due_utc']} UTC): the assignee and the unit's incident managers were told")
     for w in waiting:
         r = emit("alert_reminder", "high", parents.get(w["unit_id"]), f"Waiting: alert {w['alert_id']} proposed {alert_h:g} h ago",
                  f"Alert {w['alert_id']} was proposed by {w['proposed_by']} more than {alert_h:g} hours ago and has not been decided.",
@@ -431,9 +443,33 @@ def run_once(actor: str = "system (scheduler)") -> dict:
         except Exception as e:  # noqa: BLE001
             out["monitoring_error"] = f"{type(e).__name__}: {e}"
         out["reminders"] = reminders()
+        for name, fn in (("assigned", _assign_unassigned), ("risk_proposals", _risk_proposals), ("idle_accounts", _idle_accounts)):
+            try:
+                out[name] = fn()
+            except Exception as e:  # noqa: BLE001  one failed step does not stop the others
+                out[name + "_error"] = f"{type(e).__name__}: {e}"
         out["delivery"] = deliver()
     _state.update(last_run_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), last_result=out)
     return out
+
+
+def _assign_unassigned() -> list:
+    from . import incident_register
+    return incident_register.assign_unassigned()
+
+
+def _risk_proposals() -> list:
+    from . import risks
+    return risks.propose_rescores()
+
+
+def _idle_accounts() -> list:
+    from . import compliance
+    return compliance.disable_idle_accounts()
+
+
+def scheduler_state() -> dict:
+    return {"enabled": _state["enabled"], "last_run_utc": _state["last_run_utc"]}
 
 
 def start_scheduler() -> None:

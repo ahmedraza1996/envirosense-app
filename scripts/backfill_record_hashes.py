@@ -29,7 +29,7 @@ def main(apply: bool) -> None:
     decisions.record("data", f"Record hashes backfilled for {len(changes)} assessments",
                      "registry.register stored the checkpoint hash in record_sha256 by mistake (found by the audit assistant's traceability test, fixed "
                      "2026-12-06). The backfilled hashes prove the records unchanged from the backfill on, not from when each assessment was made.",
-                     "Owner (Ahmed Raza), implemented by Claude", None, "app/scripts/backfill_record_hashes.py", {"updated": len(changes)})
+                     "Owner (Ahmed Raza)", None, "app/scripts/backfill_record_hashes.py", {"updated": len(changes)})
     print("updated")
 
 

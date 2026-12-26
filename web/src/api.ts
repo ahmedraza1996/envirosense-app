@@ -311,7 +311,8 @@ export class TwoStepNeeded extends Error {}
 
 // ---- governance ---------------------------------------------------------------------------------------------------
 export interface Threshold { version: number; key: string; value: number; effective_utc: string; set_by: string; decision_ref: string | null; note: string | null;
-  min?: number; max?: number; description?: string }
+  min?: number; max?: number; description?: string; origin: "initial" | "approved"; owner: string | null; rationale: string | null; source: string | null;
+  used_by: string | null; reviewed_by: string | null; reviewed_utc: string | null; review_note: string | null; needs_review: boolean; versions: number }
 export interface ThresholdVersion { value: number; effective_utc: string; set_by: string; decision_ref: string | null; note: string | null }
 export type EvidenceStatus = "ok" | "fail" | "not measured";
 export interface Evidence { type: "test" | "live" | "file" | "file_contains" | "record"; ref?: string; check?: string; status: EvidenceStatus; detail: string }
@@ -319,7 +320,10 @@ export type ControlStatus = "met" | "partly met" | "not met" | "not measured";
 export interface Control { id: string; stage: string; name: string; rule: string; owner: string; evidence: Evidence[]; frameworks: Record<string, string[]>; status: ControlStatus }
 export interface Requirement { id: string; title: string; controls: string[]; status: "met" | "partly met" | "not met" }
 export interface Framework { key: string; name: string; role: string; how: string; requirements: Requirement[]; met: number; partly: number; total: number; score: number | null }
-export interface ControlRegister { checked_utc: string; tests_run_utc: string | null; stages: string[]; controls: Control[]; counts: Record<ControlStatus, number>; frameworks: Framework[] }
+export interface Followups { incidents_overdue: number; incidents_unassigned: number; thresholds_unreviewed: number; risks_overdue: number; proposals_pending: number;
+  approvals_pending: number }
+export interface ControlRegister { checked_utc: string; tests_run_utc: string | null; stages: string[]; controls: Control[]; counts: Record<ControlStatus, number>; frameworks: Framework[];
+  followups?: Followups }
 export interface Criterion { id: string; group: string; text: string; metric: string; op: string; value: number | boolean; measured: number | boolean | null; status: "pass" | "fail" | "not measured" }
 export interface Scorecard { model: string; criteria: Criterion[]; passed: number; failed: string[]; missing: string[]; gate_open: boolean }
 export interface RegistryModel { id: string; label: string; run: string; status: "approved" | "candidate" | "retired"; approved_by: string | null; approved_utc: string | null;
@@ -334,15 +338,58 @@ export interface Monitoring {
   review_behaviour: { seconds: number; confirmations: number; measured: number; quick: number; no_evidence: number; flagged: number; median_seconds: number | null;
     share_flagged: number | null; by_reviewer: { actor: string; confirmations: number; flagged: number }[] };
   agents?: AgentMonitoring;
-  incidents: { open: number; urgent: number; total: number }; pending_approvals: number;
+  incidents: { open: number; urgent: number; overdue: number; unassigned: number; total: number }; pending_approvals: number;
+  checks: CheckStatus[]; scheduler: { interval_s: number; enabled?: boolean; last_run_utc?: string | null };
 }
+export interface CheckStatus { key: string; label: string; what: string; ok: boolean | null; measured: string | null; last_utc: string | null; passing_since_utc: string | null;
+  incident_id: number | null; incident_state: string | null; incident_assignee: string | null; incident_title: string | null; incident_severity: string | null;
+  thresholds: { key: string; value: number }[] }
 export interface IncidentEvent { actor: string; action: string; note: string; utc: string }
+export type IncidentState = "open" | "assessed" | "investigating" | "resolved" | "closed";
 export interface Incident { id: number; kind: string; severity: "low" | "medium" | "high" | "serious"; title: string; description?: string; source: "person" | "check";
-  state: "open" | "investigating" | "closed"; opened_by: string; unit_id: string | null; links: Record<string, string>; opened_utc: string; closed_utc: string | null;
-  cause?: string | null; resolution?: string | null; closed_by?: string | null; events?: IncidentEvent[] }
-export interface Risk { id: string; stage: string; risk: string; cause: string; likelihood: number; severity: number; score: number; controls: string[]; planned: string;
-  owner: string; residual: string; status: "open" | "reduced" | "accepted" | "closed"; next_review: string; overdue: boolean; updated_by: string; updated_utc: string }
-export interface Decision { id: number; utc: string; kind: string; decision: string; reason: string; decided_by: string; approved_by: string | null; ref: string | null }
+  state: IncidentState; opened_by: string; unit_id: string | null; links: Record<string, string>; opened_utc: string; closed_utc: string | null;
+  cause?: string | null; resolution?: string | null; closed_by?: string | null; events?: IncidentEvent[]; assignee: string | null; assigned_utc: string | null;
+  due_utc: string | null; overdue: boolean; risk_id: string | null; risk_text: string | null; resolved_by: string | null; resolved_utc: string | null;
+  next_step: string; handlers?: string[]; dedup_key: string | null }
+export interface Risk { id: string; stage: string; category: string | null; subcategory: string | null; component: string | null; risk: string; cause: string; likelihood: number; severity: number; score: number; controls: string[]; planned: string;
+  owner: string; residual: string; status: "open" | "reduced" | "accepted" | "closed"; next_review: string; overdue: boolean; updated_by: string; updated_utc: string;
+  origin: "initial" | "person" | "agent" | "system"; created_by: string | null; incidents: number; open_incidents: number; pending_proposals: number; pending_changes: number;
+  linked?: { id: number; title: string; severity: string; state: string; opened: string }[]; approval?: { status: string; id: number; approvers: number } }
+export interface RiskProposal { id: number; kind: "rescore" | "new_risk"; risk_id: string | null; risk_text: string | null; proposal: Record<string, unknown>; evidence: string;
+  proposed_by: string; state: "pending" | "accepted" | "rejected"; decided_by: string | null; note: string | null; at_utc: string; decided_utc: string | null;
+  source: "process" | "signal" | "person" | "agent"; signal_ids: number[] }
+
+// ---- the risk engine: framework, sensors, signals -------------------------------------------------------------------
+export interface FwCategory { id: string; name: string; question: string; subcategories: { id: string; name: string }[] }
+export interface FwStep { level: number; name: string; meaning: string }
+export interface FwBand { band: string; name: string; min: number; max: number; may_accept: boolean; act_within_days: number | null; requires: string }
+export interface FrameworkBody { categories: FwCategory[]; components: { id: string; name: string }[]; likelihood: FwStep[]; severity: FwStep[]; appetite: FwBand[] }
+export interface RiskFramework extends FrameworkBody { version: number; set_by: string; set_utc: string; decision_ref: string; reason: string }
+export interface FrameworkInfo { framework: RiskFramework; history: { version: number; set_by: string; set_utc: string; decision_ref: string; reason: string;
+  categories: number; components: number }[]; pending: { id: number; requested_by: string; reason: string } | null }
+export type Num = number | { threshold: string };
+export interface MeasureRule { op: "above" | "at_least" | "below" | "at_most"; compare: "fixed" | "previous" | "rest"; limit?: Num; factor?: Num; segment?: string;
+  min_n?: Num; window?: Num; when_no_baseline?: Num; auto_resolve?: boolean }
+export interface EventRule { match: { field: string; op: string; value?: string | number }[]; count: number; within_minutes?: number; group_by?: string }
+export interface SensorDef { id: string; name: string; description: string; component: string; category: string; subcategory: string | null; kind: "measure" | "event";
+  source: string; rule: MeasureRule | EventRule; severity: "low" | "medium" | "high" | "serious"; action: "signal" | "incident"; enabled: boolean }
+export interface Sensor extends SensorDef { version: number; set_by: string; set_utc: string; decision_ref: string; reason: string; origin: "initial" | "approved";
+  last_utc: string | null; ok: boolean | null; measured: string | null; value: number | null; n: number | null; incident_id: number | null; open_signals: number;
+  signals: number; pending_change: number | null; pending_by: string | null }
+export interface SensorCatalogue { measures: { key: string; label: string; component: string; unit: string; what: string; segments: string[]; baseline: boolean; window: boolean }[];
+  events: { key: string; label: string; component: string; fields: Record<string, "text" | "number" | "bool"> }[]; measure_ops: string[]; event_ops: string[]; compare: string[] }
+export interface SensorListing { sensors: Sensor[]; proposed: (Partial<SensorDef> & { id: string; pending_change: number; pending_by: string; reason?: string })[];
+  catalogue: SensorCatalogue }
+export interface DryRun { ok: boolean | null; text: string; value: number | null; n: number | null; limit: number | null; baseline: number | null;
+  would_raise: { segment: string | null; summary: string }[]; period: string }
+export interface RiskSignal { id: number; sensor_id: string; sensor_version: number; sensor_name: string; sensor_kind: "measure" | "event"; component: string; category: string;
+  subcategory: string | null; segment: string | null; severity: "low" | "medium" | "high" | "serious"; occurrences: number; summary: string; measured: number | null;
+  limit_value: number | null; baseline: number | null; n: number | null; evidence: Record<string, unknown> & { entries?: Record<string, unknown>[] }; incident_id: number | null;
+  state: "open" | "proposed" | "dismissed"; decided_by: string | null; note: string | null; proposal_id: number | null; first_utc: string; last_utc: string; decided_utc: string | null }
+export interface SignalCounts { open: number; urgent: number; total: number }
+export type ApprovalResult = { status: "pending" | "applied"; id: number; approvers: number }
+export interface Decision { id: number; utc: string; kind: string; decision: string; reason: string; decided_by: string; approved_by: string | null; ref: string | null;
+  origin: "historical" | "app"; approval_id: number | null }
 export interface DataRegister {
   datasets: { name: string; use: string; pairs: number; source: string; licence: string; verified: string; hashes: string; datasheet: string }[];
   uploads: { id: string; name: string; unit_id: string; created_by: string; disaster_type: string; source: string | null; licence: string | null; rights_confirmed_by: string | null;
@@ -366,11 +413,29 @@ export const gov = {
   incident: (id: number) => fetch(`/api/gov/incidents/${id}`).then(json<Incident>),
   openIncident: (b: { kind: string; severity: string; title: string; description: string; assessment?: string; alert_id?: string }) =>
     send("POST", "/api/gov/incidents", b).then(json<Incident>),
-  incidentAction: (id: number, action: "assess" | "note" | "close" | "reopen", b: { note?: string; severity?: string; cause?: string; resolution?: string }) =>
+  incidentAction: (id: number, action: "assess" | "note" | "close" | "reopen" | "resolve" | "assign" | "decline" | "link-risk",
+    b: { note?: string; severity?: string; cause?: string; resolution?: string; risk_id?: string; to?: string }) =>
     send("POST", `/api/gov/incidents/${id}/${action}`, b).then(json<Incident>),
   risks: () => fetch("/api/gov/risks").then(json<Risk[]>),
+  risk: (id: string) => fetch(`/api/gov/risks/${id}`).then(json<Risk>),
+  riskOptions: () => fetch("/api/gov/risk-options").then(json<{ id: string; risk: string }[]>),
+  proposals: (state = "pending") => fetch(`/api/gov/risk-proposals?state=${state}`).then(json<RiskProposal[]>),
+  decideProposal: (id: number, accept: boolean, note: string) => send("POST", `/api/gov/risk-proposals/${id}/${accept ? "accept" : "reject"}`, { note }).then(json<unknown>),
+  reviewThreshold: (key: string, note: string) => send("POST", `/api/gov/thresholds/${key}/review`, { note }).then(json<Threshold>),
   updateRisk: (id: string, b: Partial<Risk> & { reason: string }) => send("PUT", `/api/gov/risks/${id}`, b).then(json<Risk>),
   addRisk: (b: Partial<Risk> & { reason: string }) => send("POST", "/api/gov/risks", b).then(json<Risk>),
+  framework: () => fetch("/api/gov/risk-framework").then(json<FrameworkInfo>),
+  proposeFramework: (framework: FrameworkBody, reason: string) => send("POST", "/api/gov/risk-framework", { framework, reason }).then(json<ApprovalResult>),
+  sensors: () => fetch("/api/gov/sensors").then(json<SensorListing>),
+  sensor: (id: string) => fetch(`/api/gov/sensors/${id}`).then(json<Sensor & { versions: Sensor[] }>),
+  proposeSensor: (sensor: SensorDef, reason: string) => send("POST", "/api/gov/sensors", { sensor, reason }).then(json<ApprovalResult>),
+  testSensor: (sensor: SensorDef) => send("POST", "/api/gov/sensors/test", { sensor }).then(json<DryRun>),
+  runSensors: () => send("POST", "/api/gov/sensors/run").then(json<{ incidents: number[]; signals: SignalCounts }>),
+  signals: (state = "open") => fetch(`/api/gov/risk-signals?state=${state}`).then(json<{ signals: RiskSignal[]; counts: SignalCounts }>),
+  dismissSignal: (id: number, note: string) => send("POST", `/api/gov/risk-signals/${id}/dismiss`, { note }).then(json<RiskSignal>),
+  proposeFromSignal: (id: number, b: { signal_ids?: number[]; note: string; risk_id?: string; risk?: string; cause?: string; category?: string; subcategory?: string;
+    component?: string; likelihood?: number; severity?: number; owner?: string }) =>
+    send("POST", `/api/gov/risk-signals/${id}/propose`, b).then(json<{ proposal: number; signals: number[] }>),
   accessReviews: () => fetch("/api/gov/access-reviews").then(json<AccessRow[]>),
   reviewAccess: (username: string, decision: "keep" | "disable", note: string) => send("POST", "/api/gov/access-reviews", { username, decision, note }).then(json<unknown>),
 };

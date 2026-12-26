@@ -1,0 +1,244 @@
+# EnviroSense: what each account does on each screen
+
+A second way to read the demo. For each account: the screens in its left menu, in menu order, and for each screen **what you see**, **what you do**, **what you can't do** and the **governance** point. The flow-by-flow version is in `demo_user_flows.md`.
+
+- **Link:** http://127.0.0.1:8766 · **Password for every demo account:** `abc12345`
+- The menu is built from the role's permissions; the server checks the same permissions on every request, so a hidden screen is also a refused one.
+
+**On every account, top right:**
+- **Bell:** unread messages (an alert proposed or confirmed, an incident opened, an approval waiting, a reminder). Click one to open what it's about.
+- **Account menu** (your name): **Change password**, **Two-step sign-in**, **Email for notifications**, **Sign out**.
+
+| Screen | Analyst | Officer | Administrator | Auditor |
+| --- | :-: | :-: | :-: | :-: |
+| Assessments, Events, Model check | ✓ | ✓ | – | – |
+| Incidents | report | report, handle | report, handle | report, read |
+| Monitoring | – | ✓ | ✓ | ✓ |
+| Agent runs | – | ✓ | ✓ | ✓ |
+| Compliance, Risk register, Data register, Decision log, Notifications, Audit log | – | – | ✓ | ✓ (read) |
+| Model registry, Thresholds, Agents | – | – | ✓ | ✓ (read) |
+| Approvals | – | – | ✓ | – |
+| Users, Units, Roles, Access review | – | – | ✓ | – |
+
+---
+
+## 1. `karachi.analyst1`: Analyst, Karachi district team
+
+Uploads images, runs assessments, and proposes or dismisses alerts. Can't confirm, export or see other districts.
+
+**Menu:** Assessments · Events · Model check · Incidents
+
+### Assessments
+- **You see:** the list of Karachi's assessments: name, hazard, event date, status, who uploaded it, how many alerts.
+- **You do:**
+  - **New assessment** → pick an example or add your own before and after images → source, licence and the rights tick → **Check alignment** → **Looks right: run the assessment**.
+  - Open an assessment → the damage map (the **Colour** slider fades the colours), the buildings (dashed = unsure), the alerts on the right.
+  - Click an alert → look at the before and after evidence → **Propose for confirmation**, **Needs information**, or **Dismiss** with a note.
+  - Click a building → its before and after crops, the model's grade and its confidence.
+- **You can't:** confirm or retract an alert, export, or see another district's assessments.
+- **Governance:** rights and licence required (I1); camera metadata removed (I3); input checks (I2); a person confirms alignment (I4); the system abstains when unsure (P1); alerts start as drafts (A1); proposing is not confirming (H1); a reason to dismiss (H2).
+
+### Events
+- **You see:** past disasters from the xBD dataset, each with its tiles ranked by severe damage, and the alerts the model would raise.
+- **You do:** pick a disaster → open a tile → see how the model graded a real event.
+- **Governance:** shows the model on real disasters it wasn't trained on.
+
+### Model check
+- **You see:** the model's result next to the xBD answer key for any test tile: **Agreement with xBD labels** and **Accuracy**.
+- **You do:** pick a **Disaster** and a tile → compare the model with the answer key → judge whether to trust it for that kind of hazard.
+- **Governance:** anyone using the model can check how often it's right; weak spots (such as floods) are visible, not hidden.
+
+### Incidents
+- **You see:** incidents in your unit and the units above.
+- **You do:** **Report incident** → **Kind**, **Severity**, **What happened** → submit. Then follow its status.
+- **You can't:** assess, change or close an incident.
+- **Governance:** anyone can report a problem; nothing is deleted (N1).
+
+---
+
+## 2. `karachi.analyst2`: Analyst, Karachi district team
+
+**Same screens and rights as `karachi.analyst1`.** What to show here:
+- **Assessments:** analyst 1's uploads are in the list too; the **Uploaded by** column names who did it. Open one and review the remaining alerts.
+- On an alert analyst 1 proposed, there is still no **Confirm**: two analysts together still can't confirm.
+
+---
+
+## 3. `nda.officer`: Approving officer, National
+
+Everything an analyst does, plus confirms other people's proposals, retracts, exports and handles incidents. Sees every unit.
+
+**Menu:** Assessments · Events · Model check · Monitoring · Incidents · Agent runs
+
+### Assessments
+- **You see:** every unit's assessments (national, Punjab, Sindh, Karachi). Proposed alerts are waiting for you; the bell tells you when one arrives.
+- **You do:**
+  - Everything an analyst does (upload, assess, propose, dismiss).
+  - On a proposed alert: **Confirm**, or **Return to draft** with a note.
+  - On a confirmed alert: **Retract** with a reason; responders are told to stand down and an incident opens.
+  - **Export alerts** (GeoJSON, CSV, Markdown) or **Situation report**.
+  - **Draft with AI**: the report drafter writes a report; you **Accept as drafted**, **Edit, then accept** or **Reject**. (Works once the agent is released.)
+- **You can't:** confirm an alert you proposed yourself.
+- **Governance:** two different people per confirmed alert (H1); every export carries the model version, hashes and limits text, and is logged (E1, E2, A3); a retraction opens an incident (N2); AI numbers are checked and a person decides (AI1–AI10).
+
+### Events · Model check
+- Same as the analyst.
+
+### Monitoring
+- **You see:** **Live precision**, **Abstained (30 days)**, unusual uploads, **Possible rubber stamps** (confirmations made too fast or without opening the evidence, per reviewer), open incidents.
+- **You do:** check that the model and the reviewers are behaving; open any incident it raised.
+- **Governance:** a crossed floor opens an incident automatically (M1, M2, H3).
+
+### Incidents
+- **You see:** incidents in your unit tree.
+- **You do:** open one → **Assess** (set the severity; it moves to investigating) → **Add note** → **Close with cause** (cause and resolution required). **Reopen** if needed.
+- **Governance:** every incident ends with a cause and a fix; urgent ones within 7 days; serious ones go to the supervisor within 24 hours (N3).
+
+### Agent runs
+- **You see:** the AI runs you can see: who asked, which agent, its steps, tool calls, checked numbers, tokens and the decision.
+- **You do:** open a run to see why a draft was accepted or refused.
+- **Governance:** every AI output is traceable to its inputs and to the person who decided.
+
+---
+
+## 4. `sindh.officer`: Approving officer, Sindh province
+
+**Same screens and rights as `nda.officer`, limited to Sindh and Karachi.** What to show here:
+- **Assessments:** Karachi's work is listed, because Karachi is under Sindh; confirm a Karachi alert.
+- **Bell:** a Karachi proposal left undecided for 4 hours is sent here, the officers one unit up.
+
+---
+
+## 5. `punjab.officer`: Approving officer, Punjab province
+
+**Same screens and rights as `nda.officer`, limited to Punjab.** What to show here:
+- **Assessments:** the Karachi assessment is **not** in the list. Each unit sees only its own work and the units below it (E3).
+
+---
+
+## 6. `admin`: System administrator, National
+
+Runs the system: people, units, roles, releases, thresholds, agents and the governance records. **No imagery or alerts** (separation of duties, F2).
+
+**Menu:** Compliance · Model registry · Thresholds · Monitoring · Incidents · Risk register · Data register · Decision log · Approvals · Notifications · Audit log · Agents · Agent runs · Users · Units · Roles · Access review
+
+### Compliance
+- **You see:** the 66 controls, each **met**, **partly met** or **not met** with its evidence; each framework's score built from its controls.
+- **You do:** **Run checks** to re-check the evidence now; click a framework or a control to see why; download the **Technical file**.
+- **Governance:** compliance from evidence, not claims (G6, G8).
+
+### Model registry
+- **You see:** every trained model with its scores, hash and status (candidate, approved); its **Release gate** against AC-1 to AC-8.
+- **You do:** **Request approval** for a candidate with a reason (a closed gate also needs a written exception).
+- **You can't:** approve your own request; it goes to a second administrator.
+- **Governance:** criteria fixed before evaluation; two people; the released file is the evaluated file (R1–R4).
+
+### Thresholds
+- **You see:** every setting (review confidence, alert rule, abstention, drift, rubber-stamp time, reminder hours…) with its value, allowed range, version and who set it.
+- **You do:** **Change** → **New value** → **Reason for the change** → **Submit change**; it waits for approval.
+- **Governance:** every version kept; every alert records the version it used (A2).
+
+### Monitoring
+- Same as the officer: the live checks and what they raised.
+
+### Incidents
+- Same as the officer: **Assess**, **Add note**, **Close with cause**. You're also notified when one opens.
+
+### Risk register
+- **You see:** the risks: the heat map (severity by likelihood), and per risk its cause, score, controls, owner, status and next review.
+- **You do:** **Edit** a risk's likelihood, severity, owner, status or next review, with a reason.
+- **Governance:** risks are scored, owned and reviewed by date; every change is in the audit log (G2).
+
+### Data register
+- **You see:** every upload's source and licence, who confirmed the right to use it, whether metadata was removed, and when it will be deleted. (Not the images themselves.)
+- **Governance:** data lineage and retention (I1, I3, I5).
+
+### Decision log
+- **You see:** every approved or rejected change with **Decided by** and **Approved by**: model releases, threshold changes, role changes, agent releases.
+- **Governance:** each decision names both people (G4).
+
+### Approvals
+- **You see:** requests waiting for a second administrator, and past ones.
+- **You do:** **Approve** → **Approve and apply**, or **Reject** with a reason; **Withdraw** your own.
+- **You can't:** approve a request you filed (**Not yours to decide**).
+- **Governance:** four-eyes for every release and setting change, held by the database (R2).
+
+### Notifications
+- **You see:** **Sent emails** (to whom, when, delivered or not), **Who is told what** (the rules), **Distribution lists**.
+- **You do:** **Run checks now** to run monitoring and reminders immediately; **Send a test**.
+- **Governance:** alerts and escalations are themselves recorded.
+
+### Audit log
+- **You see:** every action: who, role, unit, time and detail.
+- **You do:** search it; **Verify chain** to check that no entry was changed.
+- **Governance:** append-only, hash-chained log; a broken chain opens a serious incident (F3).
+
+### Agents
+- **You see:** the three agents: their **Agent card**, **Tools it may call**, **Prompt**, versions and **Release gate** (AG-1 to AG-11).
+- **You do:** **Release** a version (a second administrator approves); **Suspend** an agent at once; **Resume** (needs two).
+- **Governance:** an agent version is fixed by hashes and runs only after two approvals (AI1).
+
+### Agent runs
+- Same as the officer, for every run.
+
+### Users
+- **You see:** all accounts in your unit tree: role, unit, status, last sign-in.
+- **You do:** **Add user** (username, full name, role, unit → **Create user**; a temporary password is shown once); **Edit** role or unit; **Reset password**; disable an account.
+- **Governance:** individual named accounts (F1).
+
+### Units
+- **You see:** the organisation tree (NDMA → Sindh → Karachi, NDMA → Punjab).
+- **You do:** **Add unit** → **Name**, **Reports to**.
+- **Governance:** the tree decides who sees whose work (E3).
+
+### Roles
+- **You see:** the four built-in roles (fixed) and any custom roles with their permissions.
+- **You do:** **Create role** (name, key, based on, description, permissions); change a custom role's permissions with a reason (needs a second administrator).
+- **You can't:** create a role that both manages users and sees imagery, or audits and does the work.
+- **Governance:** separation of duties, refused by the database (F2).
+
+### Access review
+- **You see:** every account with its last sign-in and last review.
+- **You do:** **Still needed** or **Disable**, every 3 months.
+- **You can't:** review your own account.
+- **Governance:** unused access is removed on a schedule (F5).
+
+---
+
+## 7. `nda.admin`: System administrator, National (the second administrator)
+
+**Same screens and rights as `admin`.** What to show here:
+- **Approvals:** the request `admin` filed is waiting → **Approve** → **Approve and apply**. The **Decision log** then names both administrators.
+
+---
+
+## 8. `nda.auditor`: Auditor, National
+
+Reads everything about how the system is governed. Changes nothing, sees no imagery, can't export or approve.
+
+**Menu:** Compliance · Model registry · Thresholds · Monitoring · Incidents · Risk register · Data register · Decision log · Notifications · Audit log · Agents · Agent runs
+
+### Compliance
+- Same as the administrator: **Run checks**, controls with evidence, framework scores, **Technical file**.
+- **Prepare internal audit with AI**: the audit assistant drafts the quarterly audit; the auditor signs. (Works once the agent is released.)
+- **Governance:** internal audit every 3 months; the agent drafts, a person signs (G8).
+
+### Model registry · Thresholds · Agents
+- **Read only:** see the approved model, every threshold version and each agent's card and release gate. No requests, changes or releases.
+
+### Monitoring · Incidents
+- Read the live checks and the incidents (and report one). Can't assess or close incidents.
+
+### Risk register · Data register · Decision log
+- Read only: the risks and their scores, the data lineage, every decision with both people.
+
+### Notifications
+- Every email sent and the rules; **Run checks now**.
+
+### Audit log
+- Find every action from the earlier demo steps; **Verify chain**.
+
+### Agent runs
+- Every AI run, its steps, checks and the human decision.
+
+**Governance for the whole role:** the auditor can't take part in the work being audited; the database refuses a role that combines the two (F2).

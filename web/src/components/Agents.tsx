@@ -105,6 +105,16 @@ function AgentCard({ a, me, onChange }: { a: AgentInfo; me: User; onChange: () =
         <div className="kpi"><span className="kpi-label">Runs</span><strong>{a.stats.runs}</strong><span className="kpi-sub">{a.stats.passed} passed checks · {a.stats.checks_failed} refused · {a.stats.failed} failed</span></div>
         <div className="kpi"><span className="kpi-label">Tokens</span><strong>{a.stats.tokens.toLocaleString()}</strong><span className="kpi-sub">all runs</span></div>
       </div>
+      <details className="who-defines">
+        <summary>Who defines this agent, and how it gets here</summary>
+        <ol>
+          <li><strong>Written by the development team</strong> in the code: <code>app/agents/{a.key}.py</code>, its instructions in <code>app/agents/prompts/</code>, its card in <code>app/governance/agents/{a.key}.md</code>. Nobody can create or change an agent from this screen.</li>
+          <li><strong>Registered by the system</strong> when the code is deployed: the instructions, tool list, output format and card are hashed, and any change becomes a new candidate version (the hashes are in the version table below).</li>
+          <li><strong>Evaluated</strong> against pass marks written before the evaluation (<code>agent_acceptance_criteria.json</code>); the result is the version's release gate.</li>
+          <li><strong>Released by two administrators</strong>: one requests, a different one approves. Only an approved version runs for users.</li>
+          <li><strong>Watched while it runs</strong>: every run is in the ledger, and the system suspends the agent by itself if its runs fail the output checks too often. Resuming needs two administrators again.</li>
+        </ol>
+      </details>
       <h4>Tools it may call <span className="sub">(read-only; checked by the tool server for every call)</span></h4>
       <div className="chips">{a.tools.map((t) => <span key={t.tool_name} className="chip" title={t.description}>{t.tool_name}</span>)}</div>
       <h4>Versions</h4>

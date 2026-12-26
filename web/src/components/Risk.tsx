@@ -1,0 +1,505 @@
+import { useMemo, useState } from "react";
+import { Activity, FlaskConical, Plus, Power, RefreshCw, Trash2, X } from "lucide-react";
+import {
+  can, DryRun, EventRule, FrameworkBody, gov, MeasureRule, Num, Risk, RiskFramework, RiskSignal, Sensor, SensorCatalogue, SensorDef, User,
+} from "../api";
+import { Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader } from "../ui";
+import { BAND_TONE, bandOf, catName, compName, Kpi, Loading, msg, SEV_TONE, subName, useLoad } from "./Governance";
+
+/** The risk engine's screens: risk signals (what the sensors noticed), the sensors (what is watched, as configuration) and the risk framework
+ *  (the A.R.I.S.E. categories, components, scales and appetite). Every change to a sensor or the framework is a request a second risk owner
+ *  approves; the server refuses anything else (iam.route_policy, wf.approval_policy). */
+
+const SEVERITIES = ["low", "medium", "high", "serious"] as const;
+const OP_WORDS: Record<string, string> = { above: "above", at_least: "at least", below: "below", at_most: "at most", "<": "under", "<=": "at most", ">": "over",
+  ">=": "at least", "=": "is", "!=": "is not", is_true: "is yes", is_false: "is no", contains: "contains" };
+const numText = (x: Num | undefined, unit?: string) => x == null ? "–" : typeof x === "object" ? `threshold ${x.threshold}` : unit === "share" ? `${Math.round(x * 1000) / 10}%` : String(x);
+const lc = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^([0-9])/, "s_$1").slice(0, 40);
+
+function useFramework() {
+  const l = useLoad(gov.framework);
+  return { ...l, fw: l.data?.framework ?? null };
+}
+
+function Arise({ fw, cat, sub }: { fw: RiskFramework | null; cat: string; sub?: string | null }) {
+  return <span className="arise"><Badge tone="blue">{catName(fw, cat)}</Badge>{sub && <span className="sub"> {subName(fw, cat, sub)}</span>}</span>;
+}
+
+/** The rule of a sensor in one plain sentence. */
+export function ruleText(s: Pick<SensorDef, "kind" | "source" | "rule">, cat?: SensorCatalogue): string {
+  if (s.kind === "measure") {
+    const r = s.rule as MeasureRule, m = cat?.measures.find((x) => x.key === s.source);
+    const what = m?.label ?? s.source, min = r.min_n && r.min_n !== 0 ? `, once there are at least ${numText(r.min_n)} cases` : "";
+    if (m?.unit === "flag" && r.compare === "fixed") return `${what}: ${(r.op === "below" || r.op === "at_most") ? "no" : "yes"}`;
+    if (r.compare === "previous") return `${what} ${OP_WORDS[r.op]} ${numText(r.factor)}× its previous period${r.when_no_baseline != null ? ` (or ${OP_WORDS[r.op]} ${numText(r.when_no_baseline, m?.unit)} when there is none)` : ""}${min}`;
+    if (r.compare === "rest") return `${what} for any one ${r.segment} ${r.op === "below" || r.op === "at_most" ? `at 1/${numText(r.factor)} of` : `at ${numText(r.factor)}× of`} the rest${min}`;
+    return `${what} ${OP_WORDS[r.op]} ${numText(r.limit, m?.unit)}${min}`;
+  }
+  const r = s.rule as EventRule, e = cat?.events.find((x) => x.key === s.source);
+  const conds = r.match.length ? ` where ${r.match.map((c) => `${c.field} ${OP_WORDS[c.op] ?? c.op}${c.value != null ? ` ${c.value}` : ""}`).join(" and ")}` : "";
+  const many = r.count > 1 ? `${r.count} times within ${r.within_minutes} minutes${r.group_by ? ` for the same ${r.group_by}` : ""}` : "once";
+  return `${e?.label ?? s.source}${conds}: ${many}`;
+}
+
+function LastResult({ s }: { s: Pick<Sensor, "ok" | "measured" | "last_utc" | "enabled"> }) {
+  if (!s.enabled) return <Badge tone="neutral">switched off</Badge>;
+  if (!s.last_utc) return <span className="sub">not run yet</span>;
+  return <><Badge tone={s.ok === false ? "red" : s.ok ? "green" : "neutral"} dot>{s.ok === false ? "tripped" : s.ok ? "passing" : "not enough data"}</Badge>
+    <div className="sub">{s.measured}</div><div className="sub">{s.last_utc} UTC</div></>;
+}
+
+/* ---------------------------------------------------------------------------------------------- Signals */
+
+export function Signals({ me }: { me: User }) {
+  const [tab, setTab] = useState<"open" | "proposed" | "dismissed" | "all">("open");
+  const list = useLoad(() => gov.signals(tab), [tab]);
+  const { fw } = useFramework();
+  const risks = useLoad(gov.risks);
+  const [view, setView] = useState<RiskSignal | null>(null);
+  const [dismiss, setDismiss] = useState<RiskSignal | null>(null);
+  const [propose, setPropose] = useState<RiskSignal | null>(null);
+  const [note, setNote] = useState("");
+  const [mode, setMode] = useState<"new" | "rescore">("new");
+  const [pf, setPf] = useState({ risk: "", cause: "", subcategory: "", likelihood: 3, severity: 3, owner: "", risk_id: "" });
+  const [extra, setExtra] = useState<number[]>([]);
+  const [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const mayAct = can(me, "risk_manage");
+  const sigs = list.data?.signals ?? [];
+  const openSameKind = (g: RiskSignal) => sigs.filter((x) => x.id !== g.id && x.state === "open" && x.category === g.category);
+  const run = async () => {
+    setBusy(true); setError(null);
+    try { const r = await gov.runSensors(); setDone(`Sensors ran: ${r.signals.open} open signal(s)${r.incidents.length ? `, ${r.incidents.length} incident(s) raised or noted` : ""}.`); list.reload(); }
+    catch (e) { setError(msg(e)); } finally { setBusy(false); }
+  };
+  const doDismiss = async () => {
+    if (!dismiss) return;
+    setError(null);
+    try { await gov.dismissSignal(dismiss.id, note); setDone(`Signal #${dismiss.id} dismissed: ${note}`); setDismiss(null); list.reload(); } catch (e) { setError(msg(e)); }
+  };
+  const doPropose = async () => {
+    if (!propose) return;
+    setError(null);
+    try {
+      const b = mode === "rescore" ? { risk_id: pf.risk_id, likelihood: pf.likelihood, severity: pf.severity, note, signal_ids: extra }
+        : { risk: pf.risk, cause: pf.cause, category: propose.category, subcategory: pf.subcategory || undefined, component: propose.component, likelihood: pf.likelihood,
+          severity: pf.severity, owner: pf.owner, note, signal_ids: extra };
+      const r = await gov.proposeFromSignal(propose.id, b);
+      setDone(`Proposal #${r.proposal} filed from signal${r.signals.length > 1 ? "s" : ""} ${r.signals.map((i) => "#" + i).join(", ")}. A risk owner accepts or rejects it on the Risk register page.`);
+      setPropose(null); list.reload();
+    } catch (e) { setError(msg(e)); }
+  };
+  const startPropose = (g: RiskSignal) => {
+    setError(null); setNote(""); setExtra([]); setMode("new");
+    setPf({ risk: "", cause: "", subcategory: g.subcategory ?? "", likelihood: 3, severity: 3, owner: "", risk_id: "" });
+    setPropose(g);
+  };
+  const score = pf.likelihood * pf.severity, pb = bandOf(fw, score);
+  const c = list.data?.counts;
+  return (
+    <>
+      <PageHeader title="Risk signals" subtitle={<>What the sensors noticed while the system runs, with the evidence behind it. A signal is not yet a risk: a risk owner either <strong>turns it into a risk proposal</strong> (a new risk, or a new score for an existing one) or <strong>dismisses it</strong> with a reason. Which sensors exist and what trips them is configuration, on the Sensors page.</>}
+        actions={mayAct ? <Button icon={RefreshCw} disabled={busy} onClick={() => void run()}>{busy ? "Running…" : "Run sensors now"}</Button> : undefined} />
+      {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
+      {error && !dismiss && !propose && <Notice tone="error">{error}</Notice>}
+      {c && <div className="kpis"><Kpi label="Open signals" value={String(c.open)} tone={c.open ? "amber" : "green"} sub="waiting for a risk owner" />
+        <Kpi label="High or serious" value={String(c.urgent)} tone={c.urgent ? "red" : "green"} /><Kpi label="All signals so far" value={String(c.total)} /></div>}
+      <div className="tabs" role="tablist">
+        {(["open", "proposed", "dismissed", "all"] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
+          {{ open: "Open", proposed: "Turned into proposals", dismissed: "Dismissed", all: "All" }[t]}</button>)}
+      </div>
+      <Loading l={list} />
+      {!list.loading && !sigs.length && <Empty icon={Activity} title={tab === "open" ? "No open signals" : "Nothing here"}>
+        {tab === "open" ? "The sensors run on every scheduler pass (and when you press Run sensors now). A signal appears here when one trips." : null}</Empty>}
+      {sigs.length > 0 && <Card flush><div className="table-wrap"><table className="data">
+        <thead><tr><th>Signal</th><th>Kind (A.R.I.S.E.)</th><th>Component</th><th className="num">Times</th><th>Seen</th><th>State</th><th className="end" /></tr></thead>
+        <tbody>{sigs.map((g) => (
+          <tr key={g.id}>
+            <td><Badge tone={SEV_TONE[g.severity]}>{g.severity}</Badge> <strong>#{g.id} {g.sensor_name}</strong>{g.segment && <span className="sub"> · {g.segment}</span>}
+              <div className="sub">{g.summary}</div>{g.incident_id && <div className="sub">Also opened incident #{g.incident_id}</div>}</td>
+            <td><Arise fw={fw} cat={g.category} sub={g.subcategory} /></td>
+            <td>{compName(fw, g.component)}</td>
+            <td className="num">{g.occurrences}</td>
+            <td className="nowrap sub">first {g.first_utc}<br />last {g.last_utc}</td>
+            <td>{g.state === "open" ? <Badge tone="amber" dot>open</Badge> : g.state === "proposed" ? <><Badge tone="violet">proposal #{g.proposal_id}</Badge><div className="sub">{g.decided_by}</div></>
+              : <><Badge>dismissed</Badge><div className="sub">{g.decided_by}: {g.note}</div></>}</td>
+            <td className="end"><div className="row-tools">
+              <Button size="sm" onClick={() => setView(g)}>Evidence</Button>
+              {mayAct && g.state === "open" && <><Button size="sm" variant="primary" onClick={() => startPropose(g)}>Propose risk</Button>
+                <Button size="sm" onClick={() => { setError(null); setNote(""); setDismiss(g); }}>Not a risk</Button></>}
+            </div></td>
+          </tr>))}</tbody>
+      </table></div></Card>}
+
+      <Modal open={!!view} width={880} title={view ? `Signal #${view.id}: ${view.sensor_name}` : ""} subtitle={view ? `Sensor ${view.sensor_id}, version ${view.sensor_version}` : undefined} onClose={() => setView(null)}>
+        {view && <>
+          <p>{view.summary}</p>
+          <dl className="facts"><dt>Kind</dt><dd>{catName(fw, view.category)}{view.subcategory ? `: ${subName(fw, view.category, view.subcategory)}` : ""}</dd>
+            <dt>Component</dt><dd>{compName(fw, view.component)}</dd>
+            {view.sensor_kind === "measure" && <><dt>Measured</dt><dd>{view.measured ?? "–"}{view.limit_value != null ? ` (limit ${Math.round(view.limit_value * 1000) / 1000})` : ""}{view.baseline != null ? `, compared with ${Math.round(view.baseline * 1000) / 1000}` : ""}{view.n != null ? `, ${view.n} cases` : ""}</dd></>}
+            <dt>Times seen</dt><dd>{view.occurrences} (first {view.first_utc}, last {view.last_utc} UTC)</dd></dl>
+          <h3 className="section-label">Evidence</h3>
+          {view.evidence.entries ? <div className="table-wrap"><table className="data compact evidence"><thead><tr>{Object.keys(view.evidence.entries[0] ?? {}).map((k) => <th key={k}>{k === "seq" ? "audit entry" : k === "utc" ? "when (UTC)" : k.replace(/_/g, " ")}</th>)}</tr></thead>
+            <tbody>{view.evidence.entries.map((e, i) => <tr key={i}>{Object.entries(e).map(([k, v]) => <td key={k} className={k === "seq" ? "mono-sm nowrap" : "nowrap"}>{typeof v === "number" ? Math.round(v * 100) / 100 : typeof v === "boolean" ? (v ? "yes" : "no") : String(v ?? "–").replace(/_/g, " ")}</td>)}</tr>)}</tbody></table></div>
+            : <table className="data compact"><tbody>{Object.entries(view.evidence).map(([k, v]) => <tr key={k}><td>{k.replace(/_/g, " ")}</td><td className="mono-sm">{typeof v === "object" ? JSON.stringify(v) : String(v)}</td></tr>)}</tbody></table>}
+          <p className="sub">Audit-log entries are hash-chained; the Audit log page shows each one in full.</p>
+        </>}
+      </Modal>
+
+      <Modal open={!!dismiss} title={dismiss ? `Not a risk: signal #${dismiss.id}` : ""} onClose={() => setDismiss(null)}
+        footer={<><Button onClick={() => setDismiss(null)}>Cancel</Button><Button variant="primary" disabled={note.trim().length < 5} onClick={() => void doDismiss()}>Dismiss</Button></>}>
+        {error && <Notice tone="error">{error}</Notice>}
+        {dismiss && <p className="sub">{dismiss.summary}</p>}
+        <Field label="Why this is not a risk" hint="At least 5 characters. Kept with the signal and in the audit log; the same ongoing trip will not be raised again." wide>
+          <input type="text" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      </Modal>
+
+      <Modal open={!!propose} width={680} title={propose ? `Propose a risk from signal #${propose.id}` : ""} subtitle="The proposal waits for a risk owner on the Risk register page; nothing enters the register until then."
+        onClose={() => setPropose(null)}
+        footer={<><Button onClick={() => setPropose(null)}>Cancel</Button><Button variant="primary"
+          disabled={mode === "new" ? pf.risk.trim().length < 5 || !pf.owner.trim() : !pf.risk_id} onClick={() => void doPropose()}>File the proposal</Button></>}>
+        {error && <Notice tone="error">{error}</Notice>}
+        {propose && <>
+          <p className="sub">{propose.summary}</p>
+          <div className="tabs" role="tablist">
+            <button role="tab" aria-selected={mode === "new"} onClick={() => setMode("new")}>A new risk</button>
+            <button role="tab" aria-selected={mode === "rescore"} onClick={() => setMode("rescore")}>A new score for an existing risk</button>
+          </div>
+          <div className="form-grid">
+            {mode === "new" ? <>
+              <Field label="Risk" hint="Because of [cause], [event] may happen, leading to [harm]." wide><input type="text" value={pf.risk} onChange={(e) => setPf({ ...pf, risk: e.target.value })} /></Field>
+              <Field label="Cause" wide><input type="text" value={pf.cause} onChange={(e) => setPf({ ...pf, cause: e.target.value })} /></Field>
+              <Field label="Kind (from the sensor)"><input type="text" disabled value={catName(fw, propose.category)} /></Field>
+              <Field label="Sub-category"><select value={pf.subcategory} onChange={(e) => setPf({ ...pf, subcategory: e.target.value })}><option value="">(none)</option>
+                {(fw?.categories.find((x) => x.id === propose.category)?.subcategories ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+              <Field label="Component (from the sensor)"><input type="text" disabled value={compName(fw, propose.component)} /></Field>
+              <Field label="Owner"><input type="text" value={pf.owner} onChange={(e) => setPf({ ...pf, owner: e.target.value })} /></Field>
+            </> : <Field label="Risk" wide><select value={pf.risk_id} onChange={(e) => {
+              const r = (risks.data ?? []).find((x) => x.id === e.target.value); setPf({ ...pf, risk_id: e.target.value, likelihood: r?.likelihood ?? 3, severity: r?.severity ?? 3 });
+            }}><option value="">Choose…</option>{(risks.data ?? []).filter((r: Risk) => r.status !== "closed").map((r) => <option key={r.id} value={r.id}>{r.id} ({r.likelihood}×{r.severity}) {r.risk}</option>)}</select></Field>}
+            <Field label="Likelihood" hint={fw?.likelihood.find((x) => x.level === pf.likelihood)?.meaning}><select value={pf.likelihood} onChange={(e) => setPf({ ...pf, likelihood: Number(e.target.value) })}>
+              {(fw?.likelihood ?? []).map((x) => <option key={x.level} value={x.level}>{x.level} {x.name}</option>)}</select></Field>
+            <Field label="Severity" hint={fw?.severity.find((x) => x.level === pf.severity)?.meaning}><select value={pf.severity} onChange={(e) => setPf({ ...pf, severity: Number(e.target.value) })}>
+              {(fw?.severity ?? []).map((x) => <option key={x.level} value={x.level}>{x.level} {x.name}</option>)}</select></Field>
+            <Field label="Score" wide><div><Badge tone={BAND_TONE[pb.level]}>{pf.likelihood}×{pf.severity}={score} {pb.b?.name}</Badge> <span className="sub">{pb.b?.requires}</span></div></Field>
+            {openSameKind(propose).length > 0 && <Field label="Other open signals of the same kind to include" wide><div className="pick-list">
+              {openSameKind(propose).map((x) => <label key={x.id} className="pick"><input type="checkbox" checked={extra.includes(x.id)}
+                onChange={(e) => setExtra(e.target.checked ? [...extra, x.id] : extra.filter((i) => i !== x.id))} /> #{x.id} {x.sensor_name}{x.segment ? ` (${x.segment})` : ""}</label>)}</div></Field>}
+            <Field label="Note for the risk owner (optional)" wide><input type="text" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+          </div>
+        </>}
+      </Modal>
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------- Sensors */
+
+const NEW_SENSOR: SensorDef = { id: "", name: "", description: "", component: "", category: "", subcategory: null, kind: "event", source: "",
+  rule: { match: [], count: 1 }, severity: "medium", action: "signal", enabled: true };
+
+export function Sensors({ me }: { me: User }) {
+  const list = useLoad(gov.sensors);
+  const { fw } = useFramework();
+  const [edit, setEdit] = useState<{ def: SensorDef; isNew: boolean } | null>(null);
+  const [toggle, setToggle] = useState<Sensor | null>(null);
+  const [reason, setReason] = useState("");
+  const [group, setGroup] = useState<"component" | "category">("component");
+  const [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
+  const mayEdit = can(me, "risk_manage");
+  const cat = list.data?.catalogue;
+  const sensors = list.data?.sensors ?? [];
+  const groups = useMemo(() => {
+    const key = (s: Sensor) => (group === "component" ? s.component : s.category);
+    const order = group === "component" ? (fw?.components ?? []).map((c) => c.id) : (fw?.categories ?? []).map((c) => c.id);
+    return order.map((k) => ({ k, items: sensors.filter((s) => key(s) === k) })).filter((g) => g.items.length);
+  }, [sensors, group, fw]);
+  const doToggle = async () => {
+    if (!toggle) return;
+    setError(null);
+    try {
+      const { version: _v, set_by: _b, set_utc: _u, decision_ref: _d, reason: _r, origin: _o, last_utc: _l, ok: _ok, measured: _m, value: _val, n: _n, incident_id: _i,
+        open_signals: _os, signals: _s, pending_change: _p, pending_by: _pb, ...def } = toggle;
+      const r = await gov.proposeSensor({ ...def, enabled: !toggle.enabled }, reason);
+      setDone(r.status === "pending" ? `Switching ${toggle.id} ${toggle.enabled ? "off" : "on"} waits for a second risk owner (request ${r.id}, on Approvals).` : `${toggle.id} switched ${toggle.enabled ? "off" : "on"}.`);
+      setToggle(null); list.reload();
+    } catch (e) { setError(msg(e)); }
+  };
+  const tripped = sensors.filter((s) => s.enabled && s.ok === false).length;
+  return (
+    <>
+      <PageHeader title="Sensors" subtitle={<>What EnviroSense watches for risk, in every component. A sensor is a rule over something the platform measures, or over the audit log that every component writes; when it trips it records a <strong>risk signal</strong> with its evidence (and, if set, opens an incident). Adding, changing or switching off a sensor is a request a <strong>second risk owner</strong> approves. Only <em>how</em> something is measured is code (the catalogue below); <em>what counts as a risk</em> is set here.</>}
+        actions={mayEdit ? <Button variant="primary" icon={Plus} onClick={() => { setError(null); setEdit({ def: { ...NEW_SENSOR, rule: { match: [], count: 1 } }, isNew: true }); }}>Add sensor</Button> : undefined} />
+      {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
+      <Loading l={list} />
+      {list.data && <div className="kpis"><Kpi label="Sensors on" value={String(sensors.filter((s) => s.enabled).length)} sub={`of ${sensors.length}`} />
+        <Kpi label="Tripped now" value={String(tripped)} tone={tripped ? "red" : "green"} />
+        <Kpi label="Open signals" value={String(sensors.reduce((a, s) => a + s.open_signals, 0))} tone="amber" />
+        <Kpi label="Set up in the application" value={String(sensors.filter((s) => s.origin === "approved").length)} sub="the rest come from the initial setup" /></div>}
+      {(list.data?.proposed ?? []).length > 0 && <Card title="New sensors waiting for a second risk owner">
+        <table className="data compact"><tbody>{list.data!.proposed.map((p) => <tr key={p.id}><td><strong>{p.name ?? p.id}</strong> <span className="mono-sm">{p.id}</span>
+          {p.kind && p.source && p.rule && <div className="sub">{ruleText(p as SensorDef, cat)}</div>}</td><td className="sub">{p.reason}</td><td><Badge tone="amber">request {p.pending_change} by {p.pending_by}</Badge></td></tr>)}</tbody></table>
+      </Card>}
+      {list.data && <div className="tabs" role="tablist">
+        <button role="tab" aria-selected={group === "component"} onClick={() => setGroup("component")}>By component</button>
+        <button role="tab" aria-selected={group === "category"} onClick={() => setGroup("category")}>By kind of risk (A.R.I.S.E.)</button>
+      </div>}
+      {groups.map((g) => (
+        <Card key={g.k} flush title={group === "component" ? compName(fw, g.k) : catName(fw, g.k)} subtitle={group === "category" ? fw?.categories.find((c) => c.id === g.k)?.question : undefined}>
+          <div className="table-wrap"><table className="data">
+            <thead><tr><th>Sensor</th><th>Rule</th><th>{group === "component" ? "Kind" : "Component"}</th><th>On a trip</th><th>Last result</th><th className="num">Signals</th><th className="end" /></tr></thead>
+            <tbody>{g.items.map((s) => (
+              <tr key={s.id} className={s.enabled ? undefined : "muted"}>
+                <td><strong>{s.name}</strong><div className="mono-sm">{s.id} · v{s.version}</div><div className="sub">{s.description}</div>
+                  <div className="chips"><Badge tone={s.origin === "initial" ? "neutral" : "blue"}>{s.origin === "initial" ? "Initial setup" : `Set by ${s.set_by} (${s.decision_ref})`}</Badge>
+                    {s.pending_change && <Badge tone="amber">change waiting: request {s.pending_change}</Badge>}</div></td>
+                <td className="sub">{ruleText(s, cat)}</td>
+                <td>{group === "component" ? <Arise fw={fw} cat={s.category} sub={s.subcategory} /> : compName(fw, s.component)}</td>
+                <td><Badge tone={SEV_TONE[s.severity]}>{s.severity}</Badge><div className="sub">{s.action === "incident" ? "signal and incident" : "signal"}</div></td>
+                <td><LastResult s={s} /></td>
+                <td className="num">{s.open_signals ? <Badge tone="amber">{s.open_signals} open</Badge> : null}<div className="sub">{s.signals} in all</div></td>
+                <td className="end">{mayEdit && !s.pending_change && <div className="row-tools">
+                  <Button size="sm" onClick={() => { setError(null); setEdit({ def: { id: s.id, name: s.name, description: s.description, component: s.component, category: s.category,
+                    subcategory: s.subcategory, kind: s.kind, source: s.source, rule: s.rule, severity: s.severity, action: s.action, enabled: s.enabled }, isNew: false }); }}>Edit</Button>
+                  <Button size="sm" icon={Power} onClick={() => { setError(null); setReason(""); setToggle(s); }}>{s.enabled ? "Switch off" : "Switch on"}</Button></div>}</td>
+              </tr>))}</tbody>
+          </table></div>
+        </Card>
+      ))}
+      {cat && <Card title="The catalogue: what the platform can measure and read" subtitle="Each component publishes these. A new kind of measurement is a code change; a new sensor over them is not.">
+        <div className="two-col">
+          <div><h3 className="section-label">Measures</h3><table className="data compact"><tbody>{cat.measures.map((m) => <tr key={m.key}><td><strong>{m.label}</strong><div className="mono-sm">{m.key}</div></td>
+            <td className="sub">{m.what}{m.segments.length ? ` · per ${m.segments.join(", ")}` : ""}{m.baseline ? " · has a previous period" : ""}</td></tr>)}</tbody></table></div>
+          <div><h3 className="section-label">Audit events</h3><table className="data compact"><tbody>{cat.events.map((e) => <tr key={e.key}><td><strong>{e.label}</strong><div className="mono-sm">{e.key}</div></td>
+            <td className="sub">fields: {Object.keys(e.fields).join(", ")}</td></tr>)}</tbody></table></div>
+        </div>
+      </Card>}
+      {edit && cat && fw && <SensorEditor key={edit.def.id || "new"} start={edit.def} isNew={edit.isNew} cat={cat} fw={fw} existing={sensors.map((s) => s.id)}
+        onClose={() => setEdit(null)} onDone={(t) => { setDone(t); setEdit(null); list.reload(); }} />}
+      <Modal open={!!toggle} title={toggle ? `Switch ${toggle.enabled ? "off" : "on"}: ${toggle.name}` : ""} onClose={() => setToggle(null)}
+        footer={<><Button onClick={() => setToggle(null)}>Cancel</Button><Button variant="primary" disabled={reason.trim().length < 5} onClick={() => void doToggle()}>Request approval</Button></>}>
+        {error && <Notice tone="error">{error}</Notice>}
+        <p className="sub">{toggle?.enabled ? "While it is off, nothing it watches raises a signal. " : ""}A second risk owner approves this; the change is a new version of the sensor and a decision-log entry.</p>
+        <Field label="Reason" hint="At least 5 characters." wide><input type="text" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      </Modal>
+    </>
+  );
+}
+
+function NumInput({ value, onChange, unit, thresholds = true }: { value: Num | undefined; onChange: (v: Num | undefined) => void; unit?: string; thresholds?: boolean }) {
+  const isT = typeof value === "object" && value !== null;
+  const pctUnit = unit === "share" && !isT;
+  return (
+    <div className="num-input">
+      <input type="number" step="any" disabled={isT} value={isT ? "" : value == null ? "" : pctUnit ? Math.round((value as number) * 1000) / 10 : (value as number)}
+        onChange={(e) => onChange(e.target.value === "" ? undefined : pctUnit ? Number(e.target.value) / 100 : Number(e.target.value))} />
+      {pctUnit && <span className="sub">%</span>}
+      {thresholds && <input type="text" className="mono-sm" placeholder="or a threshold key" value={isT ? (value as { threshold: string }).threshold : ""}
+        onChange={(e) => onChange(e.target.value ? { threshold: e.target.value.trim() } : undefined)} />}
+    </div>
+  );
+}
+
+function SensorEditor({ start, isNew, cat, fw, existing, onClose, onDone }: { start: SensorDef; isNew: boolean; cat: SensorCatalogue; fw: RiskFramework; existing: string[];
+  onClose: () => void; onDone: (text: string) => void }) {
+  const [d, setD] = useState<SensorDef>(start);
+  const [reason, setReason] = useState("");
+  const [test, setTest] = useState<DryRun | null>(null);
+  const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const m = cat.measures.find((x) => x.key === d.source), ev = cat.events.find((x) => x.key === d.source);
+  const mr = d.rule as MeasureRule, er = d.rule as EventRule;
+  const fields = ev ? { actor: "text", ...ev.fields } as Record<string, string> : {};
+  const set = (p: Partial<SensorDef>) => { setTest(null); setD({ ...d, ...p }); };
+  const setRule = (p: Record<string, unknown>) => set({ rule: { ...d.rule, ...p } as SensorDef["rule"] });
+  const pickSource = (key: string) => {
+    if (d.kind === "measure") {
+      const mm = cat.measures.find((x) => x.key === key);
+      set({ source: key, component: d.component || mm?.component || "", rule: { op: "above", compare: "fixed", limit: undefined, min_n: 0 } });
+    } else {
+      const ee = cat.events.find((x) => x.key === key);
+      set({ source: key, component: d.component || ee?.component || "", rule: { match: [], count: 1 } });
+    }
+  };
+  const id = isNew ? (d.id || slug(d.name)) : d.id;
+  const clash = isNew && existing.includes(id);
+  const full = { ...d, id };
+  const ready = d.name.trim().length >= 5 && !!d.source && !!d.component && !!d.category && !clash;
+  const runTest = async () => { setBusy(true); setError(null); try { setTest(await gov.testSensor(full)); } catch (e) { setError(msg(e)); } finally { setBusy(false); } };
+  const submit = async () => {
+    setBusy(true); setError(null);
+    try {
+      const r = await gov.proposeSensor(full, reason);
+      onDone(r.status === "pending" ? `Sensor ${id}: the ${isNew ? "new sensor" : "change"} waits for a second risk owner (request ${r.id}, on Approvals). Nothing is watched differently until then.`
+        : `Sensor ${id} saved (you are the only risk owner, so it applied at once).`);
+    } catch (e) { setError(msg(e)); } finally { setBusy(false); }
+  };
+  const sub = fw.categories.find((c) => c.id === d.category);
+  return (
+    <Modal open width={760} title={isNew ? "Add a sensor" : `Change sensor ${d.id}`} subtitle="A second risk owner approves it before it runs. Test it first: the test records nothing."
+      onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button icon={FlaskConical} disabled={!ready || busy} onClick={() => void runTest()}>Test this rule</Button>
+        <Button variant="primary" disabled={!ready || reason.trim().length < 5 || busy} onClick={() => void submit()}>Request approval</Button></>}>
+      {error && <Notice tone="error">{error}</Notice>}
+      <div className="form-grid">
+        <Field label="Name" hint="What it notices, in plain words." wide><input type="text" value={d.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+        {isNew && <Field label="Id" hint={clash ? "A sensor with this id exists already." : "Made from the name; you can change it."}><input type="text" className="mono-sm" value={id} onChange={(e) => set({ id: slug(e.target.value) })} /></Field>}
+        <Field label="What it watches"><select value={d.kind} disabled={!isNew} onChange={(e) => set({ kind: e.target.value as SensorDef["kind"], source: "", rule: e.target.value === "measure" ? { op: "above", compare: "fixed", min_n: 0 } : { match: [], count: 1 } })}>
+          <option value="event">An event in the audit log</option><option value="measure">A measurement</option></select></Field>
+        <Field label={d.kind === "measure" ? "Measure" : "Event"} hint={m?.what ?? (ev ? `Fields: ${Object.keys(fields).join(", ")}` : undefined)} wide>
+          <select value={d.source} disabled={!isNew} onChange={(e) => pickSource(e.target.value)}><option value="">Choose…</option>
+            {(d.kind === "measure" ? cat.measures : cat.events).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></Field>
+        <Field label="Description" wide><input type="text" value={d.description} onChange={(e) => set({ description: e.target.value })} /></Field>
+      </div>
+      {d.source && d.kind === "measure" && m && <>
+        <h3 className="section-label">When it trips</h3>
+        <div className="form-grid">
+          <Field label="Compare with"><select value={mr.compare} onChange={(e) => setRule({ compare: e.target.value, limit: undefined, factor: e.target.value === "fixed" ? undefined : 2, segment: e.target.value === "rest" ? m.segments[0] : undefined })}>
+            <option value="fixed">a fixed limit</option>{m.baseline && <option value="previous">its previous period</option>}{m.segments.length > 0 && <option value="rest">the rest of the system, per {m.segments.join(" or ")}</option>}</select></Field>
+          <Field label="Trips when the value is"><select value={mr.op} onChange={(e) => setRule({ op: e.target.value })}>{cat.measure_ops.map((o) => <option key={o} value={o}>{OP_WORDS[o]}</option>)}</select></Field>
+          {mr.compare === "fixed" && <Field label="Limit" hint={m.unit === "share" ? "A share, in %. Or the key of a threshold (it then follows the threshold)." : "Or the key of a threshold."}><NumInput value={mr.limit} unit={m.unit} onChange={(v) => setRule({ limit: v })} /></Field>}
+          {mr.compare !== "fixed" && <Field label={mr.compare === "rest" ? "How many times worse than the rest" : "How many times the previous period"}><NumInput value={mr.factor} onChange={(v) => setRule({ factor: v })} /></Field>}
+          {mr.compare === "rest" && <Field label="Per"><select value={mr.segment} onChange={(e) => setRule({ segment: e.target.value })}>{m.segments.map((x) => <option key={x}>{x}</option>)}</select></Field>}
+          <Field label="Minimum number of cases" hint="Fewer than this is noise, not a pattern."><NumInput value={mr.min_n} onChange={(v) => setRule({ min_n: v ?? 0 })} /></Field>
+          {m.window && <Field label="Window (most recent cases)" hint="Empty: the measure's usual window."><NumInput value={mr.window} onChange={(v) => setRule({ window: v })} /></Field>}
+        </div>
+      </>}
+      {d.source && d.kind === "event" && ev && <>
+        <h3 className="section-label">Which entries count</h3>
+        {er.match.map((c, i) => (
+          <div key={i} className="cond-row">
+            <select value={c.field} onChange={(e) => setRule({ match: er.match.map((x, j) => j === i ? { ...x, field: e.target.value } : x) })}>{Object.keys(fields).map((f) => <option key={f}>{f}</option>)}</select>
+            <select value={c.op} onChange={(e) => setRule({ match: er.match.map((x, j) => j === i ? { ...x, op: e.target.value } : x) })}>
+              {cat.event_ops.filter((o) => fields[c.field] === "number" || !["<", "<=", ">", ">="].includes(o)).filter((o) => fields[c.field] === "bool" ? ["is_true", "is_false"].includes(o) : true)
+                .map((o) => <option key={o} value={o}>{OP_WORDS[o]}</option>)}</select>
+            {!["is_true", "is_false"].includes(c.op) && <input type={fields[c.field] === "number" ? "number" : "text"} value={c.value ?? ""}
+              onChange={(e) => setRule({ match: er.match.map((x, j) => j === i ? { ...x, value: fields[c.field] === "number" ? Number(e.target.value) : e.target.value } : x) })} />}
+            <Button size="sm" icon={Trash2} onClick={() => setRule({ match: er.match.filter((_, j) => j !== i) })}>Remove</Button>
+          </div>))}
+        <Button size="sm" icon={Plus} onClick={() => { const f = Object.keys(fields).find((k) => k !== "actor") ?? "actor"; setRule({ match: [...er.match, { field: f, op: fields[f] === "bool" ? "is_true" : fields[f] === "number" ? "<" : "=", value: fields[f] === "bool" ? undefined : "" }] }); }}>Add a condition</Button>
+        {!er.match.length && <p className="sub">No condition: every entry of this event counts.</p>}
+        <div className="form-grid">
+          <Field label="How many entries"><input type="number" min={1} max={100} value={er.count} onChange={(e) => setRule({ count: Number(e.target.value), within_minutes: Number(e.target.value) > 1 ? er.within_minutes ?? 10 : undefined })} /></Field>
+          {er.count > 1 && <Field label="Within (minutes)"><input type="number" min={1} value={er.within_minutes ?? 10} onChange={(e) => setRule({ within_minutes: Number(e.target.value) })} /></Field>}
+          <Field label="Counted per"><select value={er.group_by ?? ""} onChange={(e) => setRule({ group_by: e.target.value || undefined })}><option value="">the whole system</option>
+            {Object.keys(fields).map((f) => <option key={f} value={f}>same {f}</option>)}</select></Field>
+        </div>
+      </>}
+      <h3 className="section-label">Where it sits and what a trip does</h3>
+      <div className="form-grid">
+        <Field label="Kind of risk (A.R.I.S.E.)" hint={sub?.question}><select value={d.category} onChange={(e) => set({ category: e.target.value, subcategory: null })}><option value="">Choose…</option>
+          {fw.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+        <Field label="Sub-category"><select value={d.subcategory ?? ""} onChange={(e) => set({ subcategory: e.target.value || null })}><option value="">(none)</option>
+          {(sub?.subcategories ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+        <Field label="Component"><select value={d.component} onChange={(e) => set({ component: e.target.value })}><option value="">Choose…</option>
+          {fw.components.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+        <Field label="Severity of a signal"><select value={d.severity} onChange={(e) => set({ severity: e.target.value as SensorDef["severity"] })}>{SEVERITIES.map((x) => <option key={x}>{x}</option>)}</select></Field>
+        <Field label="On a trip" wide><select value={d.action} onChange={(e) => set({ action: e.target.value as SensorDef["action"] })}>
+          <option value="signal">Raise a risk signal for the risk owners</option><option value="incident">Raise a signal and open an incident</option></select></Field>
+      </div>
+      {d.source && <Notice tone="info"><strong>In plain words:</strong> raise a {d.severity} {catName(fw, d.category) || "…"} signal in {compName(fw, d.component) || "…"} when {lc(ruleText(d, cat))}.</Notice>}
+      {test && <Notice tone={test.would_raise.length ? "warning" : "success"}>
+        <strong>Test ({test.period}):</strong> {test.text}. {test.would_raise.length ? <>It would raise {test.would_raise.length} signal(s): {test.would_raise.map((w) => w.summary).join("; ")}</> : "It would raise nothing."}</Notice>}
+      <Field label="Why this sensor is needed, or why it changes" hint="At least 5 characters; the second risk owner reads it, and it goes in the decision log." wide>
+        <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+    </Modal>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------------- Risk framework */
+
+export function RiskFrameworkView({ me }: { me: User }) {
+  const l = useFramework();
+  const risks = useLoad(gov.risks);
+  const sens = useLoad(gov.sensors);
+  const [edit, setEdit] = useState<FrameworkBody | null>(null);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
+  const fw = l.fw;
+  const mayEdit = can(me, "risk_manage");
+  const used = (k: "category" | "component", id: string) => ({
+    risks: (risks.data ?? []).filter((r) => r.status !== "closed" && r[k] === id).length,
+    sensors: (sens.data?.sensors ?? []).filter((s) => s[k] === id).length });
+  const subUsed = (cat: string, id: string) => (risks.data ?? []).some((r) => r.status !== "closed" && r.category === cat && r.subcategory === id)
+    || (sens.data?.sensors ?? []).some((s) => s.category === cat && s.subcategory === id);
+  const start = () => {
+    if (!fw) return;
+    setError(null); setReason("");
+    setEdit(JSON.parse(JSON.stringify({ categories: fw.categories, components: fw.components, likelihood: fw.likelihood, severity: fw.severity, appetite: fw.appetite })));
+  };
+  const submit = async () => {
+    if (!edit) return;
+    setError(null);
+    try {
+      const r = await gov.proposeFramework(edit, reason);
+      setDone(r.status === "pending" ? `The change waits for a second risk owner (request ${r.id}, on Approvals). The framework stays at version ${fw?.version} until then.` : "The framework was changed.");
+      setEdit(null); l.reload();
+    } catch (e) { setError(msg(e)); }
+  };
+  return (
+    <>
+      <PageHeader title="Risk framework" subtitle={<>How EnviroSense classifies and scores risk: the <strong>A.R.I.S.E.</strong> kinds of risk (Algorithm, Regulatory, Infrastructure, Security, Ethical) and their sub-categories, the components a risk can live in, the 1 to 5 scales and the risk appetite. It lists no risks: the sensors find them and people decide. Every sensor and every risk points at it. A change is a request a second risk owner approves, and every version is kept.</>}
+        actions={mayEdit && fw && !l.data?.pending ? <Button variant="primary" onClick={start}>Propose a change</Button> : undefined} />
+      {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
+      <Loading l={l} />
+      {l.data?.pending && <Notice tone="warning">A change by {l.data.pending.requested_by} waits for a second risk owner (request {l.data.pending.id}): {l.data.pending.reason}</Notice>}
+      {fw && <>
+        <p className="hint">Version {fw.version}, {fw.set_by === "migration" ? "from the initial setup" : `proposed by ${fw.set_by}, ${fw.decision_ref}`} ({fw.set_utc} UTC).</p>
+        <Card title="Kinds of risk (A.R.I.S.E.)" subtitle="From the AI Risk lectures. Over-reliance, the hidden risk, sits under both Algorithm and Ethical so it is never missed.">
+          <div className="arise-grid">{fw.categories.map((c) => { const u = used("category", c.id); return (
+            <div key={c.id} className="arise-card"><h4>{c.name}</h4><p className="sub">{c.question}</p>
+              <div className="chips">{c.subcategories.map((x) => <Badge key={x.id}>{x.name}</Badge>)}</div>
+              <p className="sub">{u.risks} open risk(s), {u.sensors} sensor(s)</p></div>); })}</div>
+        </Card>
+        <Card title="Components" subtitle="Where a risk can live. Each sensor and each risk names one.">
+          <div className="chips">{fw.components.map((c) => { const u = used("component", c.id); return <Badge key={c.id} tone={u.sensors ? "blue" : "neutral"}>{c.name} · {u.sensors} sensor(s), {u.risks} risk(s)</Badge>; })}</div>
+        </Card>
+        <div className="two-col">
+          {(["likelihood", "severity"] as const).map((k) => <Card key={k} title={k === "likelihood" ? "Likelihood: how often" : "Severity: how bad"}>
+            <table className="data compact"><tbody>{fw[k].map((x) => <tr key={x.level}><td className="num"><strong>{x.level}</strong></td><td><strong>{x.name}</strong></td><td className="sub">{x.meaning}</td></tr>)}</tbody></table></Card>)}
+        </div>
+        <Card title="Risk appetite: what each score requires" subtitle="Score = likelihood × severity. The application enforces it: a risk in a band that may not be accepted cannot be accepted.">
+          <table className="data compact"><thead><tr><th>Band</th><th>Score</th><th>Required</th><th>May be accepted</th></tr></thead>
+            <tbody>{[...fw.appetite].sort((a, b) => b.min - a.min).map((b) => <tr key={b.band}><td><Badge tone={BAND_TONE[bandOf(fw, b.min).level]}>{b.name}</Badge></td><td>{b.min} to {b.max}</td>
+              <td>{b.requires}{b.act_within_days ? <span className="sub"> (within {b.act_within_days} days)</span> : null}</td><td>{b.may_accept ? "yes, with a second risk owner" : "no"}</td></tr>)}</tbody></table>
+        </Card>
+        <Card title="Versions" flush><table className="data compact"><thead><tr><th>Version</th><th>Set by</th><th>Decision</th><th>Reason</th><th>When (UTC)</th></tr></thead>
+          <tbody>{(l.data?.history ?? []).map((h) => <tr key={h.version}><td className="num">{h.version}</td><td>{h.set_by === "migration" ? "Initial setup" : h.set_by}</td><td>{h.decision_ref}</td>
+            <td className="sub">{h.reason}</td><td className="nowrap sub">{h.set_utc}</td></tr>)}</tbody></table></Card>
+      </>}
+      {edit && <Modal open width={860} title="Propose a change to the risk framework" subtitle={`From version ${fw?.version}. A second risk owner approves it; anything a sensor or an open risk uses cannot be removed.`}
+        onClose={() => setEdit(null)} footer={<><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" disabled={reason.trim().length < 5} onClick={() => void submit()}>Request approval</Button></>}>
+        {error && <Notice tone="error">{error}</Notice>}
+        <h3 className="section-label">Kinds of risk and sub-categories</h3>
+        {edit.categories.map((c, ci) => (
+          <div key={c.id} className="fw-edit">
+            <div className="form-grid"><Field label={`${c.id}: name`}><input type="text" value={c.name} onChange={(e) => { const n = { ...edit }; n.categories[ci].name = e.target.value; setEdit({ ...n }); }} /></Field>
+              <Field label="The question it asks" wide><input type="text" value={c.question} onChange={(e) => { const n = { ...edit }; n.categories[ci].question = e.target.value; setEdit({ ...n }); }} /></Field></div>
+            <div className="chips">{c.subcategories.map((x, si) => <span key={x.id} className="chip-edit">
+              <input type="text" value={x.name} onChange={(e) => { const n = { ...edit }; n.categories[ci].subcategories[si].name = e.target.value; setEdit({ ...n }); }} />
+              {!subUsed(c.id, x.id) && <button type="button" aria-label={`Remove ${x.name}`} onClick={() => { const n = { ...edit }; n.categories[ci].subcategories.splice(si, 1); setEdit({ ...n }); }}><X size={12} /></button>}</span>)}
+              <Button size="sm" icon={Plus} onClick={() => { const name = window.prompt(`New sub-category of ${c.name}`); if (!name) return; const n = { ...edit };
+                n.categories[ci].subcategories.push({ id: slug(name), name }); setEdit({ ...n }); }}>Sub-category</Button></div>
+          </div>))}
+        <Button size="sm" icon={Plus} onClick={() => { const name = window.prompt("Name of the new kind of risk"); if (!name) return;
+          setEdit({ ...edit, categories: [...edit.categories, { id: slug(name), name, question: "", subcategories: [{ id: "general", name: "General" }] }] }); }}>Kind of risk</Button>
+        <h3 className="section-label">Components</h3>
+        <div className="chips">{edit.components.map((c, i) => <span key={c.id} className="chip-edit"><input type="text" value={c.name} onChange={(e) => { const n = { ...edit }; n.components[i].name = e.target.value; setEdit({ ...n }); }} />
+          {!used("component", c.id).sensors && !used("component", c.id).risks && <button type="button" aria-label={`Remove ${c.name}`} onClick={() => setEdit({ ...edit, components: edit.components.filter((_, j) => j !== i) })}><X size={12} /></button>}</span>)}
+          <Button size="sm" icon={Plus} onClick={() => { const name = window.prompt("Name of the new component"); if (!name) return; setEdit({ ...edit, components: [...edit.components, { id: slug(name), name }] }); }}>Component</Button></div>
+        <h3 className="section-label">Scales</h3>
+        <div className="two-col">{(["likelihood", "severity"] as const).map((k) => <table key={k} className="data compact"><thead><tr><th>{k}</th><th>Name</th><th>Meaning</th></tr></thead><tbody>
+          {edit[k].map((x, i) => <tr key={x.level}><td className="num">{x.level}</td><td><input type="text" value={x.name} onChange={(e) => { const n = { ...edit }; n[k][i].name = e.target.value; setEdit({ ...n }); }} /></td>
+            <td><input type="text" value={x.meaning} onChange={(e) => { const n = { ...edit }; n[k][i].meaning = e.target.value; setEdit({ ...n }); }} /></td></tr>)}</tbody></table>)}</div>
+        <h3 className="section-label">Appetite bands (they must cover 1 to 25 without gaps)</h3>
+        <table className="data compact"><thead><tr><th>Band</th><th>From</th><th>To</th><th>Required</th><th>May be accepted</th><th>Act within days</th></tr></thead><tbody>
+          {edit.appetite.map((b, i) => <tr key={b.band}><td><input type="text" value={b.name} onChange={(e) => { const n = { ...edit }; n.appetite[i].name = e.target.value; setEdit({ ...n }); }} /></td>
+            <td><input type="number" min={1} max={25} value={b.min} onChange={(e) => { const n = { ...edit }; n.appetite[i].min = Number(e.target.value); setEdit({ ...n }); }} /></td>
+            <td><input type="number" min={1} max={25} value={b.max} onChange={(e) => { const n = { ...edit }; n.appetite[i].max = Number(e.target.value); setEdit({ ...n }); }} /></td>
+            <td><input type="text" value={b.requires} onChange={(e) => { const n = { ...edit }; n.appetite[i].requires = e.target.value; setEdit({ ...n }); }} /></td>
+            <td><input type="checkbox" checked={b.may_accept} onChange={(e) => { const n = { ...edit }; n.appetite[i].may_accept = e.target.checked; setEdit({ ...n }); }} /></td>
+            <td><input type="number" min={0} value={b.act_within_days ?? ""} onChange={(e) => { const n = { ...edit }; n.appetite[i].act_within_days = e.target.value === "" ? null : Number(e.target.value); setEdit({ ...n }); }} /></td></tr>)}</tbody></table>
+        <Field label="Why the framework changes" hint="At least 5 characters; the second risk owner reads it, and it goes in the decision log." wide>
+          <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      </Modal>}
+    </>
+  );
+}

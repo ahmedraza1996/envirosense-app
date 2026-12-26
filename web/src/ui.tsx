@@ -104,6 +104,12 @@ export function when(utc?: string | null): string {
   if (!utc) return "Never";
   const t = new Date(utc.replace(" ", "T") + "Z");
   const mins = Math.round((Date.now() - t.getTime()) / 60000);
+  if (mins < -1) {                                           // a time still to come (a due date)
+    const ahead = -mins;
+    if (ahead < 60) return `in ${ahead} min`;
+    if (ahead < 60 * 48) return `in ${Math.round(ahead / 60)} h`;
+    return t.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  }
   if (mins < 1) return "Just now";
   if (mins < 60) return `${mins} min ago`;
   if (mins < 60 * 24) return `${Math.round(mins / 60)} h ago`;

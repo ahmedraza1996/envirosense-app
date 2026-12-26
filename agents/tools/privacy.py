@@ -37,7 +37,8 @@ def reverse() -> dict:
 
 
 PERSON_KEYS = {"actor", "reviewed_by", "opened_by", "closed_by", "decided_by", "approved_by", "requested_by", "username", "created_by", "made_by",
-               "set_by", "reviewer", "by", "user", "name", "requester", "suspended_by"}
+               "set_by", "reviewer", "by", "user", "name", "requester", "suspended_by", "assignee", "resolved_by", "proposed_by",
+               "incident_assignee", "handlers"}
 
 
 def _text(s: str, people: dict, rx) -> str:

@@ -4,9 +4,10 @@ import {
   ShieldCheck, SlidersHorizontal, Trash2, UserCheck, UserPlus, Users as UsersIcon, UserX, XCircle,
 } from "lucide-react";
 import {
-  accounts, ApprovalRequest, AuditEntry, PermissionCatalogue, RoleInfo, UnitInfo, User,
+  accounts, ApprovalRequest, AuditEntry, PermissionCatalogue, RoleInfo, UnitInfo, User, FrameworkBody, SensorDef,
 } from "../api";
 import { Avatar, Badge, Button, Card, Empty, Field, IconButton, Modal, Notice, PageHeader, roleTone, Tone, when } from "../ui";
+import { ruleText } from "./Risk";
 
 const msg = (e: unknown) => String(e).replace(/^Error: /, "");
 
@@ -325,6 +326,11 @@ const KIND: Record<string, { icon: LucideIcon; label: string }> = {
   model_approval: { icon: Cpu, label: "Default model" },
   threshold_change: { icon: SlidersHorizontal, label: "Threshold" },
   role_permissions: { icon: ShieldCheck, label: "Role permissions" },
+  agent_version: { icon: Cpu, label: "Agent release" },
+  agent_resume: { icon: Cpu, label: "Agent resume" },
+  risk_change: { icon: ShieldCheck, label: "Risk" },
+  sensor_change: { icon: SlidersHorizontal, label: "Sensor" },
+  framework_change: { icon: ShieldCheck, label: "Risk framework" },
 };
 const STATE: Record<string, { tone: Tone; label: string }> = {
   pending: { tone: "amber", label: "Waiting" }, approved: { tone: "green", label: "Approved" }, rejected: { tone: "red", label: "Rejected" },
@@ -332,10 +338,17 @@ const STATE: Record<string, { tone: Tone; label: string }> = {
 };
 
 function summary(r: ApprovalRequest) {
-  const p = r.payload as { reason?: string; value?: number; permissions?: string[]; gate?: { gate_open: boolean; failed: string[]; missing: string[]; exception: string | null } };
+  const p = r.payload as { reason?: string; value?: number; permissions?: string[]; gate?: { gate_open: boolean; failed: string[]; missing: string[]; exception: string | null };
+    changes?: Record<string, unknown>; sensor?: SensorDef; framework?: FrameworkBody };
   const change = r.kind === "model_approval" ? <>Make <strong>{r.subject}</strong> the default model</>
     : r.kind === "threshold_change" ? <>Set <strong>{r.subject.replace(/_/g, " ")}</strong> to <strong>{p.value}</strong></>
-      : <>Set the permissions of role <strong>{r.subject}</strong> to {(p.permissions ?? []).length ? (p.permissions ?? []).map((x) => <span key={x} className="chip">{x}</span>) : "none"}</>;
+      : r.kind === "risk_change" ? <>Change risk <strong>{r.subject}</strong>: {Object.entries(p.changes ?? {}).map(([k, v]) => `${k} to ${v}`).join(", ")}</>
+        : r.kind === "sensor_change" && p.sensor ? <>{p.sensor.enabled === false ? "Switch off" : "Set up"} sensor <strong>{p.sensor.name}</strong> <span className="mono-sm">({r.subject})</span>
+          <div className="sub">Raise a {p.sensor.severity} {p.sensor.category} {p.sensor.action === "incident" ? "signal and incident" : "signal"} in {p.sensor.component} when {ruleText(p.sensor).charAt(0).toLowerCase() + ruleText(p.sensor).slice(1)}.</div></>
+          : r.kind === "framework_change" && p.framework ? <>Change the risk framework: {p.framework.categories.length} kinds of risk, {p.framework.components.length} components,
+            bands {p.framework.appetite.map((b) => `${b.name} ${b.min}-${b.max}`).join(", ")}</>
+            : r.kind === "role_permissions" ? <>Set the permissions of role <strong>{r.subject}</strong> to {(p.permissions ?? []).length ? (p.permissions ?? []).map((x) => <span key={x} className="chip">{x}</span>) : "none"}</>
+              : <>{r.description}: <strong>{r.subject}</strong></>;
   const gate = p.gate && !p.gate.gate_open
     ? <Notice tone="warning"><strong>Release gate closed</strong> (missed: {p.gate.failed.join(", ") || "none"}; not measured: {p.gate.missing.join(", ") || "none"}).
       Written exception: {p.gate.exception}</Notice> : null;
@@ -351,7 +364,7 @@ export function Approvals({ me, onChange }: { me: User; onChange: () => void }) 
   const decide = async (r: ApprovalRequest, approve: boolean) => { if (await run(() => accounts.decideApproval(r.id, approve, note))) { setRejecting(null); setApproving(null); setNote(""); } };
   return (
     <>
-      <PageHeader title="Approvals" subtitle="A change to the default model, a threshold or a custom role's permissions takes effect only when someone other than the person who asked approves it." />
+      <PageHeader title="Approvals" subtitle="A sensitive change takes effect only when someone other than the person who asked approves it: the default model, a threshold, a custom role's permissions, an agent release, lowering or accepting a risk, a sensor, or the risk framework." />
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === "waiting"} onClick={() => setTab("waiting")}>Waiting <span className="count">{waiting.length}</span></button>
         <button role="tab" aria-selected={tab === "decided"} onClick={() => setTab("decided")}>Decided <span className="count">{decided.length}</span></button>

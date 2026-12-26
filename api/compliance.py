@@ -360,7 +360,19 @@ def register() -> dict:
                     "score": round((met + 0.5 * part) / len(reqs), 3) if reqs else None})
     counts = {s: sum(c["status"] == s for c in cs) for s in ("met", "partly met", "not met", "not measured")}
     return {"checked_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), "tests_run_utc": results.get("finished_utc"),
-            "stages": controls()["stages"], "controls": cs, "counts": counts, "frameworks": fws}
+            "stages": controls()["stages"], "controls": cs, "counts": counts, "frameworks": fws, "followups": followups()}
+
+
+def followups() -> dict:
+    """What is waiting on a person right now: overdue or unassigned incidents, thresholds never reviewed, risks past review, proposals and approvals."""
+    with tx() as c:
+        return one(c, "SELECT (SELECT count(*) FROM gov.incidents WHERE state <> 'closed' AND due_at < now()) AS incidents_overdue, "
+                      "(SELECT count(*) FROM gov.incidents WHERE state <> 'closed' AND assignee IS NULL) AS incidents_unassigned, "
+                      "(SELECT count(*) FROM sem.threshold_meta m WHERE m.reviewed_by IS NULL AND NOT EXISTS (SELECT 1 FROM sem.thresholds t "
+                      "WHERE t.key = m.key AND t.set_by <> 'migration')) AS thresholds_unreviewed, "
+                      "(SELECT count(*) FROM gov.risks WHERE status <> 'closed' AND next_review < current_date) AS risks_overdue, "
+                      "(SELECT count(*) FROM gov.risk_proposals WHERE state = 'pending') AS proposals_pending, "
+                      "(SELECT count(*) FROM wf.approval_requests WHERE state = 'pending') AS approvals_pending")
 
 
 # ---- data register and access reviews -------------------------------------------------------------------------------
@@ -421,6 +433,36 @@ def review_access(username: str, decision: str, note: str, user: dict) -> dict:
         auth.update_user(username, active=False)
     audit.log("access_review", user["username"], None, username=username, decision=decision, note=note)
     return {"username": username, "decision": decision}
+
+
+IDLE_ACTOR = "system (access review)"
+
+
+def disable_idle_accounts() -> list:
+    """Accounts nobody signed in to for account_idle_days (or never, since creation) are disabled by the system, recorded as an access review;
+    re-enabling is a person's decision. The last active administrator is never disabled (the database also refuses it)."""
+    from . import auth, notify
+    days = semantic.threshold("account_idle_days")
+    with tx() as c:
+        idle = rows(c, "SELECT username, unit_id, role FROM iam.users WHERE active AND COALESCE(last_login_at, created_at) < now() - (:d * interval '1 day') "
+                       "ORDER BY username", d=days)
+    done = []
+    for u in idle:
+        note = f"No sign-in for {days:g} days: disabled by the system"
+        try:
+            auth.update_user(u["username"], active=False)
+        except Exception as e:  # noqa: BLE001  e.g. the last administrator: kept, and said so
+            audit.log("access_review_skipped", IDLE_ACTOR, None, username=u["username"], reason=f"{type(e).__name__}: {e}")
+            continue
+        with tx() as c:
+            run(c, "INSERT INTO gov.access_reviews (username, decision, note, reviewed_by) VALUES (:u, 'disable', :n, :b)", u=u["username"], n=note, b=IDLE_ACTOR)
+        audit.log("access_review", IDLE_ACTOR, None, username=u["username"], decision="disable", note=note, automatic=True)
+        notify.emit("account_auto_disabled", "low", u["unit_id"], f"Account {u['username']} disabled after {days:g} days unused",
+                    f"{u['username']} ({u['role']}) has not signed in for {days:g} days and was disabled by the system.",
+                    ["An administrator can re-enable it on the Users page if it is still needed."], "users", {"username": u["username"]},
+                    dedup=f"idle:{u['username']}")
+        done.append(u["username"])
+    return done
 
 
 # ---- technical file -------------------------------------------------------------------------------------------------

@@ -303,7 +303,8 @@ def test_live_precision_below_floor_raises_one_incident():
     monitoring.check()                                                                         # seen again: a note, not a second incident
     found = [i for i in incident_register.list_incidents() if i["kind"] == "model_quality"]
     assert len(found) == 1 and found[0]["source"] == "check"
-    assert [e["action"] for e in incident_register.get(found[0]["id"])["events"]] == ["opened", "note"]
+    acts = [e["action"] for e in incident_register.get(found[0]["id"])["events"]]
+    assert acts[0] == "opened" and acts.count("opened") == 1 and acts[-1] == "note"                # assigned and risk-linked in between
 
 
 def test_drift_raises_an_incident(make_upload):
@@ -326,16 +327,22 @@ def test_incidents_open_assess_close_and_cannot_be_deleted(login_as):
     assert r.status_code == 200 and "supervisor within 24 hours" in r.json()["description"]
     iid = r.json()["id"]
     assert c.post(f"/api/gov/incidents/{iid}/close", headers=ana, json={"cause": "x", "resolution": "y"}).status_code == 403   # analysts raise, officers handle
-    assert c.post(f"/api/gov/incidents/{iid}/assess", json={"note": "checking the imagery", "severity": "high"}).json()["state"] == "investigating"
-    assert c.post(f"/api/gov/incidents/{iid}/close", json={"cause": "shadow", "resolution": "short"}).status_code == 400
-    done = c.post(f"/api/gov/incidents/{iid}/close", json={"cause": "shadows read as rubble", "resolution": "alert retracted, model check scheduled"})
-    assert done.json()["state"] == "closed" and done.json()["severity"] == "high"
-    assert c.post(f"/api/gov/incidents/{iid}/close", json={"cause": "again", "resolution": "closing it twice"}).status_code == 409
+    assert c.post(f"/api/gov/incidents/{iid}/assess", json={"note": "checking the imagery", "severity": "high"}).json()["state"] == "assessed"
+    assert c.post(f"/api/gov/incidents/{iid}/close", json={"cause": "shadows read as rubble", "resolution": "alert retracted"}).status_code == 409  # resolve first
+    assert c.post(f"/api/gov/incidents/{iid}/resolve", json={"cause": "shadow", "resolution": "short"}).status_code == 400
+    res = c.post(f"/api/gov/incidents/{iid}/resolve", json={"cause": "shadows read as rubble", "resolution": "alert retracted, model check scheduled"})
+    assert res.json()["state"] == "resolved" and res.json()["severity"] == "high"
+    assert c.post(f"/api/gov/incidents/{iid}/close", json={}).status_code == 403                    # high: a second person confirms the closure
+    off = login_as("inc_officer", "officer")
+    done = c.post(f"/api/gov/incidents/{iid}/close", headers=off, json={})
+    assert done.json()["state"] == "closed" and done.json()["closed_by"] == "inc_officer"
+    assert c.post(f"/api/gov/incidents/{iid}/close", headers=off, json={}).status_code == 409
     with pytest.raises(exc.DBAPIError, match="cannot be deleted|permission denied"):
         with dbe.tx() as conn:
             conn.execute(sa.text("DELETE FROM gov.incidents"))
     assert c.post(f"/api/gov/incidents/{iid}/reopen", json={"note": "same area flagged again"}).json()["state"] == "open"
-    assert [e["action"] for e in c.get(f"/api/gov/incidents/{iid}", headers=ana).json()["events"]] == ["opened", "assessed", "closed", "reopened"]
+    acts = [e["action"] for e in c.get(f"/api/gov/incidents/{iid}", headers=ana).json()["events"] if e["action"] in ("opened", "assessed", "resolved", "closed", "reopened")]
+    assert acts == ["opened", "assessed", "resolved", "closed", "reopened"]
 
 
 def test_retraction_raises_an_incident(synthetic, login_as):
@@ -355,13 +362,17 @@ def test_retraction_raises_an_incident(synthetic, login_as):
 
 def test_risk_register_edits_need_a_reason_and_are_logged(login_as):
     assert len(risks.list_risks()) >= 15
-    adm = login_as("risk_admin", "admin")
+    adm, adm2 = login_as("risk_admin", "admin"), login_as("risk_admin2", "admin")
     assert c.put("/api/gov/risks/R01", headers=adm, json={"likelihood": 2, "reason": "short"}).status_code == 400
     r = c.put("/api/gov/risks/R01", headers=adm, json={"likelihood": 2, "controls": ["P1", "H4"], "reason": "abstention lowers the chance of a missed area"})
-    assert r.status_code == 200 and r.json()["score"] == 2 * r.json()["severity"] and r.json()["controls"] == ["P1", "H4"]
+    assert r.status_code == 200 and r.json()["approval"]["status"] == "pending" and r.json()["likelihood"] == 3   # lowering waits for a second person
+    assert c.post(f"/api/approvals/{r.json()['approval']['id']}/approve", headers=adm, json={}).status_code == 403
+    assert c.post(f"/api/approvals/{r.json()['approval']['id']}/approve", headers=adm2, json={}).status_code == 200
+    r = c.get("/api/gov/risks/R01", headers=adm)
+    assert r.json()["score"] == 2 * r.json()["severity"] and r.json()["controls"] == ["P1", "H4"]
     assert c.put("/api/gov/risks/R01", headers=login_as("risk_officer", "officer"), json={"likelihood": 1, "reason": "an officer may not"}).status_code == 403
     last = [e for e in audit.read() if e["action"] == "risk_change"][-1]
-    assert last["actor"] == "risk_admin" and last["detail"]["after"]["likelihood"] == 2 and last["detail"]["before"]["likelihood"] == 3
+    assert last["actor"] == "risk_admin2" and last["detail"]["requested_by"] == "risk_admin" and last["detail"]["after"]["likelihood"] == 2 and last["detail"]["before"]["likelihood"] == 3
     risks.update("R01", {"likelihood": 3}, "t", "restore the seeded value for other tests")
 
 

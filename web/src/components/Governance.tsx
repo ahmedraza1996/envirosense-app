@@ -4,8 +4,8 @@ import {
   ShieldCheck, SlidersHorizontal, UserCheck, UserX, XCircle,
 } from "lucide-react";
 import {
-  AccessRow, accounts, can, ControlRegister, Criterion, DataRegister, Decision, Framework, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
-  Scorecard, Threshold, ThresholdVersion, titleCase, User,
+  AccessRow, accounts, can, CheckStatus, ControlRegister, Criterion, DataRegister, Decision, Framework, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
+  RiskFramework, RiskProposal, Scorecard, Threshold, ThresholdVersion, titleCase, User,
 } from "../api";
 import { Avatar, Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, when } from "../ui";
 import { agents } from "../api";
@@ -14,10 +14,10 @@ import { AgentButton } from "./Agents";
 /** The governance screens: compliance, model registry, thresholds, monitoring, incidents, risks, data register, decision log and access review.
  *  Every number comes from the server; the server also decides who may change what (iam.route_policy). */
 
-const msg = (e: unknown) => String(e).replace(/^Error: /, "");
+export const msg = (e: unknown) => String(e).replace(/^Error: /, "");
 const pct = (x: number | null | undefined, d = 0) => (x == null ? "–" : `${(x * 100).toFixed(d)}%`);
 
-function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -27,15 +27,15 @@ function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
 }
 
 const STATUS_TONE: Record<string, Tone> = { met: "green", "partly met": "amber", "not met": "red", "not measured": "neutral", ok: "green", fail: "red",
-  pass: "green", open: "red", investigating: "amber", closed: "neutral", reduced: "amber", accepted: "blue" };
-const SEV_TONE: Record<string, Tone> = { low: "neutral", medium: "amber", high: "red", serious: "red" };
-const Status = ({ s }: { s: string }) => <Badge tone={STATUS_TONE[s] ?? "neutral"} dot>{s}</Badge>;
+  pass: "green", open: "red", assessed: "amber", investigating: "amber", resolved: "blue", closed: "neutral", reduced: "amber", accepted: "blue" };
+export const SEV_TONE: Record<string, Tone> = { low: "neutral", medium: "amber", high: "red", serious: "red" };
+export const Status = ({ s }: { s: string }) => <Badge tone={STATUS_TONE[s] ?? "neutral"} dot>{s}</Badge>;
 
-function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: Tone }) {
+export function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: Tone }) {
   return <div className={`kpi tone-${tone ?? "neutral"}`}><span className="kpi-label">{label}</span><strong>{value}</strong>{sub && <span className="kpi-sub">{sub}</span>}</div>;
 }
 
-function Loading({ l }: { l: { loading: boolean; error: string | null } }) {
+export function Loading({ l }: { l: { loading: boolean; error: string | null } }) {
   if (l.error) return <Notice tone="error">{l.error}</Notice>;
   return l.loading ? <p className="hint">Loading…</p> : null;
 }
@@ -83,6 +83,16 @@ export function Compliance({ me }: { me: User }) {
             <Kpi label="Not measured yet" value={String(r.counts["not measured"])} />
             <Kpi label="Tests last run" value={r.tests_run_utc ? when(r.tests_run_utc) : "never"} sub={`checked ${when(r.checked_utc)}`} />
           </div>
+          {r.followups && <>
+            <h2 className="section-label">Waiting on a person</h2>
+            <div className="kpis">
+              <Kpi label="Overdue incidents" value={String(r.followups.incidents_overdue)} tone={r.followups.incidents_overdue ? "red" : "green"} sub={`${r.followups.incidents_unassigned} unassigned`} />
+              <Kpi label="Thresholds not yet reviewed" value={String(r.followups.thresholds_unreviewed)} tone={r.followups.thresholds_unreviewed ? "amber" : "green"} sub="initial values to confirm" />
+              <Kpi label="Risks past review" value={String(r.followups.risks_overdue)} tone={r.followups.risks_overdue ? "red" : "green"} />
+              <Kpi label="Risk proposals" value={String(r.followups.proposals_pending)} tone={r.followups.proposals_pending ? "amber" : "neutral"} sub="waiting for a risk owner" />
+              <Kpi label="Approvals waiting" value={String(r.followups.approvals_pending)} tone={r.followups.approvals_pending ? "amber" : "neutral"} sub="for a second person" />
+            </div>
+          </>}
           <h2 className="section-label">Frameworks</h2>
           <div className="fw-grid">{r.frameworks.map((x) => <FrameworkCard key={x.key} f={x} active={fw === x.key} onClick={() => setFw(fw === x.key ? null : x.key)} />)}</div>
           {f && (
@@ -224,6 +234,7 @@ export function Thresholds({ me }: { me: User }) {
   const list = useLoad(accounts.thresholds);
   const [hist, setHist] = useState<{ key: string; rows: ThresholdVersion[] } | null>(null);
   const [edit, setEdit] = useState<Threshold | null>(null);
+  const [review, setReview] = useState<Threshold | null>(null);
   const [value, setValue] = useState(""), [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
   const submit = async () => {
@@ -235,37 +246,56 @@ export function Thresholds({ me }: { me: User }) {
       setEdit(null); list.reload();
     } catch (e) { setError(msg(e)); }
   };
+  const confirm = async () => {
+    if (!review) return;
+    setError(null);
+    try { await gov.reviewThreshold(review.key, reason); setDone(`${review.key}: value confirmed.`); setReview(null); list.reload(); } catch (e) { setError(msg(e)); }
+  };
+  const unreviewed = (list.data ?? []).filter((t) => t.needs_review).length;
+  const mayChange = can(me, "model_approve");
   return (
     <>
-      <PageHeader title="Thresholds" subtitle="Values that change what the system flags, alerts or abstains on. A value is never edited: a change is a new version, made only when a second administrator approves it." />
+      <PageHeader title="Thresholds" subtitle="Values that decide what the system flags, alerts, abstains on, and when people are reminded. Each has an owner and a reason. A value is never edited: a change is a new version, made only when a second administrator approves it." />
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
+      {unreviewed > 0 && <Notice tone="warning">{unreviewed} threshold{unreviewed === 1 ? " still has its" : "s still have their"} initial value from the setup and {unreviewed === 1 ? "has" : "have"} not been confirmed by {unreviewed === 1 ? "its" : "their"} owner. {mayChange ? "Confirm each value, or request a change." : "An administrator confirms or changes them."}</Notice>}
       <Loading l={list} />
       <Card flush>
-        <div className="table-wrap"><table className="data">
-          <thead><tr><th>Threshold</th><th className="num">Value</th><th>Allowed</th><th>Version</th><th>Set by</th><th className="end" /></tr></thead>
+        <div className="table-wrap"><table className="data thresholds-table">
+          <thead><tr><th className="th-name">Threshold</th><th className="num">Value</th><th>Owner and reason</th><th>Origin and review</th><th className="end" /></tr></thead>
           <tbody>{(list.data ?? []).map((t) => (
             <tr key={t.key}>
-              <td><strong>{t.description ?? t.key}</strong><div className="mono-sm">{t.key}</div></td>
-              <td className="num"><strong>{t.value}</strong></td>
-              <td className="nowrap sub-cell">{t.min ?? "–"} to {t.max ?? "–"}</td>
-              <td className="nowrap"><span className="mono-sm">v{t.version}</span><div className="sub">{when(t.effective_utc)}</div></td>
-              <td><div className="stack"><span>{t.set_by}</span><span className="sub">{t.decision_ref}</span></div></td>
+              <td><strong>{t.description ?? t.key}</strong><div className="mono-sm">{t.key}</div>{t.used_by && <div className="sub">Used by: {t.used_by}</div>}</td>
+              <td className="num"><strong>{t.value}</strong><div className="sub nowrap">{t.min ?? "–"} to {t.max ?? "–"}</div></td>
+              <td>{t.owner ? <div className="stack"><span>{t.owner}</span><span className="sub">{t.rationale}</span></div> : <span className="sub">–</span>}</td>
+              <td>{t.origin === "initial"
+                ? <div className="stack"><Badge tone="neutral">Initial value</Badge><span className="sub">Set at installation from: {t.source ?? t.decision_ref}</span></div>
+                : <div className="stack"><Badge tone="blue">Changed</Badge><span className="sub">by {t.set_by}, {when(t.effective_utc)}{t.decision_ref ? `, ${t.decision_ref}` : ""}</span></div>}
+                <div className="sub">v{t.version}{t.versions > 1 ? `, ${t.versions} versions` : ""}</div>
+                <div className="review-line">{t.needs_review ? <Badge tone="amber">Not yet reviewed by its owner</Badge> : t.reviewed_by ? <span className="sub">Confirmed by {t.reviewed_by}, {t.reviewed_utc}{t.review_note ? `: ${t.review_note}` : ""}</span> : <span className="sub">Reviewed in its approval</span>}</div></td>
               <td className="end"><div className="row-tools">
                 <Button size="sm" icon={History} onClick={() => void accounts.thresholdHistory(t.key).then((rows) => setHist({ key: t.key, rows }))}>History</Button>
-                {can(me, "model_approve") && <Button size="sm" icon={SlidersHorizontal} onClick={() => { setError(null); setValue(String(t.value)); setReason(""); setEdit(t); }}>Change</Button>}
+                {mayChange && t.needs_review && <Button size="sm" icon={Check} onClick={() => { setError(null); setReason(""); setReview(t); }}>Confirm value</Button>}
+                {mayChange && <Button size="sm" icon={SlidersHorizontal} onClick={() => { setError(null); setValue(String(t.value)); setReason(""); setEdit(t); }}>Change</Button>}
               </div></td>
             </tr>))}</tbody>
         </table></div>
       </Card>
       <Modal open={!!hist} title={`History of ${hist?.key ?? ""}`} onClose={() => setHist(null)}>
         <table className="data compact"><thead><tr><th>Value</th><th>From</th><th>Set by</th><th>Why</th></tr></thead>
-          <tbody>{(hist?.rows ?? []).map((h, i) => <tr key={i}><td>{h.value}</td><td className="nowrap">{h.effective_utc}</td><td>{h.set_by}</td><td className="sub">{h.note}</td></tr>)}</tbody></table>
+          <tbody>{(hist?.rows ?? []).map((h, i) => <tr key={i}><td>{h.value}</td><td className="nowrap">{h.effective_utc}</td><td>{h.set_by}</td><td className="sub">{h.note}{h.decision_ref ? ` (${h.decision_ref})` : ""}</td></tr>)}</tbody></table>
       </Modal>
       <Modal open={!!edit} title={`Change ${edit?.key ?? ""}`} subtitle={edit?.description} onClose={() => setEdit(null)}
         footer={<><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" disabled={reason.trim().length < 10 || value === ""} onClick={() => void submit()}>Submit change</Button></>}>
         {error && <Notice tone="error">{error}</Notice>}
         <Field label="New value" hint={`Between ${edit?.min} and ${edit?.max}. Now ${edit?.value}.`}><input type="number" step="any" value={value} onChange={(e) => setValue(e.target.value)} /></Field>
-        <Field label="Reason" hint="At least 10 characters: what was measured on validation data that supports the new value." wide><input type="text" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        <Field label="Reason" hint="At least 10 characters: what was measured that supports the new value." wide><input type="text" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        <p className="hint">A second eligible administrator must approve before the change takes effect; the approval writes a decision-log entry.</p>
+      </Modal>
+      <Modal open={!!review} title={`Confirm ${review?.key ?? ""} = ${review?.value ?? ""}`} subtitle={review?.rationale ?? undefined} onClose={() => setReview(null)}
+        footer={<><Button onClick={() => setReview(null)}>Cancel</Button><Button variant="primary" disabled={reason.trim().length < 5} onClick={() => void confirm()}>Confirm value</Button></>}>
+        {error && <Notice tone="error">{error}</Notice>}
+        <p>Owner: {review?.owner}. Set at installation from: {review?.source}.</p>
+        <Field label="Why the value is still right" hint="At least 5 characters; kept with the threshold and in the audit log." wide><input type="text" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       </Modal>
     </>
   );
@@ -275,6 +305,23 @@ export function Thresholds({ me }: { me: User }) {
 
 const precisionRows = (o: Record<string, Precision>) => Object.entries(o).map(([k, p]) => (
   <tr key={k}><td>{titleCase(k)}</td><td className="num">{p.decided}</td><td className="num">{p.confirmed}</td><td className="num">{p.dismissed}</td><td className="num">{p.retracted}</td><td className="num"><strong>{pct(p.precision)}</strong></td></tr>));
+
+function CheckCard({ c }: { c: CheckStatus }) {
+  const [tone, label]: [Tone, string] = c.ok === true ? ["green", "Passing"] : c.ok === false ? ["red", "Failing"] : c.last_utc ? ["neutral", "Not enough data yet"] : ["neutral", "Not run yet"];
+  return (
+    <div className={`check-card tone-${tone}`}>
+      <div className="check-head"><strong>{c.label}</strong><Badge tone={tone} dot>{label}</Badge></div>
+      <p className="sub">{c.what}</p>
+      <p className="check-measured">{c.measured ?? "–"}</p>
+      {c.thresholds.length > 0 && <div className="chips">{c.thresholds.map((t) => <a key={t.key} className="chip link-chip" href="/?section=thresholds" title="Open Thresholds">{t.key} = {t.value}</a>)}</div>}
+      <dl className="facts compact-facts">
+        <dt>Last run</dt><dd>{c.last_utc ? when(c.last_utc) : "–"}</dd>
+        {c.ok === true && c.passing_since_utc && <><dt>Passing since</dt><dd>{when(c.passing_since_utc)}</dd></>}
+        <dt>Incident</dt><dd>{c.incident_id ? <a href="/?section=incidents">#{c.incident_id} {c.incident_state}{c.incident_assignee ? `, ${c.incident_assignee}` : ""}</a> : <span className="sub">none opened</span>}</dd>
+      </dl>
+    </div>
+  );
+}
 
 export function MonitoringView() {
   const m = useLoad<Monitoring>(gov.monitoring);
@@ -294,8 +341,12 @@ export function MonitoringView() {
               sub={`before: ${pct(d.drift.previous_30_days.share)}`} />
             <Kpi label="Possible rubber stamps" value={pct(d.review_behaviour.share_flagged)} tone={(d.review_behaviour.share_flagged ?? 0) > 0.5 ? "red" : "neutral"}
               sub={`${d.review_behaviour.flagged} of ${d.review_behaviour.measured} confirmations`} />
-            <Kpi label="Open incidents" value={String(d.incidents.open)} tone={d.incidents.urgent ? "red" : "neutral"} sub={`${d.incidents.urgent} high or serious`} />
+            <Kpi label="Open incidents" value={String(d.incidents.open)} tone={d.incidents.urgent ? "red" : "neutral"} sub={`${d.incidents.urgent} high or serious, ${d.incidents.overdue} overdue`} />
           </div>
+          <h2 className="section-label">Checks</h2>
+          <p className="hint">The scheduler runs these {d.scheduler.interval_s >= 60 ? `every ${Math.round(d.scheduler.interval_s / 60)} minutes` : `every ${d.scheduler.interval_s} s`}{d.scheduler.last_run_utc ? ` (last run ${when(d.scheduler.last_run_utc)})` : ""}, and again when this page opens. These are the sensors whose trip opens an incident: what each watches and its limit are configuration (Sensors page, changed with a second risk owner); limits written as a threshold follow the Thresholds page. Each trip also records a risk signal. A failure opens one incident, assigned and due like any other; a low or medium one is resolved by the system once the check has passed for a week.</p>
+          <div className="check-grid">{d.checks.map((c) => <CheckCard key={c.key} c={c} />)}</div>
+          <h2 className="section-label">Details</h2>
           <div className="two-col">
             <Card title="Live precision by model" subtitle="Share of decided alerts people confirmed; a retracted alert counts as wrong.">
               <table className="data compact"><thead><tr><th>Model</th><th className="num">Decided</th><th className="num">Conf.</th><th className="num">Dism.</th><th className="num">Retr.</th><th className="num">Precision</th></tr></thead>
@@ -366,81 +417,129 @@ export function ReportIncident({ open, onClose, onDone, assessment, alertId }: {
   );
 }
 
+const STEPS: { key: string; label: string }[] = [{ key: "open", label: "Reported" }, { key: "assessed", label: "Assessed" }, { key: "investigating", label: "Investigating" },
+  { key: "resolved", label: "Resolved" }, { key: "closed", label: "Closed" }];
+const URGENT = ["high", "serious"];
+
+function StepBar({ state }: { state: string }) {
+  const at = STEPS.findIndex((s) => s.key === state);
+  return <ol className="steps">{STEPS.map((s, i) => <li key={s.key} className={i < at ? "done" : i === at ? "current" : ""}><span className="step-dot">{i < at ? <Check size={12} /> : i + 1}</span>{s.label}</li>)}</ol>;
+}
+
+const actor = (a: string) => (a.startsWith("system (") ? <Badge tone="violet">{a}</Badge> : a.startsWith("agent.") ? <Badge tone="blue">{a}</Badge> : <strong>{a}</strong>);
+
+type Act = "assess" | "note" | "resolve" | "close" | "reopen" | "assign" | "decline" | "link-risk";
+
 export function Incidents({ me }: { me: User }) {
-  const [state, setState] = useState("open");
-  const list = useLoad(() => gov.incidents(state === "all" ? undefined : state === "open" ? undefined : state), [state]);
+  const [tab, setTab] = useState("open");
+  const list = useLoad(() => gov.incidents(tab === "closed" ? "closed" : undefined), [tab]);
+  const riskList = useLoad(() => (can(me, "incident_manage") ? gov.riskOptions() : Promise.resolve([] as { id: string; risk: string }[])), []);
   const [sel, setSel] = useState<Incident | null>(null);
   const [reporting, setReporting] = useState(false);
-  const [act, setAct] = useState<"assess" | "note" | "close" | "reopen" | null>(null);
-  const [form, setForm] = useState({ note: "", severity: "", cause: "", resolution: "" });
+  const [act, setAct] = useState<Act | null>(null);
+  const [form, setForm] = useState({ note: "", severity: "", cause: "", resolution: "", risk_id: "", to: "" });
   const [error, setError] = useState<string | null>(null);
   const manage = can(me, "incident_manage");
-  const rows = (list.data ?? []).filter((i) => state !== "open" || i.state !== "closed");
+  const all = list.data ?? [];
+  const rows = all.filter((i) => tab === "open" ? i.state !== "closed" : tab === "mine" ? i.state !== "closed" && i.assignee === me.username
+    : tab === "overdue" ? i.overdue : tab === "closed" ? i.state === "closed" : true);
+  const counts = { mine: all.filter((i) => i.state !== "closed" && i.assignee === me.username).length, overdue: all.filter((i) => i.overdue).length };
   const openOne = (id: number) => void gov.incident(id).then(setSel).catch((e) => setError(msg(e)));
+  const start = (a: Act) => { setError(null); setForm({ note: "", severity: "", cause: "", resolution: "", risk_id: sel?.risk_id ?? "", to: "" }); setAct(a); };
   const run = async () => {
     if (!sel || !act) return;
     setError(null);
-    try { setSel(await gov.incidentAction(sel.id, act, { ...form, severity: form.severity || undefined })); setAct(null); list.reload(); } catch (e) { setError(msg(e)); }
+    try {
+      setSel(await gov.incidentAction(sel.id, act, { ...form, severity: form.severity || undefined, risk_id: form.risk_id || undefined, to: form.to || undefined }));
+      setAct(null); list.reload();
+    } catch (e) { setError(msg(e)); }
   };
+  const mine = sel?.assignee === me.username;
+  const titles: Record<Act, string> = { assess: "Assess the incident", note: "Add a note", resolve: "Record the cause and the fix", close: "Confirm the closure",
+    reopen: "Reopen the incident", assign: "Give it to someone", decline: "Pass it on", "link-risk": "Link it to a risk" };
   return (
     <>
-      <PageHeader title="Incidents" subtitle="Wrong alerts, quality floors crossed, drift, security. Anyone can report one; administrators and officers assess and close them with the cause. Nothing is deleted."
+      <PageHeader title="Incidents" subtitle="Anyone can report one; checks raise them automatically. The system assigns each incident to an officer or administrator of the unit, sets its due date from its severity, and reminds and escalates when it is late. Nothing is deleted."
         actions={<Button variant="primary" icon={Plus} onClick={() => setReporting(true)}>Report incident</Button>} />
       <div className="tabs" role="tablist">
-        {["open", "closed", "all"].map((s) => <button key={s} role="tab" aria-selected={state === s} onClick={() => setState(s)}>{titleCase(s)}</button>)}
+        {[["open", "Open"], ["mine", `Assigned to me${counts.mine ? ` (${counts.mine})` : ""}`], ["overdue", `Overdue${counts.overdue ? ` (${counts.overdue})` : ""}`], ["closed", "Closed"], ["all", "All"]]
+          .map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       <Loading l={list} />
-      <div className={sel ? "split" : ""}>
+      <div className={sel ? "split incident-split" : ""}>
         <Card flush>
           {rows.length === 0 && !list.loading ? <Empty icon={ShieldCheck} title="No incidents here" /> : (
             <div className="table-wrap"><table className="data clickable">
-              <thead><tr><th>#</th><th>Incident</th><th>Severity</th><th>State</th><th>Opened</th></tr></thead>
+              <thead><tr><th>#</th><th>Incident</th><th>Severity</th><th>Step</th><th>Assignee</th><th>Due</th></tr></thead>
               <tbody>{rows.map((i) => (
                 <tr key={i.id} onClick={() => openOne(i.id)} className={sel?.id === i.id ? "selected" : ""} tabIndex={0}>
                   <td className="mono-sm">{i.id}</td>
-                  <td><strong>{i.title}</strong><div className="sub">{titleCase(i.kind.replace(/_/g, "-"))} · {i.source === "check" ? "raised by a check" : `reported by ${i.opened_by}`}</div></td>
-                  <td><Badge tone={SEV_TONE[i.severity]}>{i.severity}</Badge></td><td><Status s={i.state} /></td><td className="sub-cell">{when(i.opened_utc)}</td>
+                  <td><strong>{i.title}</strong><div className="sub">{titleCase(i.kind.replace(/_/g, "-"))} · {i.source === "check" ? "raised by a check" : `reported by ${i.opened_by}`}{i.risk_id ? ` · risk ${i.risk_id}` : ""}</div></td>
+                  <td><Badge tone={SEV_TONE[i.severity]}>{i.severity}</Badge></td><td><Status s={i.state} /></td>
+                  <td>{i.assignee ?? <Badge tone="amber">nobody</Badge>}</td>
+                  <td className="nowrap sub-cell">{i.state === "closed" ? when(i.closed_utc) : i.overdue ? <Badge tone="red">Overdue</Badge> : i.due_utc ? when(i.due_utc) : "–"}</td>
                 </tr>))}</tbody>
             </table></div>
           )}
         </Card>
         {sel && (
-          <Card title={`#${sel.id} ${sel.title}`} subtitle={<><Badge tone={SEV_TONE[sel.severity]}>{sel.severity}</Badge> <Status s={sel.state} /> {titleCase(sel.kind.replace(/_/g, "-"))}</>}
+          <Card title={`#${sel.id} ${sel.title}`} subtitle={<><Badge tone={SEV_TONE[sel.severity]}>{sel.severity}</Badge> {titleCase(sel.kind.replace(/_/g, "-"))} · {sel.source === "check" ? "raised by a check" : `reported by ${sel.opened_by}`}</>}
             actions={<Button size="sm" icon={XCircle} onClick={() => setSel(null)}>Close panel</Button>}>
-            {error && <Notice tone="error">{error}</Notice>}
-            {sel.description && <p className="pre-line">{sel.description}</p>}
+            {error && !act && <Notice tone="error">{error}</Notice>}
+            <StepBar state={sel.state} />
+            <Notice tone={sel.overdue ? "warning" : sel.state === "closed" ? "success" : "info"}>
+              <strong>Next step:</strong> {sel.next_step}.{sel.state !== "closed" && sel.due_utc ? <> Due {when(sel.due_utc)}{sel.overdue ? " (overdue: the assignee and the unit's incident managers have been told)" : ""}.</> : null}
+            </Notice>
+            <dl className="facts">
+              <dt>Assignee</dt><dd>{sel.assignee ?? "nobody yet"}{sel.assigned_utc && <span className="sub"> since {when(sel.assigned_utc)}</span>}</dd>
+              <dt>Risk</dt><dd>{sel.risk_id ? <><strong>{sel.risk_id}</strong> {sel.risk_text}</> : <span className="sub">not linked</span>}</dd>
+              {sel.resolved_by && <><dt>Resolved by</dt><dd>{sel.resolved_by} <span className="sub">{when(sel.resolved_utc)}</span></dd></>}
+              {sel.cause && <><dt>Cause</dt><dd>{sel.cause}</dd><dt>Resolution</dt><dd>{sel.resolution}</dd></>}
+              {sel.closed_by && <><dt>Closed by</dt><dd>{sel.closed_by}</dd></>}
+            </dl>
+            {sel.description && <p className="pre-line incident-desc">{sel.description}</p>}
             {Object.keys(sel.links ?? {}).length > 0 && <p className="sub">Linked: {Object.entries(sel.links).map(([k, v]) => `${k} ${v}`).join(", ")}</p>}
-            {sel.state === "closed" && <dl className="facts"><dt>Cause</dt><dd>{sel.cause}</dd><dt>Resolution</dt><dd>{sel.resolution}</dd><dt>Closed by</dt><dd>{sel.closed_by}</dd></dl>}
-            <h3 className="section-label">Timeline</h3>
-            <ol className="timeline">{(sel.events ?? []).map((e, i) => <li key={i}><Avatar name={e.actor} size={22} /><div><strong>{e.action}</strong> by {e.actor} <span className="sub">{e.utc}</span>{e.note && <p className="pre-line">{e.note}</p>}</div></li>)}</ol>
             {manage && (
               <div className="btn-row">
-                {sel.state !== "closed" && <Button onClick={() => { setForm({ note: "", severity: "", cause: "", resolution: "" }); setAct("assess"); }}>Assess</Button>}
-                {sel.state !== "closed" && <Button onClick={() => { setForm({ note: "", severity: "", cause: "", resolution: "" }); setAct("note"); }}>Add note</Button>}
-                {sel.state !== "closed" && <Button variant="primary" icon={Check} onClick={() => { setForm({ note: "", severity: "", cause: "", resolution: "" }); setAct("close"); }}>Close with cause</Button>}
+                {sel.state === "open" && <Button variant="primary" onClick={() => start("assess")}>Assess</Button>}
+                {["assessed", "investigating"].includes(sel.state) && <Button variant="primary" icon={Check} onClick={() => start("resolve")}>{URGENT.includes(sel.severity) ? "Record cause and fix" : "Record cause and fix, and close"}</Button>}
+                {sel.state === "open" && !URGENT.includes(sel.severity) && <Button onClick={() => start("resolve")}>Close with cause</Button>}
+                {sel.state === "resolved" && sel.resolved_by !== me.username && <Button variant="primary" icon={Check} onClick={() => start("close")}>Confirm the closure</Button>}
+                {sel.state !== "closed" && <Button onClick={() => start("note")}>Add note</Button>}
+                {sel.state !== "closed" && <Button onClick={() => start("link-risk")}>{sel.risk_id ? "Change risk" : "Link a risk"}</Button>}
+                {sel.state !== "closed" && !mine && <Button onClick={() => void gov.incidentAction(sel.id, "assign", {}).then((x) => { setSel(x); list.reload(); }).catch((e) => setError(msg(e)))}>Take it</Button>}
+                {sel.state !== "closed" && (sel.handlers?.length ?? 0) > 1 && <Button onClick={() => start("assign")}>Give to…</Button>}
+                {sel.state !== "closed" && mine && <Button onClick={() => start("decline")}>Pass it on</Button>}
                 {sel.state !== "closed" && <AgentButton label="Investigate with AI" title="The incident investigator reads the records and drafts a cause and an action; you decide" start={() => agents.investigate(sel.id)} />}
-                {sel.state === "closed" && <Button icon={RotateCcw} onClick={() => { setForm({ note: "", severity: "", cause: "", resolution: "" }); setAct("reopen"); }}>Reopen</Button>}
+                {sel.state === "closed" && <Button icon={RotateCcw} onClick={() => start("reopen")}>Reopen</Button>}
               </div>
             )}
+            {sel.state === "resolved" && sel.resolved_by === me.username && <p className="hint">You resolved it: a different officer or administrator confirms the closure.</p>}
+            <h3 className="section-label">Timeline</h3>
+            <ol className="timeline">{(sel.events ?? []).map((e, i) => <li key={i}><Avatar name={e.actor} size={22} /><div><strong>{e.action.replace(/_/g, " ")}</strong> by {actor(e.actor)} <span className="sub">{e.utc}</span>{e.note && <p className="pre-line">{e.note}</p>}</div></li>)}</ol>
           </Card>
         )}
       </div>
       <ReportIncident open={reporting} onClose={() => setReporting(false)} onDone={(i) => { list.reload(); setSel(i); }} />
-      <Modal open={!!act} title={act === "close" ? "Close the incident" : act === "assess" ? "Assess the incident" : act === "reopen" ? "Reopen the incident" : "Add a note"} onClose={() => setAct(null)}
+      <Modal open={!!act} title={act ? titles[act] : ""} onClose={() => setAct(null)}
         footer={<><Button onClick={() => setAct(null)}>Cancel</Button><Button variant="primary" onClick={() => void run()}>Save</Button></>}>
         {error && <Notice tone="error">{error}</Notice>}
-        {act === "close" ? (
-          <>
-            <Field label="Cause" hint="What went wrong (at least 5 characters)." wide><input type="text" value={form.cause} onChange={(e) => setForm({ ...form, cause: e.target.value })} /></Field>
-            <Field label="Resolution" hint="What was done about it (at least 10 characters)." wide><textarea rows={3} value={form.resolution} onChange={(e) => setForm({ ...form, resolution: e.target.value })} /></Field>
-          </>
-        ) : (
-          <>
-            <Field label="Note" wide><textarea rows={3} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>
-            {act === "assess" && <Field label="Severity after assessment"><select value={form.severity} onChange={(e) => setForm({ ...form, severity: e.target.value })}>
-              <option value="">unchanged</option>{["low", "medium", "high", "serious"].map((s) => <option key={s}>{s}</option>)}</select></Field>}
-          </>
-        )}
+        {act === "resolve" && <>
+          {sel && URGENT.includes(sel.severity) && <p className="hint">This incident is {sel.severity}: after you record the cause and the fix, a different officer or administrator confirms the closure.</p>}
+          <Field label="Cause" hint="What went wrong (at least 5 characters)." wide><input type="text" value={form.cause} onChange={(e) => setForm({ ...form, cause: e.target.value })} /></Field>
+          <Field label="Resolution" hint="What was done about it (at least 10 characters)." wide><textarea rows={3} value={form.resolution} onChange={(e) => setForm({ ...form, resolution: e.target.value })} /></Field>
+        </>}
+        {act === "close" && sel && <p>Closing incident #{sel.id}, resolved by {sel.resolved_by}. Cause: {sel.cause}. Resolution: {sel.resolution}</p>}
+        {act === "assign" && <Field label="Give it to" hint="Officers and administrators of this unit or a unit above it, in rota order." wide>
+          <select value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })}><option value="">choose…</option>{(sel?.handlers ?? []).filter((h) => h !== sel?.assignee).map((h) => <option key={h}>{h}</option>)}</select></Field>}
+        {(act === "assess" || act === "link-risk") && (riskList.data?.length ? (
+          <Field label="Risk" hint={act === "assess" ? (sel?.risk_id ? "The risk this incident belongs to: the system suggested one from the incident's kind; confirm or change it." : "The risk this incident belongs to.") : undefined} wide>
+            <select value={form.risk_id} onChange={(e) => setForm({ ...form, risk_id: e.target.value })}><option value="">none</option>{riskList.data.map((r) => <option key={r.id} value={r.id}>{r.id}: {r.risk}</option>)}</select></Field>
+        ) : act === "link-risk" ? <Field label="Risk id" hint="For example R02 (Risk register)." wide><input type="text" value={form.risk_id} onChange={(e) => setForm({ ...form, risk_id: e.target.value.toUpperCase() })} /></Field> : null)}
+        {(act === "assess" || act === "note" || act === "reopen" || act === "assign" || act === "decline" || act === "link-risk") && (
+          <Field label={act === "decline" ? "Why you pass it on" : "Note"} wide><textarea rows={3} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>)}
+        {act === "assess" && <Field label="Severity after assessment"><select value={form.severity} onChange={(e) => setForm({ ...form, severity: e.target.value })}>
+          <option value="">unchanged</option>{["low", "medium", "high", "serious"].map((s) => <option key={s}>{s}</option>)}</select></Field>}
       </Modal>
     </>
   );
@@ -448,61 +547,163 @@ export function Incidents({ me }: { me: User }) {
 
 /* ---------------------------------------------------------------------------------------------- Risks */
 
+const ORIGIN: Record<Risk["origin"], [Tone, string]> = { initial: ["neutral", "Initial assessment"], person: ["blue", "Added by a person"], agent: ["violet", "Proposed by an agent"],
+  system: ["violet", "Proposed by a process"] };
+// The scales, the appetite bands and where a risk can sit (A.R.I.S.E. category, component) are the risk framework, read from the server: a risk owner
+// changes them on the Risk framework page with a second owner's approval. Bands are coloured by position: lowest green, highest red, the rest amber.
+export function bandOf(fw: RiskFramework | null | undefined, score: number): { b: FwBand | null; level: 1 | 2 | 3 } {
+  const bands = [...(fw?.appetite ?? [])].sort((x, y) => x.min - y.min);
+  const i = bands.findIndex((x) => x.min <= score && score <= x.max);
+  if (i < 0) return { b: null, level: 1 };
+  return { b: bands[i], level: i === 0 ? 1 : i === bands.length - 1 ? 3 : 2 };
+}
+export const BAND_TONE: Record<1 | 2 | 3, Tone> = { 1: "green", 2: "amber", 3: "red" };
+export const catName = (fw: RiskFramework | null | undefined, id: string | null | undefined) => fw?.categories.find((c) => c.id === id)?.name ?? id ?? "–";
+export const subName = (fw: RiskFramework | null | undefined, cat: string | null | undefined, id: string | null | undefined) =>
+  fw?.categories.find((c) => c.id === cat)?.subcategories.find((x) => x.id === id)?.name ?? id ?? "";
+export const compName = (fw: RiskFramework | null | undefined, id: string | null | undefined) => fw?.components.find((c) => c.id === id)?.name ?? id ?? "–";
+const EMPTY_RISK = { category: "", subcategory: "", component: "", risk: "", cause: "", likelihood: 3, severity: 3, owner: "", controlsText: "", reason: "" };
+
 export function RiskRegister({ me }: { me: User }) {
   const list = useLoad(gov.risks);
+  const props = useLoad<RiskProposal[]>(() => gov.proposals("pending"));
+  const fwl = useLoad(gov.framework);
+  const fw = fwl.data?.framework ?? null;
+  const LIKELIHOOD = (lv: number) => fw?.likelihood.find((x) => x.level === lv);
+  const SEVERITY = (lv: number) => fw?.severity.find((x) => x.level === lv);
+  const band = (score: number) => bandOf(fw, score).level;
   const [edit, setEdit] = useState<Risk | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState<Risk | null>(null);
   const [form, setForm] = useState<Partial<Risk> & { reason: string; controlsText: string }>({ reason: "", controlsText: "" });
-  const [error, setError] = useState<string | null>(null);
+  const [nf, setNf] = useState(EMPTY_RISK);
+  const [decide, setDecide] = useState<{ p: RiskProposal; accept: boolean } | null>(null);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
   const [cell, setCell] = useState<[number, number] | null>(null);
   const rows = (list.data ?? []).filter((r) => !cell || (r.likelihood === cell[0] && r.severity === cell[1]));
-  const grid = useMemo(() => { const g: Record<string, number> = {}; (list.data ?? []).filter((r) => r.status !== "closed").forEach((r) => { g[`${r.likelihood},${r.severity}`] = (g[`${r.likelihood},${r.severity}`] ?? 0) + 1; }); return g; }, [list.data]);
+  const openRisks = useMemo(() => (list.data ?? []).filter((r) => r.status !== "closed"), [list.data]);
+  const lowers = edit ? (form.likelihood ?? edit.likelihood) * (form.severity ?? edit.severity) < edit.score || (form.status === "accepted" && edit.status !== "accepted") : false;
   const save = async () => {
     if (!edit) return;
     setError(null);
     try {
-      await gov.updateRisk(edit.id, { likelihood: form.likelihood, severity: form.severity, status: form.status, owner: form.owner, next_review: form.next_review,
+      const r = await gov.updateRisk(edit.id, { likelihood: form.likelihood, severity: form.severity, status: form.status, owner: form.owner, next_review: form.next_review,
         controls: form.controlsText.split(/[\s,]+/).filter(Boolean), reason: form.reason });
+      setDone(r.approval?.status === "pending" ? `${edit.id}: lowering the score or accepting the risk waits for a second risk owner (request ${r.approval.id}, on Approvals).` : `${edit.id} saved.`);
       setEdit(null); list.reload();
     } catch (e) { setError(msg(e)); }
   };
+  const add = async () => {
+    setError(null);
+    try {
+      const r = await gov.addRisk({ category: nf.category, subcategory: nf.subcategory || null, component: nf.component, risk: nf.risk, cause: nf.cause,
+        likelihood: nf.likelihood, severity: nf.severity, owner: nf.owner,
+        controls: nf.controlsText.split(/[\s,]+/).filter(Boolean), reason: nf.reason });
+      setDone(`${r.id} added.`); setAdding(false); list.reload();
+    } catch (e) { setError(msg(e)); }
+  };
+  const decideIt = async () => {
+    if (!decide) return;
+    setError(null);
+    try { await gov.decideProposal(decide.p.id, decide.accept, note); setDone(`Proposal #${decide.p.id} ${decide.accept ? "accepted" : "rejected"}.`); setDecide(null); props.reload(); list.reload(); }
+    catch (e) { setError(msg(e)); }
+  };
   const mayEdit = can(me, "risk_manage");
+  const initial = (list.data ?? []).filter((r) => r.origin === "initial").length;
   return (
     <>
-      <PageHeader title="Risk register" subtitle="What can go wrong at each stage, how likely and how bad (1 to 5), the controls that reduce it, the owner and when it is looked at again. Every edit needs a reason and is logged." />
+      <PageHeader title="Risk register" subtitle={<>What can go wrong, where (the component) and of which kind (A.R.I.S.E. category), how likely and how bad, the controls that reduce it, the owner and when it is looked at again. Risks come from the initial assessment, from people, and from <strong>risk signals</strong> that sensors raise while the system runs. The categories, scales and bands are the risk framework {fw ? `(version ${fw.version})` : ""}. Lowering a score or accepting a risk needs a second risk owner.</>}
+        actions={mayEdit ? <Button variant="primary" icon={Plus} onClick={() => { setError(null); setNf(EMPTY_RISK); setAdding(true); }}>Add risk</Button> : undefined} />
+      {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       <Loading l={list} />
-      <div className="risk-top">
-        <Card title="Heat map" subtitle="Open risks by likelihood and severity. Click a cell to filter.">
-          <div className="heat" role="grid">
-            {[5, 4, 3, 2, 1].map((sv) => (
-              <div className="heat-row" key={sv} role="row"><span className="heat-axis">{sv}</span>
-                {[1, 2, 3, 4, 5].map((lk) => {
-                  const n = grid[`${lk},${sv}`] ?? 0, score = lk * sv;
-                  return <button key={lk} role="gridcell" className={`heat-cell s${score >= 15 ? 3 : score >= 8 ? 2 : 1}${cell && cell[0] === lk && cell[1] === sv ? " on" : ""}`}
-                    onClick={() => setCell(cell && cell[0] === lk && cell[1] === sv ? null : [lk, sv])} aria-label={`likelihood ${lk}, severity ${sv}: ${n} risks`}>{n || ""}</button>;
-                })}
-              </div>))}
-            <div className="heat-row"><span className="heat-axis" />{[1, 2, 3, 4, 5].map((lk) => <span key={lk} className="heat-axis">{lk}</span>)}</div>
-            <p className="sub">Severity (up) by likelihood (across)</p>
-          </div>
+      {initial > 0 && <p className="hint">{initial === (list.data ?? []).length
+        ? `All ${initial} risks come from the initial risk assessment loaded at installation. New ones are added here by a risk owner, proposed from a risk signal (Signals page), or proposed by the system from incidents.`
+        : `${initial} of ${(list.data ?? []).length} risks come from the initial risk assessment loaded at installation; ${(list.data ?? []).length - initial} were added in the application.`}</p>}
+      {(props.data ?? []).length > 0 && (
+        <Card title={`Proposals waiting for a risk owner (${props.data!.length})`} subtitle="Raised from risk signals, by the system from linked incidents, or by an agent. Nothing changes in the register until a risk owner accepts.">
+          <table className="data compact"><thead><tr><th>#</th><th>Proposal</th><th>Evidence</th><th>From</th><th className="end" /></tr></thead>
+            <tbody>{props.data!.map((x) => (
+              <tr key={x.id}><td className="mono-sm">{x.id}</td>
+                <td>{x.kind === "rescore" ? <><strong>{x.risk_id}</strong> {x.risk_text}: {Object.entries(x.proposal).map(([k, v]) => `${k} to ${v}`).join(", ")}</> : <><strong>New risk:</strong> {String(x.proposal.risk ?? "")}</>}</td>
+                <td className="sub">{x.evidence}{x.proposal.category ? <div className="chips"><Badge tone="blue">{catName(fw, String(x.proposal.category))}</Badge><Badge>{compName(fw, String(x.proposal.component ?? ""))}</Badge></div> : null}</td>
+                <td><Badge tone="violet">{x.source === "signal" ? `from signal${x.signal_ids.length > 1 ? "s" : ""} ${x.signal_ids.map((i) => "#" + i).join(", ")}` : x.proposed_by}</Badge><div className="sub">{x.source === "signal" ? `${x.proposed_by}, ` : ""}{x.at_utc}</div></td>
+                <td className="end">{mayEdit && <div className="row-tools"><Button size="sm" icon={Check} onClick={() => { setNote(""); setError(null); setDecide({ p: x, accept: true }); }}>Accept</Button>
+                  <Button size="sm" onClick={() => { setNote(""); setError(null); setDecide({ p: x, accept: false }); }}>Reject</Button></div>}</td></tr>))}</tbody></table>
         </Card>
-      </div>
+      )}
+      <Card title="Risk matrix" subtitle="Where each open risk sits: how likely it is (across) and how bad it would be (up). Score = likelihood × severity. Click a cell to list only those risks.">
+        <div className="matrix-wrap">
+          <div className="matrix" role="grid" aria-label="Risk matrix">
+            <div className="matrix-ylabel">Severity: how bad if it happens</div>
+            {[5, 4, 3, 2, 1].map((sv) => (
+              <div className="matrix-row" key={sv} role="row">
+                <div className="matrix-axis y"><strong>{sv} {SEVERITY(sv)?.name}</strong><span>{SEVERITY(sv)?.meaning}</span></div>
+                {[1, 2, 3, 4, 5].map((lk) => {
+                  const here = openRisks.filter((r) => r.likelihood === lk && r.severity === sv), score = lk * sv, on = cell && cell[0] === lk && cell[1] === sv;
+                  return (
+                    <button key={lk} role="gridcell" className={`matrix-cell b${band(score)}${on ? " on" : ""}`} onClick={() => setCell(on ? null : [lk, sv])}
+                      aria-label={`likelihood ${lk}, severity ${sv}, score ${score}: ${here.map((r) => r.id).join(", ") || "no risks"}`}
+                      title={here.map((r) => `${r.id}: ${r.risk}`).join("\n") || `score ${score}`}>
+                      <span className="matrix-score">{score}</span>
+                      <span className="matrix-ids">{here.map((r) => <span key={r.id} className="matrix-id">{r.id}</span>)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+            <div className="matrix-row">
+              <div className="matrix-axis y" />
+              {[1, 2, 3, 4, 5].map((lk) => <div key={lk} className="matrix-axis x"><strong>{lk} {LIKELIHOOD(lk)?.name}</strong><span>{LIKELIHOOD(lk)?.meaning}</span></div>)}
+            </div>
+            <div className="matrix-xlabel">Likelihood: how often it could happen</div>
+          </div>
+          <div className="matrix-legend">
+            <h4>What the colour requires</h4>
+            {[...(fw?.appetite ?? [])].sort((x, y) => y.min - x.min).map((x) => {
+              const lv = bandOf(fw, x.min).level, n = openRisks.filter((r) => r.score >= x.min && r.score <= x.max).length;
+              return (
+                <div key={x.band} className="legend-row"><span className={`legend-swatch b${lv}`} /><div><strong>{x.name}</strong> <span className="sub">score {x.min} to {x.max}</span><p>{x.requires}</p>
+                  <p className="sub">{n} open risk{n === 1 ? "" : "s"}</p></div></div>
+              );
+            })}
+            <p className="sub">From the risk framework, version {fw?.version ?? "–"}.</p>
+            {cell && <Button size="sm" onClick={() => setCell(null)}>Show all risks</Button>}
+          </div>
+        </div>
+      </Card>
       <Card flush>
-        <div className="table-wrap"><table className="data">
-          <thead><tr><th>Risk</th><th>Stage</th><th className="num">L×S</th><th>Controls</th><th>Owner</th><th>Status</th><th>Review by</th><th className="end" /></tr></thead>
+        <div className="table-wrap"><table className="data clickable">
+          <thead><tr><th>Risk</th><th>Where and what kind</th><th className="num">L×S</th><th>Incidents</th><th>Owner</th><th>Status</th><th>Review by</th><th className="end" /></tr></thead>
           <tbody>{rows.map((r) => (
-            <tr key={r.id}>
-              <td><strong>{r.id}</strong> {r.risk}<div className="sub">{r.cause}</div></td><td className="nowrap">{titleCase(r.stage.replace(/ /g, "-"))}</td>
-              <td className="num"><Badge tone={r.score >= 15 ? "red" : r.score >= 8 ? "amber" : "green"}>{r.likelihood}×{r.severity}={r.score}</Badge></td>
-              <td><div className="chips">{r.controls.map((c) => <span key={c} className="chip">{c}</span>)}</div>{r.planned && <div className="sub">Planned: {r.planned}</div>}</td>
+            <tr key={r.id} onClick={() => void gov.risk(r.id).then(setOpen)} tabIndex={0}>
+              <td><strong>{r.id}</strong> {r.risk}<div className="sub">{r.cause}</div>
+                <div className="chips"><Badge tone={ORIGIN[r.origin][0]}>{ORIGIN[r.origin][1]}</Badge>{r.pending_proposals > 0 && <Badge tone="violet">proposal waiting</Badge>}{r.pending_changes > 0 && <Badge tone="amber">change waiting for approval</Badge>}</div></td>
+              <td>{compName(fw, r.component)}<div className="chips"><Badge tone="blue">{catName(fw, r.category)}</Badge></div>{r.subcategory && <div className="sub">{subName(fw, r.category, r.subcategory)}</div>}</td>
+              <td className="num"><Badge tone={BAND_TONE[bandOf(fw, r.score).level]}>{r.likelihood}×{r.severity}={r.score}</Badge></td>
+              <td className="nowrap">{r.incidents ? <>{r.incidents}{r.open_incidents ? <span className="sub"> ({r.open_incidents} open)</span> : null}</> : <span className="sub">none</span>}</td>
               <td>{r.owner}</td><td><Status s={r.status} /></td>
               <td className="nowrap">{r.overdue ? <Badge tone="red">Overdue {r.next_review}</Badge> : r.next_review}</td>
-              <td className="end">{mayEdit && <Button size="sm" onClick={() => { setError(null); setForm({ ...r, reason: "", controlsText: r.controls.join(", ") }); setEdit(r); }}>Edit</Button>}</td>
+              <td className="end">{mayEdit && <Button size="sm" onClick={(e) => { e.stopPropagation(); setError(null); setForm({ ...r, reason: "", controlsText: r.controls.join(", ") }); setEdit(r); }}>Edit</Button>}</td>
             </tr>))}</tbody>
         </table></div>
       </Card>
+      <Modal open={!!open} title={`${open?.id ?? ""}: ${open?.risk ?? ""}`} width={640} onClose={() => setOpen(null)}>
+        {open && <>
+          <dl className="facts"><dt>Where from</dt><dd>{ORIGIN[open.origin][1]}{open.created_by ? ` (${open.created_by})` : ""}</dd>
+            <dt>Kind (A.R.I.S.E.)</dt><dd>{catName(fw, open.category)}{open.subcategory ? `: ${subName(fw, open.category, open.subcategory)}` : ""}</dd>
+            <dt>Component</dt><dd>{compName(fw, open.component)}</dd>
+            <dt>Score</dt><dd>{open.likelihood} {LIKELIHOOD(open.likelihood)?.name} × {open.severity} {SEVERITY(open.severity)?.name} = {open.score} ({bandOf(fw, open.score).b?.name ?? "–"}: {bandOf(fw, open.score).b?.requires ?? ""})</dd><dt>Controls</dt><dd>{open.controls.join(", ") || "–"}{open.planned ? ` · planned: ${open.planned}` : ""}</dd>
+            <dt>Owner</dt><dd>{open.owner}</dd><dt>Last change</dt><dd>{open.updated_by === "migration" ? "initial setup" : open.updated_by} {open.updated_utc}</dd></dl>
+          <h3 className="section-label">Linked incidents</h3>
+          {(open.linked ?? []).length ? <table className="data compact"><tbody>{open.linked!.map((i) => <tr key={i.id}><td className="mono-sm">#{i.id}</td><td>{i.title}</td><td><Badge tone={SEV_TONE[i.severity]}>{i.severity}</Badge></td><td><Status s={i.state} /></td><td className="sub">{i.opened}</td></tr>)}</tbody></table>
+            : <p className="sub">No incident has been linked to this risk yet.</p>}
+        </>}
+      </Modal>
       <Modal open={!!edit} title={`${edit?.id ?? ""}: ${edit?.risk ?? ""}`} width={600} onClose={() => setEdit(null)}
-        footer={<><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" disabled={form.reason.trim().length < 10} onClick={() => void save()}>Save</Button></>}>
+        footer={<><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" disabled={form.reason.trim().length < 10} onClick={() => void save()}>{lowers ? "Request approval" : "Save"}</Button></>}>
         {error && <Notice tone="error">{error}</Notice>}
+        {lowers && <Notice tone="info">This lowers the score or accepts the risk: a second risk owner must approve it before it applies.</Notice>}
         <div className="form-grid">
           <Field label="Likelihood (1 to 5)"><input type="number" min={1} max={5} value={form.likelihood ?? ""} onChange={(e) => setForm({ ...form, likelihood: Number(e.target.value) })} /></Field>
           <Field label="Severity (1 to 5)"><input type="number" min={1} max={5} value={form.severity ?? ""} onChange={(e) => setForm({ ...form, severity: Number(e.target.value) })} /></Field>
@@ -512,6 +713,34 @@ export function RiskRegister({ me }: { me: User }) {
           <Field label="Controls" hint="Control ids from the Compliance page, e.g. P1, H4." wide><input type="text" value={form.controlsText} onChange={(e) => setForm({ ...form, controlsText: e.target.value })} /></Field>
           <Field label="Reason for the change" hint="At least 10 characters; kept in the audit log with the old and new values." wide><input type="text" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></Field>
         </div>
+      </Modal>
+      <Modal open={adding} title="Add a risk" width={600} onClose={() => setAdding(false)}
+        footer={<><Button onClick={() => setAdding(false)}>Cancel</Button><Button variant="primary" disabled={!nf.category || !nf.component || nf.risk.trim().length < 5 || !nf.owner || nf.reason.trim().length < 10} onClick={() => void add()}>Add risk</Button></>}>
+        {error && <Notice tone="error">{error}</Notice>}
+        <div className="form-grid">
+          <Field label="Kind of risk (A.R.I.S.E.)" hint={fw?.categories.find((c) => c.id === nf.category)?.question}>
+            <select value={nf.category} onChange={(e) => setNf({ ...nf, category: e.target.value, subcategory: "" })}><option value="">Choose…</option>
+              {(fw?.categories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+          <Field label="Sub-category"><select value={nf.subcategory} disabled={!nf.category} onChange={(e) => setNf({ ...nf, subcategory: e.target.value })}><option value="">(none)</option>
+            {(fw?.categories.find((c) => c.id === nf.category)?.subcategories ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+          <Field label="Component" hint="Where in the system the risk lives."><select value={nf.component} onChange={(e) => setNf({ ...nf, component: e.target.value })}><option value="">Choose…</option>
+            {(fw?.components ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+          <Field label="Owner"><input type="text" value={nf.owner} onChange={(e) => setNf({ ...nf, owner: e.target.value })} /></Field>
+          <Field label="Risk" hint="What could go wrong, and the harm." wide><input type="text" value={nf.risk} onChange={(e) => setNf({ ...nf, risk: e.target.value })} /></Field>
+          <Field label="Cause" wide><input type="text" value={nf.cause} onChange={(e) => setNf({ ...nf, cause: e.target.value })} /></Field>
+          <Field label="Likelihood" hint={LIKELIHOOD(nf.likelihood)?.meaning}><select value={nf.likelihood} onChange={(e) => setNf({ ...nf, likelihood: Number(e.target.value) })}>
+            {(fw?.likelihood ?? []).map((x) => <option key={x.level} value={x.level}>{x.level} {x.name}</option>)}</select></Field>
+          <Field label="Severity" hint={SEVERITY(nf.severity)?.meaning}><select value={nf.severity} onChange={(e) => setNf({ ...nf, severity: Number(e.target.value) })}>
+            {(fw?.severity ?? []).map((x) => <option key={x.level} value={x.level}>{x.level} {x.name}</option>)}</select></Field>
+          <Field label="Controls" hint="Control ids, e.g. P1, H4." wide><input type="text" value={nf.controlsText} onChange={(e) => setNf({ ...nf, controlsText: e.target.value })} /></Field>
+          <Field label="Why it is added" hint="At least 10 characters, for the audit log." wide><input type="text" value={nf.reason} onChange={(e) => setNf({ ...nf, reason: e.target.value })} /></Field>
+        </div>
+      </Modal>
+      <Modal open={!!decide} title={decide ? `${decide.accept ? "Accept" : "Reject"} proposal #${decide.p.id}` : ""} onClose={() => setDecide(null)}
+        footer={<><Button onClick={() => setDecide(null)}>Cancel</Button><Button variant="primary" disabled={!decide?.accept && note.trim().length < 5} onClick={() => void decideIt()}>{decide?.accept ? "Accept" : "Reject"}</Button></>}>
+        {error && <Notice tone="error">{error}</Notice>}
+        {decide && <p className="sub">{decide.p.evidence}</p>}
+        <Field label={decide?.accept ? "Note (optional)" : "Why you reject it"} wide><input type="text" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       </Modal>
     </>
   );
@@ -561,16 +790,24 @@ export function DataRegisterView() {
 
 export function DecisionLog() {
   const d = useLoad<Decision[]>(gov.decisions);
+  const [show, setShow] = useState<"all" | "app" | "historical">("all");
+  const rows = (d.data ?? []).filter((x) => show === "all" || x.origin === show);
+  const n = (o: string) => (d.data ?? []).filter((x) => x.origin === o).length;
   return (
     <>
-      <PageHeader title="Decision log" subtitle="Every change of model, threshold, role or scope, and every release exception, with its reason and the people who took it. Rows cannot be changed or deleted." />
+      <PageHeader title="Decision log" subtitle="Nobody types into this log. An entry is written automatically when a second person approves a change (model, threshold, role, agent, risk score), with both names and the reason. The first entries are the historical record kept before the application. Entries cannot be changed or deleted." />
+      <div className="tabs" role="tablist">
+        {[["all", "All"], ["app", `Decided in the application (${n("app")})`], ["historical", `Historical record (${n("historical")})`]].map(([k, l]) =>
+          <button key={k} role="tab" aria-selected={show === k} onClick={() => setShow(k as typeof show)}>{l}</button>)}
+      </div>
       <Loading l={d} />
       <Card flush>
         <div className="table-wrap"><table className="data">
-          <thead><tr><th>When</th><th>Kind</th><th>Decision</th><th>Decided by</th><th>Approved by</th></tr></thead>
-          <tbody>{(d.data ?? []).map((x) => (
-            <tr key={x.id}><td className="nowrap sub-cell">{x.utc.slice(0, 10)}</td><td><Badge tone={x.kind === "model_release" ? "violet" : x.kind === "threshold" ? "amber" : "neutral"}>{x.kind.replace(/_/g, " ")}</Badge></td>
-              <td><strong>{x.decision}</strong><div className="sub">{x.reason}</div></td><td>{x.decided_by}</td><td>{x.approved_by ?? "–"}</td></tr>))}</tbody>
+          <thead><tr><th>When</th><th>Kind</th><th>Decision</th><th>Decided by</th><th>Approved by</th><th>Record</th></tr></thead>
+          <tbody>{rows.map((x) => (
+            <tr key={x.id}><td className="nowrap sub-cell">{x.utc.slice(0, 10)}</td><td><Badge tone={x.kind === "model_release" ? "violet" : x.kind === "threshold" ? "amber" : "neutral"}>{x.kind === "imported" ? "historical" : x.kind.replace(/_/g, " ")}</Badge></td>
+              <td><strong>{x.decision}</strong><div className="sub">{x.reason}</div></td><td>{x.decided_by}</td><td>{x.approved_by ?? "–"}</td>
+              <td className="sub-cell">{x.origin === "historical" ? <Badge tone="neutral">Before the app</Badge> : x.approval_id ? <a href="/?section=approvals">Approval #{x.approval_id}</a> : x.ref?.startsWith("migration") ? "System setup" : x.ref ?? "–"}</td></tr>))}</tbody>
         </table></div>
       </Card>
     </>

@@ -4,7 +4,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from . import auth, compliance, decisions, incident_register, model_registry, monitoring, risks
+from ..db import semantic
+from . import approvals, audit, auth, compliance, decisions, incident_register, model_registry, monitoring, risks
 
 router = APIRouter()
 
@@ -12,7 +13,7 @@ router = APIRouter()
 def _call(fn, *a, **k):
     try:
         return fn(*a, **k)
-    except incident_register.IncidentError as e:
+    except (incident_register.IncidentError, approvals.ApprovalError) as e:
         raise HTTPException(e.status, str(e))
     except (risks.RiskError, ValueError) as e:
         raise HTTPException(400, str(e))
@@ -96,6 +97,8 @@ class IncidentAction(BaseModel):
     severity: str | None = None
     cause: str = ""
     resolution: str = ""
+    risk_id: str | None = None
+    to: str | None = None
 
 
 @router.get("/api/gov/incidents")
@@ -117,7 +120,7 @@ def post_incident(body: NewIncident):
 
 @router.post("/api/gov/incidents/{iid}/assess")
 def assess_incident(iid: int, body: IncidentAction):
-    return _call(incident_register.assess, iid, auth.current(), body.note, body.severity)
+    return _call(incident_register.assess, iid, auth.current(), body.note, body.severity, body.risk_id)
 
 
 @router.post("/api/gov/incidents/{iid}/note")
@@ -135,11 +138,37 @@ def reopen_incident(iid: int, body: IncidentAction):
     return _call(incident_register.reopen, iid, auth.current(), body.note)
 
 
+@router.post("/api/gov/incidents/{iid}/resolve")
+def resolve_incident(iid: int, body: IncidentAction):
+    return _call(incident_register.resolve, iid, auth.current(), body.cause, body.resolution)
+
+
+@router.post("/api/gov/incidents/{iid}/assign")
+def assign_incident(iid: int, body: IncidentAction):
+    return _call(incident_register.assign, iid, auth.current(), body.to, body.note)
+
+
+@router.post("/api/gov/incidents/{iid}/decline")
+def decline_incident(iid: int, body: IncidentAction):
+    return _call(incident_register.decline, iid, auth.current(), body.note)
+
+
+@router.post("/api/gov/incidents/{iid}/link-risk")
+def link_incident_risk(iid: int, body: IncidentAction):
+    if not body.risk_id:
+        raise HTTPException(400, "give the risk")
+    return _call(incident_register.link_risk, iid, auth.current(), body.risk_id, body.note)
+
+
+
 # ---- risks --------------------------------------------------------------------------------------------------------
 
 class RiskChange(BaseModel):
     reason: str
     stage: str | None = None
+    category: str | None = None
+    subcategory: str | None = None
+    component: str | None = None
     risk: str | None = None
     cause: str | None = None
     likelihood: int | None = None
@@ -160,12 +189,53 @@ def get_risks():
 @router.put("/api/gov/risks/{rid}")
 def put_risk(rid: str, body: RiskChange):
     ch = body.model_dump(exclude={"reason"})
-    return _call(risks.update, rid, ch, auth.actor(), body.reason)
+    return _call(risks.update, rid, ch, auth.current(), body.reason)
 
 
 @router.post("/api/gov/risks")
 def post_risk(body: RiskChange):
     return _call(risks.create, body.model_dump(exclude={"reason"}), auth.actor(), body.reason)
+
+
+class ProposalDecision(BaseModel):
+    note: str = ""
+
+
+@router.get("/api/gov/risk-proposals")
+def get_risk_proposals(state: str | None = "pending"):
+    return risks.proposals(None if state == "all" else state)
+
+
+@router.post("/api/gov/risk-proposals/{pid}/accept")
+def accept_risk_proposal(pid: int, body: ProposalDecision):
+    return _call(risks.decide, pid, auth.current(), True, body.note)
+
+
+@router.post("/api/gov/risk-proposals/{pid}/reject")
+def reject_risk_proposal(pid: int, body: ProposalDecision):
+    return _call(risks.decide, pid, auth.current(), False, body.note)
+
+
+@router.get("/api/gov/risk-options")
+def get_risk_options():
+    """The risks an incident can be linked to (id and wording only), for the people who handle incidents."""
+    return sorted(({"id": r["id"], "risk": r["risk"]} for r in risks.list_risks() if r["status"] != "closed"), key=lambda r: (len(r["id"]), r["id"]))
+
+
+@router.get("/api/gov/risks/{rid}")
+def get_risk(rid: str):
+    return _call(risks.get, rid)
+
+
+class ThresholdReview(BaseModel):
+    note: str = ""
+
+
+@router.post("/api/gov/thresholds/{key}/review")
+def review_threshold(key: str, body: ThresholdReview):
+    """The owner confirms a threshold's value is still right (an initial value counts as unreviewed until this is done)."""
+    u = auth.current()
+    return _call(semantic.review_threshold, key, u["username"], body.note)
 
 
 # ---- access reviews -----------------------------------------------------------------------------------------------

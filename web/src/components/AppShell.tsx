@@ -1,7 +1,7 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import {
-  Activity, AlertOctagon, BadgeCheck, Bot, ClipboardCheck, ClipboardList, Cpu, Database, FlaskConical, Globe2, Layers, LucideIcon, Mail, Network, ScrollText, ShieldAlert,
-  ShieldCheck, SlidersHorizontal, Sparkles, UserCheck, Users as UsersIcon,
+  Activity, AlertOctagon, BadgeCheck, Bot, ClipboardCheck, ClipboardList, Cpu, Database, FlaskConical, Gauge, Globe2, Layers, LucideIcon, Mail, Network, Radar, ScrollText, Shapes,
+  ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, UserCheck, Users as UsersIcon,
 } from "lucide-react";
 import { accounts, can, User } from "../api";
 import { AccountChip } from "./Account";
@@ -10,7 +10,7 @@ import { NotificationBell } from "./Notifications";
 /** One frame for every role: the same navigation, top bar and account menu. Each role sees only the sections it may use;
  *  the server still decides what each request may do. */
 
-export type Section = "assessments" | "events" | "benchmark" | "compliance" | "registry" | "thresholds" | "monitoring" | "incidents" | "risks" | "data"
+export type Section = "assessments" | "events" | "benchmark" | "compliance" | "registry" | "thresholds" | "monitoring" | "incidents" | "risks" | "signals" | "sensors" | "framework" | "data"
   | "decisions" | "approvals" | "notifications" | "audit" | "agents" | "agent-runs" | "users" | "units" | "roles" | "access";
 
 interface NavItem { id: Section; label: string; icon: LucideIcon; group: string; show: (u: User) => boolean; full?: boolean }
@@ -26,12 +26,15 @@ export const NAV: NavItem[] = [
   { id: "thresholds", label: "Thresholds", icon: SlidersHorizontal, group: "Governance", show: oversee },
   { id: "monitoring", label: "Monitoring", icon: Activity, group: "Governance", show: (u) => oversee(u) || can(u, "approve") },
   { id: "incidents", label: "Incidents", icon: ShieldAlert, group: "Governance", show: () => true },
-  { id: "risks", label: "Risk register", icon: AlertOctagon, group: "Governance", show: (u) => can(u, "audit") },
   { id: "data", label: "Data register", icon: Database, group: "Governance", show: (u) => can(u, "audit") },
   { id: "decisions", label: "Decision log", icon: ClipboardList, group: "Governance", show: (u) => can(u, "audit") },
   { id: "approvals", label: "Approvals", icon: ClipboardCheck, group: "Governance", show: (u) => admin(u) || can(u, "model_approve") },
   { id: "notifications", label: "Notifications", icon: Mail, group: "Governance", show: (u) => can(u, "audit") },
   { id: "audit", label: "Audit log", icon: ScrollText, group: "Governance", show: (u) => admin(u) || can(u, "audit") },
+  { id: "risks", label: "Risk register", icon: AlertOctagon, group: "Risk", show: (u) => can(u, "audit") },
+  { id: "signals", label: "Signals", icon: Radar, group: "Risk", show: (u) => can(u, "audit") },
+  { id: "sensors", label: "Sensors", icon: Gauge, group: "Risk", show: (u) => can(u, "audit") },
+  { id: "framework", label: "Risk framework", icon: Shapes, group: "Risk", show: (u) => can(u, "audit") },
   { id: "agents", label: "Agents", icon: Bot, group: "Agents", show: (u) => oversee(u) || can(u, "agent_manage") },
   { id: "agent-runs", label: "Agent runs", icon: Sparkles, group: "Agents", show: (u) => can(u, "export") || can(u, "incident_manage") || can(u, "audit") },
   { id: "users", label: "Users", icon: UsersIcon, group: "Access", show: admin },

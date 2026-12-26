@@ -152,6 +152,8 @@ def get_incident(user: dict, guard: Guard, incident_id: int) -> dict:
             r[k] = guard.text(r[k], f"incident {k}")
     for e in r["events"]:
         e["note"] = guard.text(e["note"], "incident note")
+    r.pop("handlers", None)                     # who may be given it, and the next step's wording, name people: not for the agents
+    r.pop("next_step", None)
     return r
 
 

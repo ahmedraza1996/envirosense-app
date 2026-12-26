@@ -1,6 +1,7 @@
 """The decision log as rows (gov.decisions): every change of default model, threshold, role, release exception or scope, with its reason and the people
 who took it. The database refuses edits and deletions; `markdown` writes the same log as a table for the governance folder or the technical file."""
 import json
+import re
 
 from ..db.engine import rows, run, tx, using
 
@@ -15,9 +16,16 @@ def record(kind: str, decision: str, reason: str, decided_by: str, approved_by: 
 
 
 def list_decisions(limit: int = 500) -> list:
+    """Each decision with where it came from: a historical record imported from the log kept before the application, or decided in the
+    application (then the approval request it came from, when there was one)."""
     with tx() as c:
-        return rows(c, f"SELECT id, to_char(at AT TIME ZONE 'UTC', '{_STAMP}') AS utc, kind, decision, reason, decided_by, approved_by, ref, detail "
-                       "FROM gov.decisions ORDER BY at DESC, id DESC LIMIT :n", n=min(max(limit, 1), 5000))
+        rs = rows(c, f"SELECT id, to_char(at AT TIME ZONE 'UTC', '{_STAMP}') AS utc, kind, decision, reason, decided_by, approved_by, ref, detail "
+                     "FROM gov.decisions ORDER BY at DESC, id DESC LIMIT :n", n=min(max(limit, 1), 5000))
+    for r in rs:
+        r["origin"] = "historical" if r["kind"] == "imported" else "app"
+        m = re.fullmatch(r"approval request (\d+)", r["ref"] or "")
+        r["approval_id"] = int(m.group(1)) if m else None
+    return rs
 
 
 def markdown(limit: int = 5000) -> str:

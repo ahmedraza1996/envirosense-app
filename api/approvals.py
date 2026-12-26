@@ -78,6 +78,18 @@ def _apply(kind: str, subject: str, payload: dict, requester: str, approver_labe
     if kind == "agent_resume":
         from . import agent_gateway
         return agent_gateway.resume_agent(subject, approver_label, c)
+    if kind == "risk_change":
+        from . import risks
+        before = risks.apply_change(subject, payload["changes"], requester, c)
+        return {"risk": subject, "before": before, "after": payload["changes"]}
+    if kind == "framework_change":
+        from . import risk_framework
+        old = risk_framework.current()
+        res = risk_framework.apply(payload["framework"], requester, ref, payload["reason"], c)
+        return {**res, "changes": risk_framework.diff(old, risk_framework.validate(payload["framework"]))}
+    if kind == "sensor_change":
+        from . import sensors
+        return sensors.apply(payload["sensor"], requester, ref, payload["reason"], c)
     raise ApprovalError(f"unknown kind of request {kind}")
 
 
@@ -91,6 +103,9 @@ def validate(kind: str, subject: str, payload: dict, requester: str) -> None:
             trans.rollback()
     semantic._threshold_cache.pop(subject, None)
     auth.invalidate_roles()
+    if kind == "framework_change":
+        from . import risk_framework
+        risk_framework.invalidate()
 
 
 def _after(kind: str, subject: str, payload: dict, requester: str, approver: str, rid: int, outcome: dict, self_approved: bool) -> None:
@@ -129,6 +144,21 @@ def _after(kind: str, subject: str, payload: dict, requester: str, approver: str
     elif kind == "agent_resume":
         decisions.record("agent", f"Agent {subject} resumed", payload["reason"], requester, second, ref, {"agent": subject})
         audit.log("agent_resumed", approver, agent=subject, reason=payload["reason"], **how)
+    elif kind == "risk_change":
+        what = ", ".join(f"{k} {outcome['before'].get(k)} to {v}" for k, v in outcome["after"].items())
+        decisions.record("risk", f"Risk {subject} changed: {what}", payload["reason"], requester, second, ref,
+                         {"risk": subject, "before": outcome["before"], "after": outcome["after"]})
+        audit.log("risk_change", approver, risk=subject, reason=payload["reason"], before=outcome["before"], after=outcome["after"], **how)
+    elif kind == "framework_change":
+        from . import risk_framework
+        risk_framework.invalidate()
+        decisions.record("framework", f"Risk framework version {outcome['version']}: {'; '.join(outcome['changes'])}", payload["reason"], requester, second, ref,
+                         {"version": outcome["version"], "changes": outcome["changes"]})
+        audit.log("framework_change", approver, version=outcome["version"], changes=outcome["changes"], reason=payload["reason"], **how)
+    elif kind == "sensor_change":
+        decisions.record("sensor", f"Sensor {subject} {outcome['what']} (version {outcome['version']})", payload["reason"], requester, second, ref,
+                         {"sensor": subject, "version": outcome["version"], "definition": payload["sensor"]})
+        audit.log("sensor_change", approver, sensor=subject, version=outcome["version"], what=outcome["what"], reason=payload["reason"], **how)
 
 
 # ---- requests -------------------------------------------------------------------------------------------------
@@ -169,7 +199,7 @@ def decide(rid: int, user: dict, approve: bool, note: str = "") -> dict:
     if not approve and len(note) < 5:
         raise ApprovalError("give the reason for rejecting (at least 5 characters)")
     expire_old()
-    failure = None
+    failure, refused = None, None
     try:
         with tx() as c:
             r = one(c, "SELECT * FROM wf.approval_requests WHERE id = :i FOR UPDATE", i=rid)
@@ -179,8 +209,10 @@ def decide(rid: int, user: dict, approve: bool, note: str = "") -> dict:
                 raise ApprovalError(f"this request is already {r['state']}", 409)
             pol = policy(r["kind"])
             if pol["approver_permission"] not in auth.perms_of(user["role"]) or (r["kind"] == "role_permissions" and not auth.is_top(user)):
+                refused = (r["kind"], "no_permission")
                 raise ApprovalError("you may not decide this kind of request", 403)
             if user["username"] == r["requested_by"]:
+                refused = (r["kind"], "own_request")
                 raise ApprovalError("a different person must decide a request you filed; you can withdraw it", 403)
             payload = r["payload"] if isinstance(r["payload"], dict) else json.loads(r["payload"])
             if not approve:
@@ -196,6 +228,10 @@ def decide(rid: int, user: dict, approve: bool, note: str = "") -> dict:
                     b=user["username"], n=note or None, i=rid, o=json.dumps(outcome))
     except _Failed as f:
         failure = str(f)
+    except ApprovalError:
+        if refused:                    # a refused attempt is evidence for the sensors (unauthorised approval)
+            audit.log("approval_refused", user["username"], request=rid, kind=refused[0], reason=refused[1])
+        raise
     if failure:
         with tx() as c:
             run(c, "UPDATE wf.approval_requests SET state = 'failed', decided_by = :b, decided_at = now(), decision_note = :n, outcome = CAST(:o AS jsonb) WHERE id = :i",

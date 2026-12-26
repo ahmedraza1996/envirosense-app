@@ -46,6 +46,12 @@ LIMITS = {
     "serious_escalation_hours": (24.0, 1.0, 168.0, "A serious incident not assessed after this many hours goes to the supervisor"),
     "approval_reminder_hours": (24.0, 1.0, 336.0, "A request still waiting after this many hours is sent again to the approvers"),
     "notify_max_attempts": (3.0, 1.0, 10.0, "Delivery attempts for one email before it is marked failed"),
+    "incident_assess_hours_other": (72.0, 1.0, 336.0, "A low or medium incident is due to be assessed within this many hours"),
+    "incident_resolve_days_urgent": (7.0, 1.0, 60.0, "A high or serious incident is due to be resolved within this many days of its assessment"),
+    "incident_resolve_days_other": (30.0, 1.0, 180.0, "A low or medium incident is due to be resolved within this many days of its assessment"),
+    "auto_resolve_days": (7.0, 1.0, 90.0, "A low or medium incident raised by a check is resolved by the system when the check has passed this many days"),
+    "account_idle_days": (90.0, 14.0, 730.0, "An account nobody has signed in to for this many days is disabled by the system"),
+    "risk_rescore_incidents": (3.0, 1.0, 50.0, "A higher likelihood is proposed for a risk linked to this many incidents in 90 days"),
 }
 DEFAULTS = {k: v[0] for k, v in LIMITS.items()}
 
@@ -101,14 +107,45 @@ def threshold(key: str) -> float:
     return val
 
 
+INITIAL = "migration"          # set_by of a value written when the database was set up: shown as the initial value
+
+
+def _origin(set_by: str) -> str:
+    return "Initial setup" if set_by == INITIAL else set_by
+
+
 def thresholds() -> list:
+    """Each threshold in force, with its origin (initial value or an approved change), owner, reason, what uses it and its last review."""
     with tx() as c:
-        rs = rows(c, "SELECT DISTINCT ON (key) id AS version, key, value::float AS value, to_char(effective_from AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS effective_utc, "
-                     "set_by, decision_ref, note FROM sem.thresholds WHERE effective_from <= now() ORDER BY key, effective_from DESC, id DESC")
+        rs = rows(c, "SELECT DISTINCT ON (t.key) t.id AS version, t.key, t.value::float AS value, "
+                     "to_char(t.effective_from AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS effective_utc, t.set_by, t.decision_ref, t.note, "
+                     "m.owner, m.rationale, m.source, m.used_by, m.reviewed_by, m.review_note, "
+                     "to_char(m.reviewed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS reviewed_utc, "
+                     "(SELECT count(*) FROM sem.thresholds h WHERE h.key = t.key) AS versions "
+                     "FROM sem.thresholds t LEFT JOIN sem.threshold_meta m ON m.key = t.key WHERE t.effective_from <= now() "
+                     "ORDER BY t.key, t.effective_from DESC, t.id DESC")
     for r in rs:
         lim = LIMITS.get(r["key"])
         r.update(min=lim[1], max=lim[2], description=lim[3]) if lim else None
+        r["origin"] = "initial" if r["set_by"] == INITIAL else "approved"
+        r["set_by"] = _origin(r["set_by"])
+        r["needs_review"] = r["origin"] == "initial" and not r["reviewed_by"]
     return rs
+
+
+def review_threshold(key: str, by: str, note: str = "") -> dict:
+    """The owner confirms the value in force is still right; kept with the threshold and in the audit log."""
+    if key not in LIMITS:
+        raise KeyError(key)
+    if len((note or "").strip()) < 5:
+        raise ValueError("say why the value is still right (at least 5 characters)")
+    with tx() as c:
+        n = run(c, "UPDATE sem.threshold_meta SET reviewed_by = :b, reviewed_at = now(), review_note = :n WHERE key = :k", b=by, n=note.strip(), k=key).rowcount
+    if not n:
+        raise KeyError(key)
+    from ..api import audit
+    audit.log("threshold_reviewed", by, None, key=key, value=threshold(key), note=note.strip())
+    return next(r for r in thresholds() if r["key"] == key)
 
 
 def threshold_versions(keys) -> dict:
@@ -120,8 +157,11 @@ def threshold_versions(keys) -> dict:
 
 def threshold_history(key: str) -> list:
     with tx() as c:
-        return rows(c, "SELECT value::float AS value, to_char(effective_from AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS effective_utc, set_by, decision_ref, note "
-                       "FROM sem.thresholds WHERE key = :k ORDER BY effective_from DESC, id DESC", k=key)
+        rs = rows(c, "SELECT value::float AS value, to_char(effective_from AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS effective_utc, set_by, decision_ref, note "
+                     "FROM sem.thresholds WHERE key = :k ORDER BY effective_from DESC, id DESC", k=key)
+    for r in rs:
+        r["set_by"] = _origin(r["set_by"])
+    return rs
 
 
 def set_threshold(key: str, value: float, by: str, decision_ref: str, note: str = "", c=None) -> None:

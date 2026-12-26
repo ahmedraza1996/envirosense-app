@@ -1,0 +1,88 @@
+{
+  "about": "The first version of the EnviroSense risk framework, loaded when the risk engine is installed. From then on the framework lives in the database (gov.risk_framework) and is changed on the Risk framework page: a risk owner proposes a change, a second risk owner approves it, and the decision log keeps both versions. It lists the kinds of risk and how they are scored; it does not list risks. Categories follow the A.R.I.S.E. framework of the AI Risk lectures (Algorithm, Regulatory, Infrastructure, Security, Ethical); the scales and the risk appetite are those of governance/risk_management.md.",
+  "categories": [
+    {"id": "algorithm", "name": "Algorithm", "question": "Can a model or an agent give wrong, unstable or biased output here?",
+     "subcategories": [
+       {"id": "bias", "name": "Bias"},
+       {"id": "drift", "name": "Drift (inputs unlike the training data)"},
+       {"id": "hallucination", "name": "Hallucination (an agent states what is not in the records)"},
+       {"id": "comprehensibility", "name": "Poor comprehensibility"},
+       {"id": "unstable_output", "name": "Unstable output quality"},
+       {"id": "generalisation", "name": "Weak generalisation"},
+       {"id": "training_assumptions", "name": "Flawed training assumptions"},
+       {"id": "over_reliance", "name": "Over-reliance on the output"}]},
+    {"id": "regulatory", "name": "Regulatory", "question": "Could we fail to explain, justify or prove oversight of a decision, or break a law or a licence?",
+     "subcategories": [
+       {"id": "explainability", "name": "Cannot explain a decision"},
+       {"id": "oversight_proof", "name": "Cannot prove human oversight"},
+       {"id": "justification", "name": "Cannot justify a decision"},
+       {"id": "privacy", "name": "Privacy-law breach"},
+       {"id": "cross_border", "name": "Cross-border data transfer"},
+       {"id": "data_terms", "name": "Data used outside its licence or terms"}]},
+    {"id": "infrastructure", "name": "Infrastructure", "question": "Can a server, service, pipeline, store or supplier the system depends on fail or be bypassed?",
+     "subcategories": [
+       {"id": "cloud_gpu", "name": "Cloud and GPU servers"},
+       {"id": "apis", "name": "APIs and model servers"},
+       {"id": "pipelines", "name": "Pipelines"},
+       {"id": "identity", "name": "Identity systems"},
+       {"id": "storage", "name": "Storage and backups"},
+       {"id": "vendor", "name": "Vendor dependency"},
+       {"id": "shadow_deployment", "name": "Shadow deployment (a model or service in use that nobody approved)"}]},
+    {"id": "security", "name": "Security", "question": "Can someone attack, steal, poison or misuse the system, its data or its output?",
+     "subcategories": [
+       {"id": "adversarial", "name": "Adversarial input"},
+       {"id": "model_theft", "name": "Model theft"},
+       {"id": "prompt_injection", "name": "Prompt injection"},
+       {"id": "data_poisoning", "name": "Data poisoning"},
+       {"id": "output_abuse", "name": "Output abuse"},
+       {"id": "overexposed_data", "name": "Over-exposed data"},
+       {"id": "unauthorised_access", "name": "Unauthorised access or approval"}]},
+    {"id": "ethical", "name": "Ethical", "question": "Can the system treat some people or places worse, hide how it decides, or leave nobody accountable?",
+     "subcategories": [
+       {"id": "unfair", "name": "Unfair decisions"},
+       {"id": "opaque", "name": "Opaque logic"},
+       {"id": "harmful", "name": "Harmful outcomes"},
+       {"id": "exclusionary", "name": "Exclusionary outcomes"},
+       {"id": "accountability", "name": "Unclear accountability"},
+       {"id": "over_reliance", "name": "Over-reliance (people trust the output without checking)"}]}
+  ],
+  "components": [
+    {"id": "data", "name": "Data and datasets"},
+    {"id": "training", "name": "Training"},
+    {"id": "evaluation", "name": "Evaluation"},
+    {"id": "model_release", "name": "Model release"},
+    {"id": "image_intake", "name": "Image intake"},
+    {"id": "prediction", "name": "Prediction"},
+    {"id": "alerts", "name": "Alerts"},
+    {"id": "human_review", "name": "Human review"},
+    {"id": "approvals", "name": "Approvals"},
+    {"id": "export", "name": "Export and reports"},
+    {"id": "access", "name": "Access and accounts"},
+    {"id": "infrastructure", "name": "Infrastructure"},
+    {"id": "agents", "name": "AI agents"},
+    {"id": "audit", "name": "Audit and records"},
+    {"id": "incidents", "name": "Incidents"}
+  ],
+  "likelihood": [
+    {"level": 1, "name": "Rare", "meaning": "less than once a year"},
+    {"level": 2, "name": "Unlikely", "meaning": "about once a year"},
+    {"level": 3, "name": "Possible", "meaning": "a few times a year"},
+    {"level": 4, "name": "Likely", "meaning": "about monthly"},
+    {"level": 5, "name": "Almost certain", "meaning": "weekly or more"}
+  ],
+  "severity": [
+    {"level": 1, "name": "Negligible", "meaning": "no effect on a decision"},
+    {"level": 2, "name": "Minor", "meaning": "wasted effort, caught by review"},
+    {"level": 3, "name": "Moderate", "meaning": "a wrong alert reaches an officer"},
+    {"level": 4, "name": "Major", "meaning": "a wrong alert or a missed area reaches responders"},
+    {"level": 5, "name": "Severe", "meaning": "people are not helped, or are put at risk"}
+  ],
+  "appetite": [
+    {"band": "low", "name": "Low", "min": 1, "max": 7, "may_accept": true, "act_within_days": null,
+     "requires": "Watch it: reviewed on its review date."},
+    {"band": "medium", "name": "Medium", "min": 8, "max": 14, "may_accept": true, "act_within_days": null,
+     "requires": "Reduce it, or accept it formally: acceptance needs a second risk owner's approval and a review date."},
+    {"band": "high", "name": "High", "min": 15, "max": 25, "may_accept": false, "act_within_days": 30,
+     "requires": "Act now: a control is added or strengthened within 30 days, or the affected output is not used. It cannot be accepted."}
+  ]
+}
