@@ -345,6 +345,8 @@ def rules_risk_identifier(output: dict, steps: list, request: dict) -> list:
         for r in list(p.get("covered_by") or []) + list(p.get("links") or []):
             if r and r not in risks_seen:
                 errs.append(f"{tag}: risk {r} (covered by / links) is not a risk it read from the register")
+    if (request.get("delegations") or {}).get("risk_assessor") and not request.get("_delegated") and any(p.get("outcome") != "not_a_risk" for p in props):
+        errs.append("the risk assessor was never asked: ask it once (ask_risk_assessor) with every draft that is not 'not a risk', and use its scores")
     if skill == "identify_from_signals" and not output.get("insufficient_evidence"):
         missing = sorted(k for k, st in shown.items() if st == "open" and k not in used)
         twice = sorted(k for k, n in used.items() if n > 1)

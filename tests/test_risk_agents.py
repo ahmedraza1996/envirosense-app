@@ -231,3 +231,14 @@ def test_the_risk_tools_answer_within_the_allow_list(monkeypatch):
 def test_scores_arrive_as_json_numbers():
     from app.api.agent_checks import _whole
     assert [_whole(x) for x in (3, 3.0, 5.0, 2.5, "3", True, None)] == [3, 3, 5, None, None, None, None]
+
+
+def test_the_identifier_must_ask_the_assessor_when_it_proposes_risks():
+    from app.api.agent_checks import rules_risk_identifier
+    out = {"proposals": [{"outcome": "not_a_risk", "category": "algorithm", "component": "prediction", "likelihood": 1, "severity": 1}]}
+    req = {"subject": {"skill": "review_change", "approval_id": 1}, "delegations": {"risk_assessor": {"run_id": 9}}}
+    assert not any("never asked" in e for e in rules_risk_identifier(out, [], req))       # only "not a risk": nothing to score
+    out["proposals"][0]["outcome"] = "new_risk"
+    assert any("never asked" in e for e in rules_risk_identifier(out, [], req))
+    assert not any("never asked" in e for e in rules_risk_identifier(out, [], {**req, "_delegated": True}))
+    assert not any("never asked" in e for e in rules_risk_identifier(out, [], {**req, "delegations": {}}))   # no assessor offered

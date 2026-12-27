@@ -299,6 +299,8 @@ async def _drive(key: str, run_id: int, request: dict, token: str) -> None:
             pt, ct, model = pt + p, ct + cc, art.get("model")
             for d in art.get("delegations") or []:
                 _finish_delegation(d, request)
+            if art.get("delegations"):
+                request["_delegated"] = True                          # kept across the retry: the assessor answers once per run
             steps = agent_ledger.steps(run_id)
             chk = agent_checks.check(key, art["output"], steps, run_id, request, _people())
             agent_ledger.add_step(run_id, "guard", "gateway", f"checks (attempt {attempt})", {"attempt": attempt},
