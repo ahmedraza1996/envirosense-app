@@ -273,3 +273,24 @@ def test_the_register_review_walks_the_initial_risks_in_batches():
                   dict(v=vid, s=json.dumps({"skill": "review_register", "risk_ids": ["R01", "R02", "R03", "R04", "R05", "R06"]})))
     st = agent_gateway.register_review("initial")
     assert set(st["reviewed"]) == {"R01", "R02", "R03", "R04", "R05", "R06"} and st["next"][0] == "R07"
+
+
+def test_the_assessor_is_always_asked_even_when_the_model_skips_it():
+    """The agent's own code, not the model, makes sure the assessor sees every draft that is not 'not a risk'."""
+    import asyncio
+    from app.agents.risk_identifier import RiskIdentifier
+    sent = []
+
+    async def ask(args):
+        sent.append(args["items"])
+        return {"state": "completed"}
+    local = {"ask_risk_assessor": ({}, ask)}
+    out = {"proposals": [{"outcome": "new_risk", "statement": {"text": "Because a, b may happen."}, "category": "algorithm", "component": "prediction"},
+                         {"outcome": "not_a_risk", "statement": {"text": "A test entry."}, "category": "security", "component": "access"},
+                         {"outcome": "rescore", "statement": {"text": "Because c, d may happen."}, "category": "security", "component": "export"}]}
+    asyncio.run(RiskIdentifier().after_answer(out, {}, local, []))
+    assert [x["ref"] for x in sent[0]] == ["P1", "P3"] and sent[0][1]["component"] == "export"
+    asyncio.run(RiskIdentifier().after_answer(out, {"_delegation_results": [{}]}, local, []))          # the model asked: nothing more
+    asyncio.run(RiskIdentifier().after_answer({"proposals": [out["proposals"][1]]}, {}, local, []))    # only 'not a risk': nothing to score
+    asyncio.run(RiskIdentifier().after_answer(out, {}, {}, []))                                       # no assessor configured
+    assert len(sent) == 1

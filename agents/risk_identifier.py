@@ -81,7 +81,8 @@ class RiskIdentifier(Agent):
         sk = self.skill_of(subj)
         retry = request.get("retry")
         extra = ("\n\nYour previous answer was refused by the checks for these reasons; fix every one of them:\n- " + "\n- ".join(retry["errors"][:30])) if retry else ""
-        assess = " Then ask the risk assessor once, with every draft that is not 'not a risk', and use its scores." if (request.get("delegations") or {}).get("risk_assessor") else ""
+        assess = (" Then ask the risk assessor once, with every draft that is not 'not a risk', and use its scores (if you do not, it is asked with "
+                  "your drafts after your answer)." if (request.get("delegations") or {}).get("risk_assessor") else "")
         floor = subj.get("min_severity") or "low"
         if sk == "identify_from_signals":
             task = (f"Skill: identify risks from signals. Read the open risk signals (min_severity {floor}), the register and the framework. Group "
@@ -148,6 +149,18 @@ class RiskIdentifier(Agent):
                 "sensor_ids": {"type": "array", "items": {"type": "string"}}, "reaches": {"type": "string"}}, "required": ["ref", "statement"]}}},
                            "required": ["items"]}}}
         return {"ask_risk_assessor": (spec, ask)}
+
+    async def after_answer(self, output: dict, request: dict, local: dict, report: list) -> None:
+        """The assessor is always asked: if the model did not ask it, the agent's own code sends it every draft that is not 'not a risk' (no model
+        decision involved), so its suggested scores and links always reach the risk owner."""
+        if "ask_risk_assessor" not in local or request.get("_delegation_results"):
+            return
+        drafts = [(i, p) for i, p in enumerate(output.get("proposals") or [], 1) if isinstance(p, dict) and p.get("outcome") != "not_a_risk"]
+        if not drafts:
+            return
+        items = [{"ref": f"P{i}", "statement": (p.get("statement") or {}).get("text") if isinstance(p.get("statement"), dict) else str(p.get("statement") or ""),
+                  "category": p.get("category"), "component": p.get("component"), "reaches": p.get("reaches")} for i, p in drafts]
+        await local["ask_risk_assessor"][1]({"items": items})          # recorded by the gateway like any delegation (artifact "delegations")
 
     def render(self, output: dict, request: dict) -> str:
         names = {"new_risk": "New risk", "new_cause": "New cause of", "rescore": "New score for", "not_a_risk": "Not a risk"}

@@ -72,6 +72,10 @@ class Agent:
         """Extra tools that run inside the agent (for example an A2A delegation): {name: (openai tool spec, async fn(args) -> dict)}."""
         return {}
 
+    async def after_answer(self, output: dict, request: dict, local: dict, report: list) -> None:
+        """Deterministic steps after the model's final answer (for example a delegation the run must always make). Default: none."""
+        return None
+
     def limits(self) -> dict:
         return {"max_tool_calls": self.max_tool_calls, "max_seconds": self.max_seconds, "max_tokens_final": self.max_tokens_final,
                 "reasoning_effort": self.reasoning_effort}
@@ -267,6 +271,7 @@ async def run(agent: Agent, request: dict, token: str) -> dict:
     except ValueError as e:
         raise llm.ModelError(f"final answer is not valid JSON ({e}); finish_reason {r['finish_reason']}, {r['completion_tokens']} tokens, "
                              f"reasoning {r.get('reasoning_chars')} chars, content starts {r.get('raw_content_head', '')[:200]!r}") from e
+    await agent.after_answer(output, request, local, report)
     return {"output": output, "markdown": agent.render(output, request), "report": report, "stop_reason": stop_reason,
             "seconds": round(time.monotonic() - t0, 1), "model": r["model"]}
 
