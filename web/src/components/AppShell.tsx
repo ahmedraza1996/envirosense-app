@@ -10,7 +10,7 @@ import { NotificationBell } from "./Notifications";
 /** One frame for every role: the same navigation, top bar and account menu. Each role sees only the sections it may use;
  *  the server still decides what each request may do. */
 
-export type Section = "assessments" | "events" | "benchmark" | "compliance" | "registry" | "thresholds" | "monitoring" | "incidents" | "risks" | "triage" | "signals" | "sensors" | "framework" | "data"
+export type Section = "assessments" | "events" | "benchmark" | "compliance" | "registry" | "thresholds" | "monitoring" | "incidents" | "risks" | "triage" | "signals" | "policies" | "sensors" | "framework" | "data"
   | "decisions" | "approvals" | "notifications" | "audit" | "agents" | "agent-runs" | "users" | "units" | "roles" | "access";
 
 interface NavItem { id: Section; label: string; icon: LucideIcon; group: string; show: (u: User) => boolean; full?: boolean }
@@ -34,6 +34,7 @@ export const NAV: NavItem[] = [
   { id: "risks", label: "Risk register", icon: AlertOctagon, group: "Risk", show: (u) => can(u, "audit") },
   { id: "triage", label: "Risk triage", icon: ListChecks, group: "Risk", show: (u) => can(u, "audit") },
   { id: "signals", label: "Signals", icon: Radar, group: "Risk", show: (u) => can(u, "audit") },
+  { id: "policies", label: "Policies", icon: ShieldAlert, group: "Risk", show: (u) => can(u, "audit") },
   { id: "sensors", label: "Sensors", icon: Gauge, group: "Risk", show: (u) => can(u, "audit") },
   { id: "framework", label: "Risk framework", icon: Shapes, group: "Risk", show: (u) => can(u, "audit") },
   { id: "agents", label: "Agents", icon: Bot, group: "Agents", show: (u) => oversee(u) || can(u, "agent_manage") },

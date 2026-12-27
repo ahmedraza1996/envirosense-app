@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Building2, Check, ClipboardCheck, Copy, Cpu, KeyRound, Lock, LucideIcon, Network, Pencil, Plus, RefreshCw, ScrollText, Search,
-  ShieldCheck, SlidersHorizontal, Trash2, UserCheck, UserPlus, Users as UsersIcon, UserX, XCircle,
+  ShieldCheck, SlidersHorizontal, Trash2, UserCheck, UserPlus, Users as UsersIcon, UserX, XCircle, Database,
 } from "lucide-react";
 import {
   accounts, ApprovalRequest, AuditEntry, PermissionCatalogue, RoleInfo, UnitInfo, User, FrameworkBody, SensorDef,
@@ -332,6 +332,9 @@ const KIND: Record<string, { icon: LucideIcon; label: string }> = {
   sensor_change: { icon: SlidersHorizontal, label: "Sensor" },
   framework_change: { icon: ShieldCheck, label: "Risk framework" },
   agent_config: { icon: Cpu, label: "Agent configuration" },
+  policy_change: { icon: ShieldCheck, label: "Policy" },
+  dataset_approval: { icon: Database, label: "Training data" },
+  training_run: { icon: Cpu, label: "Training run" },
 };
 const STATE: Record<string, { tone: Tone; label: string }> = {
   pending: { tone: "amber", label: "Waiting" }, approved: { tone: "green", label: "Approved" }, rejected: { tone: "red", label: "Rejected" },
@@ -344,6 +347,8 @@ function summary(r: ApprovalRequest) {
   const change = r.kind === "model_approval" ? <>Make <strong>{r.subject}</strong> the default model</>
     : r.kind === "threshold_change" ? <>Set <strong>{r.subject.replace(/_/g, " ")}</strong> to <strong>{p.value}</strong></>
       : r.kind === "risk_change" ? <>Change risk <strong>{r.subject}</strong>: {Object.entries(p.changes ?? {}).map(([k, v]) => `${k} to ${v}`).join(", ")}</>
+      : r.kind === "policy_change" ? <>{(r.payload as { policy?: { enabled?: boolean; name?: string; mode?: string; message?: string } }).policy?.enabled === false ? "Switch off" : "Set"} policy <strong>{(r.payload as { policy?: { name?: string } }).policy?.name ?? r.subject}</strong>
+        <div className="sub">Mode: {(r.payload as { policy?: { mode?: string } }).policy?.mode}. {(r.payload as { policy?: { message?: string } }).policy?.message}</div></>
       : r.kind === "agent_config" ? <>Change the configuration of agent <strong>{r.subject.replace(/_/g, " ")}</strong>
         <ul className="sub">{(Array.isArray(p.changes) ? p.changes : []).map((c) => <li key={String(c)}>{String(c)}</li>)}</ul></>
         : r.kind === "sensor_change" && p.sensor ? <>{p.sensor.enabled === false ? "Switch off" : "Set up"} sensor <strong>{p.sensor.name}</strong> <span className="mono-sm">({r.subject})</span>
@@ -386,13 +391,19 @@ export function Approvals({ me, onChange }: { me: User; onChange: () => void }) 
                     <p className="approval-change">{s.change}</p>
                     {s.reason && <blockquote>{s.reason}</blockquote>}
                     {s.gate}
+                    {(r.policy_notes ?? []).map((n) => <Notice key={n.policy} tone={n.mode === "warn" ? "warning" : "info"}>
+                      <strong>{n.mode === "cosign" ? "Co-signature required" : "Policy warning"}: {n.name}.</strong> {n.message}</Notice>)}
+                    {(r.approvers_needed ?? 1) > 1 && <p className="sub">Co-signed by: {(r.endorsements ?? []).length ? (r.endorsements ?? []).map((e) => `${e.username}${e.note ? ` (“${e.note}”)` : ""}`).join(", ")
+                      : <>nobody yet: a holder of the <strong>{r.endorse_permission}</strong> permission co-signs, then a second approver decides</>}</p>}
                     <p className="sub"><Avatar name={r.requested_by} size={20} /> {r.requested_by === me.username ? "You" : r.requested_by} asked {when(r.requested_utc)} · expires {r.expires_utc.slice(0, 10)}</p>
                   </div>
                   <div className="approval-actions">
                     {r.can_decide && <><Button variant="primary" icon={Check} onClick={() => { setError(null); setNote(""); setApproving(r); }}>Approve</Button>
                       <Button icon={XCircle} onClick={() => { setError(null); setNote(""); setRejecting(r); }}>Reject</Button></>}
+                    {r.can_endorse && <Button variant="primary" icon={Check} onClick={() => void run(() => accounts.endorseApproval(r.id, ""))}>Co-sign</Button>}
                     {r.can_withdraw && <Button onClick={() => void run(() => accounts.withdrawApproval(r.id))}>Withdraw</Button>}
-                    {!r.can_decide && !r.can_withdraw && <span className="sub">Not yours to decide</span>}
+                    {r.waiting_for_cosign && !r.can_endorse && <span className="sub">Waiting for a co-signature</span>}
+                    {!r.can_decide && !r.can_withdraw && !r.can_endorse && !r.waiting_for_cosign && <span className="sub">Not yours to decide</span>}
                   </div>
                 </section>
               );

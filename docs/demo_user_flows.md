@@ -323,6 +323,16 @@ The risk identifier agent reads the open signals, the register and the framework
 
 **Governance shown:** what an agent may do is configuration with two-person control; raising its limits or changing its instructions is a new version that must be evaluated and released.
 
+### Flow 6.14: A live risk blocks a model release (policies)
+
+1. **Risk register** → **Add risk**: kind **Algorithm**, likelihood 4, severity 4 (High), and name the model in the text, for example "Because `unet_paired_ext` was trained on few flood tiles, it may miss flooded buildings". A second risk owner accepts it.
+2. **Model registry** → ask to make `unet_paired_ext` the default. It is refused: "Refused by policy ‘No model release while a high Algorithm risk names the model’ … R…".
+3. **Policies** → **When policies acted** shows the block with the risk behind it; **Audit log** has `policy_blocked`.
+4. Re-score the risk to Medium in triage (or close it) and ask again: now the release goes through, and while a medium model-release risk is open the request asks for an auditor's **co-signature**: sign in as `nda.auditor` → **Approvals** → **Co-sign**, then `nda.admin` approves.
+5. **Policies** → **Change** a policy (for example make the export warning a block) → **What would it act on now?** → reason → **Request approval**; a second risk owner approves it.
+
+**Governance shown:** risk is not just recorded, it changes what people may do: block, warn or co-sign, configured as versioned policies with two-person control, every action recorded. Agents earn their autonomy through a trust score.
+
 ---
 
 ## 7. `nda.admin`: System administrator, National (the second administrator)

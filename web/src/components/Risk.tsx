@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { Activity, FlaskConical, ListChecks, Plus, Power, RefreshCw, Trash2, X } from "lucide-react";
 import {
-  agents, can, DryRun, EventRule, FrameworkBody, gov, MeasureRule, Num, openAgentRun, ProposalKind, Risk, RiskFramework, RiskSignal, Sensor, SensorCatalogue,
-  SensorDef, TriageItem, User,
+  agents, can, DryRun, EventRule, FrameworkBody, gov, MeasureRule, Num, openAgentRun, Policy, PolicyBody, PolicyMode, ProposalKind, Risk, RiskFramework, RiskSignal,
+  Sensor, SensorCatalogue, SensorDef, TriageItem, User,
 } from "../api";
 import { Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader } from "../ui";
 import { BAND_TONE, bandOf, catName, compName, Kpi, Loading, msg, SEV_TONE, subName, useLoad } from "./Governance";
@@ -643,6 +643,124 @@ export function Triage({ me }: { me: User }) {
         </div>}
         <Field label={outcome === "not_a_risk" ? "Why it is not a risk (required)" : "Note (required to send back)"} wide>
           <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      </Modal>
+    </>
+  );
+}
+
+// ---- policies (governance as a service) -----------------------------------------------------------------------------
+
+const MODE_TONE: Record<PolicyMode, "red" | "amber" | "blue"> = { block: "red", warn: "amber", cosign: "blue" };
+const MODE_TEXT: Record<PolicyMode, string> = { block: "Block", warn: "Warn", cosign: "Co-sign" };
+const MODE_HELP: Record<PolicyMode, string> = { block: "Coercive: the action is refused while the condition holds.",
+  warn: "Normative: the action goes ahead; the warning travels with it and is recorded.",
+  cosign: "Adaptive: an independent person co-signs before the second approver may decide." };
+const OUTCOME_TONE: Record<string, "red" | "amber" | "blue"> = { blocked: "red", warned: "amber", cosign_required: "blue" };
+const EMPTY_POLICY: PolicyBody = { name: "", point: "approval:model_approval", mode: "warn", message: "", enabled: true, endorse_permission: null,
+  condition: { risk: { category: null, component: null, min_band: "high", names_subject: false, statuses: ["open"] } } };
+
+function conditionText(p: PolicyBody, fw: RiskFramework | null): string {
+  const r = p.condition.risk, t = p.condition.trust;
+  if (t) return `the agent's trust score is below ${t.below} over at least ${t.min_runs} runs`;
+  if (!r) return "–";
+  const band = fw?.appetite.find((b) => b.band === r.min_band)?.name ?? r.min_band;
+  return `a live (${r.statuses.join(" or ")}) ${r.category ? catName(fw, r.category) : "any kind of"} risk ${r.component ? `in ${compName(fw, r.component)} ` : ""}of band ${band} or above${r.names_subject ? " whose text names the subject" : ""}`;
+}
+
+/** Policies: what the application does when a live risk matches, at each decision point. Versioned; a change needs a second risk owner. */
+export function Policies({ me }: { me: User }) {
+  const q = useLoad(gov.policies);
+  const { fw } = useFramework();
+  const [ed, setEd] = useState<{ id: string | null; body: PolicyBody } | null>(null);
+  const [reason, setReason] = useState("");
+  const [check, setCheck] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
+  const mayAct = can(me, "risk_manage");
+  const d = q.data;
+  const open = (p: Policy | null) => {
+    setError(null); setCheck(null); setReason("");
+    setEd(p ? { id: p.id, body: { name: p.name, point: p.point, mode: p.mode, message: p.message, enabled: p.enabled, endorse_permission: p.endorse_permission ?? null, condition: p.condition } }
+      : { id: null, body: structuredClone(EMPTY_POLICY) });
+  };
+  const setB = (b: Partial<PolicyBody>) => setEd((e) => e && { ...e, body: { ...e.body, ...b } });
+  const setR = (r: Partial<NonNullable<PolicyBody["condition"]["risk"]>>) => setEd((e) => e && e.body.condition.risk ? { ...e, body: { ...e.body, condition: { risk: { ...e.body.condition.risk, ...r } } } } : e);
+  const save = async () => {
+    if (!ed) return;
+    setError(null);
+    try { const r = await gov.proposePolicy(ed.id, ed.body, reason); setDone(r.status === "pending" ? `Request ${r.id} filed: a second risk owner approves it on Approvals.` : "Policy saved."); setEd(null); q.reload(); }
+    catch (e) { setError(msg(e)); }
+  };
+  const test = async () => { if (!ed) return; setError(null); try { setCheck((await gov.checkPolicy(ed.body)).summary); } catch (e) { setError(msg(e)); } };
+  const b = ed?.body;
+  return (
+    <>
+      <PageHeader title="Policies" subtitle={<>What EnviroSense does when a live risk matches, at each decision point: <strong>block</strong> the action, let it through with a <strong>warning</strong> that travels with it, or ask for an independent <strong>co-signature</strong>. Policies are versioned settings, not code: a change needs a second risk owner, and every time a policy acts it is recorded below and in the audit log.</>}
+        actions={mayAct ? <Button variant="primary" icon={Plus} onClick={() => open(null)}>Add policy</Button> : undefined} />
+      {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
+      {error && !ed && <Notice tone="error">{error}</Notice>}
+      {q.loading || !d ? <Loading l={q} /> : <>
+        <div className="kpis">
+          <Kpi label="Policies on" value={String(d.policies.filter((p) => p.enabled).length)} sub={`of ${d.policies.length}`} />
+          <Kpi label="Blocked (30 days)" value={String(d.hits.filter((h) => h.outcome === "blocked").length)} tone={d.hits.some((h) => h.outcome === "blocked") ? "red" : "green"} />
+          <Kpi label="Warnings (30 days)" value={String(d.hits.filter((h) => h.outcome === "warned").length)} />
+          <Kpi label="Co-signatures asked" value={String(d.hits.filter((h) => h.outcome === "cosign_required").length)} />
+        </div>
+        {d.policies.map((p) => (
+          <Card key={p.id} title={<span className="row gap"><Badge tone={MODE_TONE[p.mode]}>{MODE_TEXT[p.mode]}</Badge> {p.name} {!p.enabled && <Badge>off</Badge>}</span>}
+            subtitle={<>At: {d.points[p.point] ?? p.point} · version {p.version}, {p.set_by === "migration" ? "initial setting" : `set by ${p.set_by}`}{p.approved_by ? `, approved by ${p.approved_by}` : ""} on {p.set_at}</>}
+            actions={mayAct ? (p.pending ? <span className="sub">Change waiting (request {p.pending})</span> : <Button onClick={() => open(p)}>Change</Button>) : undefined}>
+            <p><strong>When</strong> {conditionText(p, fw)}{p.mode === "cosign" && p.endorse_permission ? <>, a holder of the <strong>{p.endorse_permission}</strong> permission co-signs</> : null}.</p>
+            <p className="sub">{MODE_HELP[p.mode]} Message template: “{p.message}”</p>
+            <p className="sub">Acted {p.hits_30d} time(s) in the last 30 days.</p>
+          </Card>))}
+        <Card title="Agent trust scores" subtitle="0.6 × share of runs that passed every check + 0.4 × share of outputs people kept, minus 0.1 per refused tool call, over each agent's last 30 runs in real use. Used by the agent-autonomy policy.">
+          <table className="data compact"><thead><tr><th>Agent</th><th>Score</th><th>Runs</th><th>Passed checks</th><th>Kept by people</th><th>Refused calls</th></tr></thead>
+            <tbody>{d.trust.map((t) => <tr key={t.agent}><td>{t.agent.replace(/_/g, " ")}</td><td>{t.score == null ? "–" : t.score.toFixed(2)}</td><td>{t.runs}</td>
+              <td>{t.passed == null ? "–" : `${Math.round(t.passed * 100)}%`}</td><td>{t.accepted == null ? "–" : `${Math.round(t.accepted * 100)}%`}</td><td>{t.refused}</td></tr>)}</tbody></table>
+        </Card>
+        <Card title="When policies acted">
+          {!d.hits.length ? <Empty icon={ListChecks} title="No policy has acted yet">Each block, warning and co-signature request appears here with the risks behind it.</Empty>
+            : <div className="table-wrap"><table className="data compact"><thead><tr><th>When</th><th>Policy</th><th>Outcome</th><th>At</th><th>Subject</th><th>Risks</th><th>By</th></tr></thead>
+              <tbody>{d.hits.map((h) => <tr key={h.id}><td className="nowrap">{h.at_utc}</td><td>{d.policies.find((p) => p.id === h.policy_id)?.name ?? h.policy_id} <span className="sub">v{h.policy_version}</span></td>
+                <td><Badge tone={OUTCOME_TONE[h.outcome]}>{h.outcome.replace("_", " ")}</Badge></td><td>{d.points[h.point] ?? h.point}</td><td className="mono-sm">{h.subject}</td>
+                <td>{h.risks.join(", ") || "–"}</td><td>{h.actor}</td></tr>)}</tbody></table></div>}
+        </Card>
+      </>}
+      <Modal open={!!ed} onClose={() => setEd(null)} width={720} title={ed?.id ? "Change policy" : "Add a policy"}
+        subtitle="The policy takes effect when a second risk owner approves the request."
+        footer={<><Button onClick={() => setEd(null)}>Cancel</Button><Button onClick={() => void test()}>What would it act on now?</Button>
+          <Button variant="primary" disabled={reason.trim().length < 10} onClick={() => void save()}>Request approval</Button></>}>
+        {error && <Notice tone="error">{error}</Notice>}
+        {check && <Notice tone="info">{check}</Notice>}
+        {b && d && <>
+          <Field label="Name" wide><input value={b.name} onChange={(e) => setB({ name: e.target.value })} /></Field>
+          <div className="row gap wrap">
+            <Field label="Decision point"><select value={b.point} onChange={(e) => setB({ point: e.target.value, ...(e.target.value === "agent_autonomy" ? { condition: { trust: { below: 0.6, min_runs: 5 } }, mode: "block" as PolicyMode } : b.condition.trust ? { condition: EMPTY_POLICY.condition } : {}) })}>
+              {Object.entries(d.points).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
+            <Field label="Mode"><select value={b.mode} onChange={(e) => setB({ mode: e.target.value as PolicyMode, endorse_permission: e.target.value === "cosign" ? (b.endorse_permission || "audit") : null })}>
+              {(Object.keys(MODE_TEXT) as PolicyMode[]).filter((m) => m !== "cosign" || b.point.startsWith("approval:")).map((m) => <option key={m} value={m}>{MODE_TEXT[m]}</option>)}</select></Field>
+            {b.mode === "cosign" && <Field label="Co-signer holds"><select value={b.endorse_permission ?? "audit"} onChange={(e) => setB({ endorse_permission: e.target.value })}>
+              {d.permissions.map((x) => <option key={x}>{x}</option>)}</select></Field>}
+            <Field label="On"><select value={b.enabled ? "on" : "off"} onChange={(e) => setB({ enabled: e.target.value === "on" })}><option value="on">on</option><option value="off">off</option></select></Field>
+          </div>
+          <p className="sub">{MODE_HELP[b.mode]}</p>
+          {b.condition.risk && <div className="row gap wrap">
+            <Field label="Kind of risk"><select value={b.condition.risk.category ?? ""} onChange={(e) => setR({ category: e.target.value || null })}><option value="">any</option>
+              {(fw?.categories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+            <Field label="Component"><select value={b.condition.risk.component ?? ""} onChange={(e) => setR({ component: e.target.value || null })}><option value="">any</option>
+              {(fw?.components ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+            <Field label="Band at least"><select value={b.condition.risk.min_band} onChange={(e) => setR({ min_band: e.target.value })}>
+              {(fw?.appetite ?? []).map((x) => <option key={x.band} value={x.band}>{x.name} ({x.min}–{x.max})</option>)}</select></Field>
+            <Field label="Only risks naming the subject"><select value={b.condition.risk.names_subject ? "yes" : "no"} onChange={(e) => setR({ names_subject: e.target.value === "yes" })}>
+              <option value="no">no</option><option value="yes">yes</option></select></Field>
+          </div>}
+          {b.condition.trust && <div className="row gap wrap">
+            <Field label="Trust score below"><input type="number" step="0.05" min="0.05" max="0.95" value={b.condition.trust.below} onChange={(e) => setB({ condition: { trust: { ...b.condition.trust!, below: Number(e.target.value) } } })} /></Field>
+            <Field label="Over at least (runs)"><input type="number" min="1" max="100" value={b.condition.trust.min_runs} onChange={(e) => setB({ condition: { trust: { ...b.condition.trust!, min_runs: Number(e.target.value) } } })} /></Field>
+          </div>}
+          <Field label="Message people see" hint="{subject}, {risks}, {trust} and {runs} are filled in." wide><textarea rows={2} value={b.message} onChange={(e) => setB({ message: e.target.value })} /></Field>
+          <Field label="Reason for the change (required)" wide><textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        </>}
       </Modal>
     </>
   );

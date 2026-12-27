@@ -1,4 +1,5 @@
 import os
+import re
 
 os.environ["ENVIROSENSE_TEST_DB"] = "1"          # before anything opens a connection: the suite runs on envirosense_test, never on the real database
 
@@ -19,7 +20,7 @@ APP = Path(__file__).resolve().parents[1]
 RESET = ("audit.log, iam.sessions, iam.login_throttle, iam.users, iam.units, ingest.job_steps, ingest.jobs, ingest.uploads, "
          "core.alerts, core.assessments, wf.alert_review_events, wf.alert_reviews, wf.approval_requests, sem.model_versions, "
          "gov.check_status, gov.risk_links, gov.risk_signals, gov.risk_proposals, gov.incident_events, gov.incidents, gov.decisions, gov.access_reviews, gov.notifications, agt.output_decisions, agt.claims, agt.steps, agt.runs, "
-         "agt.agent_versions")
+         "agt.agent_versions, gov.policy_hits, wf.approval_endorsements")
 
 
 # ---- tests that compare against the xBD benchmark tiles: skipped, with the reason, where the dataset is not installed -------------
@@ -71,7 +72,7 @@ def migrate(target="head"):
 def _drop_test_schemas():
     """Drop every schema the owner role created, and the migration record, in the TEST database only."""
     eng = dbe.engine("owner")
-    if not (eng.url.database or "").endswith("_test"):
+    if not re.search(r"_test[0-9]?$", eng.url.database or ""):          # envirosense_test, or a parallel copy envirosense_test2
         raise RuntimeError(f"refusing to drop schemas in {eng.url.database!r}: not a test database")
     with eng.begin() as c:
         names = [r[0] for r in c.exec_driver_sql("SELECT nspname FROM pg_namespace WHERE nspowner = (SELECT oid FROM pg_roles WHERE rolname = current_user) "
@@ -106,7 +107,7 @@ def reset_database():
         c.exec_driver_sql("ALTER TABLE sem.thresholds DISABLE TRIGGER USER")       # thresholds are never edited; only the owner removes test values
         c.exec_driver_sql("DELETE FROM sem.thresholds WHERE set_by <> 'migration'")
         c.exec_driver_sql("ALTER TABLE sem.thresholds ENABLE TRIGGER USER")
-        for t in ("gov.sensors", "gov.risk_framework", "agt.agent_config"):      # these keep every version; tests remove theirs
+        for t in ("gov.sensors", "gov.risk_framework", "agt.agent_config", "gov.policies"):   # these keep every version; tests remove theirs
             c.exec_driver_sql(f"ALTER TABLE {t} DISABLE TRIGGER USER")
             c.exec_driver_sql(f"DELETE FROM {t} WHERE set_by <> 'migration'")
             c.exec_driver_sql(f"ALTER TABLE {t} ENABLE TRIGGER USER")
@@ -114,8 +115,9 @@ def reset_database():
         c.exec_driver_sql("UPDATE agt.agents SET suspended = false, suspended_by = NULL, suspended_at = NULL, suspend_reason = NULL")
     semantic._threshold_cache.clear()
     auth.invalidate_roles()
-    from app.api import agent_config, risk_framework, sensors
+    from app.api import agent_config, policies, risk_framework, sensors
     risk_framework.invalidate()
+    policies.invalidate()
     agent_config.invalidate()
     sensors._slow.clear()
 

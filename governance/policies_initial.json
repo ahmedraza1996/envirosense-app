@@ -1,0 +1,28 @@
+{
+ "about": "The policies EnviroSense starts with (migration 0015). After setup they live in the database (gov.policies) and change only through a policy_change approval request a second risk owner decides. Modes: block (coercive), warn (normative), cosign (adaptive: an independent co-signature is needed). Points: approval:<kind> (filing and deciding an approval request), export (downloading alerts or a report), agent_autonomy (an agent starting by itself). A risk condition matches live risks by A.R.I.S.E. kind, component, minimum band of the risk framework, and optionally whether the risk names the subject; a trust condition matches an agent whose trust score is below a limit.",
+ "policies": [
+  {"id": "release_blocked_by_algorithm_risk", "name": "No model release while a high Algorithm risk names the model", "point": "approval:model_approval", "mode": "block",
+   "condition": {"risk": {"category": "algorithm", "component": null, "min_band": "high", "names_subject": true, "statuses": ["open"]}},
+   "message": "A high Algorithm risk names {subject}: {risks}. Reduce the risk (or re-score it in triage) before this model is released.", "enabled": true},
+  {"id": "release_cosign_on_model_risk", "name": "An auditor co-signs a model release while a medium or high model-release risk is open", "point": "approval:model_approval", "mode": "cosign",
+   "condition": {"risk": {"category": null, "component": "model_release", "min_band": "medium", "names_subject": false, "statuses": ["open"]}},
+   "endorse_permission": "audit",
+   "message": "Open model-release risks ({risks}): an independent auditor co-signs before a second administrator approves.", "enabled": true},
+  {"id": "threshold_change_warn_on_prediction_risk", "name": "Warn on a threshold change while a medium or high prediction risk is open", "point": "approval:threshold_change", "mode": "warn",
+   "condition": {"risk": {"category": null, "component": "prediction", "min_band": "medium", "names_subject": false, "statuses": ["open"]}},
+   "message": "Open prediction risks ({risks}) may be affected by changing {subject}. The approver sees this warning.", "enabled": true},
+  {"id": "agent_release_cosign_on_agent_risk", "name": "An auditor co-signs an agent release while a medium or high agent risk is open", "point": "approval:agent_version", "mode": "cosign",
+   "condition": {"risk": {"category": null, "component": "agents", "min_band": "medium", "names_subject": false, "statuses": ["open"]}},
+   "endorse_permission": "audit",
+   "message": "Open agent risks ({risks}): an independent auditor co-signs the release of {subject}.", "enabled": true},
+  {"id": "role_change_blocked_by_access_risk", "name": "No role permission change while a high Security risk on access is open", "point": "approval:role_permissions", "mode": "block",
+   "condition": {"risk": {"category": "security", "component": "access", "min_band": "high", "names_subject": false, "statuses": ["open"]}},
+   "message": "A high Security risk on access is open ({risks}); permissions stay as they are until it is reduced.", "enabled": true},
+  {"id": "export_warn_on_security_risk", "name": "Warn on exports while a medium or high Security risk on exports is open", "point": "export", "mode": "warn",
+   "condition": {"risk": {"category": "security", "component": "export", "min_band": "medium", "names_subject": false, "statuses": ["open"]}},
+   "message": "Exports are allowed but recorded with this warning: open export risks {risks}.", "enabled": true},
+  {"id": "agent_autonomy_needs_trust", "name": "An agent starts by itself only while its trust score is at least 0.6", "point": "agent_autonomy", "mode": "block",
+   "condition": {"trust": {"below": 0.6, "min_runs": 5}},
+   "message": "{subject} has a trust score of {trust} over its last {runs} runs: it no longer starts by itself; people can still start it.", "enabled": true}
+ ]
+}

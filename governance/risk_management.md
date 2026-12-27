@@ -26,6 +26,23 @@ the suggested score and its reason, and links. A risk owner chooses one of four 
 **add a cause to an existing risk**, **re-score an existing risk**, or **not a risk** (with the reason); or **sends it back**, which reopens its
 signals. The person who filed a proposal never decides it. A signal an agent proposed on stays open until the decision.
 
+## Policies: what a live risk changes
+
+A risk in the register changes what the application lets people do. A **policy** names a decision point (filing or deciding an approval request
+of a given kind, exporting alerts or a report, an agent starting by itself) and a condition (a live risk of a given A.R.I.S.E. kind, component and
+band, optionally one whose text names the subject; or an agent whose trust score is low), and acts in one of three modes:
+
+- **Block** (coercive): the action is refused with the policy's message and the risks behind it. A risk raised after a request was filed still
+  blocks its approval.
+- **Warn** (normative): the action goes ahead; the warning is kept on the request, shown to the approver, and recorded.
+- **Co-sign** (adaptive): an approval request needs an independent co-signature (a holder of the permission the policy names, for example an
+  auditor) before the second person may approve it. The database refuses an approval without it.
+
+Policies are versioned settings on the **Policies** page; a change is an approval request a second risk owner decides. Every time a policy acts
+it is a row in the policy history and an audit entry. Agents carry a **trust score** from their own record (runs that passed every check,
+outputs people kept, refused tool calls); the initial agent-autonomy policy stops an agent starting by itself while its score is below 0.6 over
+at least five runs. People can still start it.
+
 ## Kinds of risk (A.R.I.S.E.)
 
 Algorithm, Regulatory, Infrastructure, Security, Ethical, each with its sub-categories (the AI Risk lectures). Over-reliance sits under both

@@ -91,6 +91,12 @@ def reject_request(rid: int, body: Decision):
     return _call(approvals.decide, rid, auth.current(), False, body.note)
 
 
+@router.post("/api/approvals/{rid}/endorse")
+def endorse_request(rid: int, body: Decision):
+    """Co-sign a request a policy asked a co-signature for (the permission it names is checked)."""
+    return _call(approvals.endorse, rid, auth.current(), body.note)
+
+
 @router.post("/api/approvals/{rid}/withdraw")
 def withdraw_request(rid: int):
     return _call(approvals.withdraw, rid, auth.current())

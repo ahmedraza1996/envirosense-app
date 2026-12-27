@@ -5,7 +5,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 from ..db import semantic
-from . import approvals, audit, auth, compliance, decisions, incident_register, model_registry, monitoring, risks
+from . import agent_trust, approvals, audit, auth, compliance, decisions, incident_register, model_registry, monitoring, policies, risks
 
 router = APIRouter()
 
@@ -15,6 +15,8 @@ def _call(fn, *a, **k):
         return fn(*a, **k)
     except (incident_register.IncidentError, approvals.ApprovalError) as e:
         raise HTTPException(e.status, str(e))
+    except policies.PolicyBlocked as e:
+        raise HTTPException(409, str(e))
     except (risks.RiskError, ValueError) as e:
         raise HTTPException(400, str(e))
     except KeyError as e:
@@ -271,3 +273,29 @@ def get_access_reviews():
 @router.post("/api/gov/access-reviews")
 def post_access_review(body: AccessReview):
     return _call(compliance.review_access, body.username, body.decision, body.note, auth.current())
+
+
+# ---- policies (governance as a service) -----------------------------------------------------------------------------
+
+class PolicyBody(BaseModel):
+    id: str | None = None
+    policy: dict
+    reason: str
+
+
+@router.get("/api/gov/policies")
+def get_policies():
+    """The policies now, what each acted on in the last 30 days, the decision points and recent policy hits; agents' trust scores."""
+    return {**policies.describe(), "trust": agent_trust.all_scores()}
+
+
+@router.post("/api/gov/policies")
+def propose_policy(body: PolicyBody):
+    """Add or change a policy: an approval request a second risk owner decides."""
+    return _call(policies.propose, body.id, body.policy, body.reason, auth.current())
+
+
+@router.post("/api/gov/policies/check")
+def check_policy(body: dict):
+    """What a draft policy would act on now."""
+    return _call(policies.check, body)

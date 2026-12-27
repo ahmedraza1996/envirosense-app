@@ -257,7 +257,19 @@ export interface ApprovalOutcome { status: "pending" | "applied"; id: number; ap
 export interface ApprovalRequest {
   id: number; kind: string; subject: string; payload: Record<string, unknown>; state: string; requested_by: string; decided_by: string | null; decision_note: string | null;
   self_approved: boolean; requested_utc: string; expires_utc: string; decided_utc: string | null; description: string; can_decide: boolean; can_withdraw: boolean;
+  approvers_needed?: number; endorse_permission?: string | null; policy_notes?: PolicyNote[]; endorsements?: { username: string; note: string; at_utc: string }[];
+  can_endorse?: boolean; waiting_for_cosign?: boolean;
 }
+export interface PolicyNote { policy: string; version: number; name: string; mode: PolicyMode; message: string; risks: string[]; endorse_permission: string | null }
+export type PolicyMode = "block" | "warn" | "cosign";
+export interface PolicyBody {
+  name: string; point: string; mode: PolicyMode; message: string; enabled: boolean; endorse_permission?: string | null;
+  condition: { risk?: { category: string | null; component: string | null; min_band: string; names_subject: boolean; statuses: string[] }; trust?: { below: number; min_runs: number } };
+}
+export interface Policy extends PolicyBody { id: string; version: number; set_by: string; approved_by: string | null; decision_ref: string | null; set_at: string; hits_30d: number; pending: number | null }
+export interface PolicyHit { id: number; policy_id: string; policy_version: number; point: string; subject: string; outcome: "blocked" | "warned" | "cosign_required"; actor: string; risks: string[]; detail: Record<string, unknown>; at_utc: string }
+export interface AgentTrust { agent: string; score: number | null; runs: number; passed: number | null; accepted: number | null; decided?: number; refused: number; window: number }
+export interface PoliciesInfo { policies: Policy[]; points: Record<string, string>; modes: Record<string, string>; permissions: string[]; statuses: string[]; hits: PolicyHit[]; trust: AgentTrust[] }
 export interface ApprovedModel { approval?: ApprovalOutcome; gate?: unknown; default_model: string | null; approved_utc?: string; approved_by?: string; reason?: string; previous?: string | null; available?: { id: string; label: string }[] }
 export const can = (u: User, perm: string) => u.permissions.includes(perm);
 export interface DemoAccounts { password: string; accounts: { username: string; name: string; role: string; role_label: string; unit: string }[] }
@@ -293,6 +305,7 @@ export const accounts = {
   approvals: (state?: string) => fetch(`/api/approvals${state ? `?state=${state}` : ""}`).then(json<ApprovalRequest[]>),
   decideApproval: (id: number, approve: boolean, note: string) => send("POST", `/api/approvals/${id}/${approve ? "approve" : "reject"}`, { note }).then(json<ApprovalRequest>),
   withdrawApproval: (id: number) => send("POST", `/api/approvals/${id}/withdraw`).then(json<ApprovalRequest>),
+  endorseApproval: (id: number, note: string) => send("POST", `/api/approvals/${id}/endorse`, { note }).then(json<ApprovalRequest>),
   deleteRole: (key: string) => send("DELETE", `/api/admin/roles/${key}`).then(json<{ deleted: string }>),
   units: () => fetch("/api/admin/units").then(json<UnitInfo[]>),
   addUnit: (name: string, parent: string) => send("POST", "/api/admin/units", { name, parent }).then(json<UnitInfo>),
@@ -446,6 +459,9 @@ export const gov = {
   proposeFromSignal: (id: number, b: { signal_ids?: number[]; note: string; risk_id?: string; risk?: string; cause?: string; category?: string; subcategory?: string;
     component?: string; likelihood?: number; severity?: number; owner?: string }) =>
     send("POST", `/api/gov/risk-signals/${id}/propose`, b).then(json<{ proposal: number; signals: number[] }>),
+  policies: () => fetch("/api/gov/policies").then(json<PoliciesInfo>),
+  proposePolicy: (id: string | null, policy: PolicyBody, reason: string) => send("POST", "/api/gov/policies", { id, policy, reason }).then(json<{ status: string; id: number }>),
+  checkPolicy: (policy: PolicyBody) => send("POST", "/api/gov/policies/check", policy).then(json<{ summary: string; risks?: Risk[]; agents?: AgentTrust[] }>),
   triage: () => fetch("/api/gov/risk-triage").then(json<{ pending: TriageItem[]; decided: RiskProposal[] }>),
   triageDecide: (id: number, b: { accept: boolean; outcome?: ProposalKind; note: string; fields?: Record<string, unknown> }) =>
     send("POST", `/api/gov/risk-proposals/${id}/decide`, b).then(json<{ proposal: number; state: string; outcome: ProposalKind | null; risk: Risk | null }>),
@@ -493,6 +509,7 @@ export interface AgentVersion { id: number; agent_key: AgentKey; version: string
 export interface AgentInfo { key: AgentKey; label: string; description: string; port: number; suspended: boolean; suspended_by: string | null; suspend_reason: string | null;
   suspended_utc: string | null; versions: AgentVersion[]; approved: AgentVersion | null; tools: { tool_name: string; effect: string; description: string }[];
   stats: { runs: number; passed: number; checks_failed: number; failed: number; tokens: number }; config: (AgentConfigBody & { version: number }) | null;
+  trust?: AgentTrust;
   skills: { id: string; name: string }[] }
 export interface AgentRegistry { agents: AgentInfo[]; enabled: boolean; tokens_today: number; token_cap: number; trace_ui: string | null }
 export interface AgentChecks { passed?: boolean; errors?: string[]; numbers?: number; claims_total?: number; claims_verified?: number; privacy_errors?: number;

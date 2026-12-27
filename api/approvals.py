@@ -15,7 +15,7 @@ from sqlalchemy import exc as sa_exc
 
 from ..db import semantic
 from ..db.engine import engine, one, rows, run, tx
-from . import audit, auth, decisions, engines
+from . import audit, auth, decisions, engines, policies
 
 DECISION_LOG = engines.APPROVED.parent / "decision_log.md"
 _STAMP = "YYYY-MM-DD HH24:MI:SS"
@@ -95,6 +95,12 @@ def _apply(kind: str, subject: str, payload: dict, requester: str, approver_labe
         old = agent_config.config(subject)
         res = agent_config.apply(subject, payload["config"], requester, approver_label if approver_label != requester else None, ref, payload["reason"], c)
         return {**res, "changes": agent_config.diff(old, res["config"])}
+    if kind == "policy_change":
+        from . import policies
+        return policies.apply(subject, payload["policy"], requester, approver_label if approver_label != requester else None, ref, payload["reason"], c)
+    if kind in ("dataset_approval", "training_run"):           # the training module owns these (api/training.py)
+        from . import training
+        return training.apply(kind, subject, payload, requester, approver_label, ref, c)
     raise ApprovalError(f"unknown kind of request {kind}")
 
 
@@ -173,6 +179,15 @@ def _after(kind: str, subject: str, payload: dict, requester: str, approver: str
         decisions.record("agent", f"Agent {subject} configuration version {outcome['version']}: {'; '.join(outcome['changes']) or 'no change'}",
                          payload["reason"], requester, second, ref, {"agent": subject, "version": outcome["version"], "config": outcome["config"]})
         audit.log("agent_config_change", approver, agent=subject, version=outcome["version"], changes=outcome["changes"], reason=payload["reason"], **how)
+    elif kind == "policy_change":
+        from . import policies
+        policies.invalidate()
+        decisions.record("policy", f"Policy {subject} version {outcome['version']}: {outcome['what']}", payload["reason"], requester, second, ref,
+                         {"policy": subject, "version": outcome["version"], "body": payload["policy"]})
+        audit.log("policy_change", approver, policy=subject, version=outcome["version"], what=outcome["what"], reason=payload["reason"], **how)
+    elif kind in ("dataset_approval", "training_run"):
+        from . import training
+        training.after(kind, subject, payload, requester, approver, rid, outcome, self_approved)
     try:                                                   # an approved change may wake the risk identifier for a review (best effort)
         from . import agent_gateway
         agent_gateway.wake_on_change(rid, kind)
@@ -188,13 +203,21 @@ def submit(kind: str, subject: str, payload: dict, user: dict) -> dict:
     pol = policy(kind)
     me = user["username"]
     validate(kind, subject, payload, me)
+    acted = _policies_on_filing(kind, subject, payload, me)
+    needed = 2 if acted["cosign"] else 1
+    endorse_perm = acted["cosign"][0]["endorse_permission"] if acted["cosign"] else None
+    notes = [policies.note(h) for h in acted["warnings"] + acted["cosign"]]
     others = eligible(kind, exclude=me)
+    if needed > 1 and not others:
+        raise ApprovalError("a policy asks for a co-signature, but nobody else may approve this kind of request", 409)
     prev = semantic.approved_id() if kind == "model_approval" else (semantic.threshold(subject) if kind == "threshold_change" else None)
     try:
         with tx() as c:
-            rid = one(c, "INSERT INTO wf.approval_requests (kind, subject, payload, requested_by, requested_unit, expires_at) "
-                         "VALUES (:k, :s, CAST(:p AS jsonb), :b, :u, now() + make_interval(days => :d)) RETURNING id",
-                      k=kind, s=subject, p=json.dumps(payload), b=me, u=user["unit"], d=pol["ttl_days"])["id"]
+            rid = one(c, "INSERT INTO wf.approval_requests (kind, subject, payload, requested_by, requested_unit, expires_at, approvers_needed, "
+                         "endorse_permission, policy_notes) VALUES (:k, :s, CAST(:p AS jsonb), :b, :u, now() + make_interval(days => :d), :n, :ep, "
+                         "CAST(:pn AS jsonb)) RETURNING id",
+                      k=kind, s=subject, p=json.dumps(payload), b=me, u=user["unit"], d=pol["ttl_days"], n=needed, ep=endorse_perm,
+                      pn=json.dumps(notes))["id"]
             if not others:
                 outcome = _apply(kind, subject, payload, me, _label(user), rid, c)
                 outcome["previous"] = prev
@@ -205,10 +228,11 @@ def submit(kind: str, subject: str, payload: dict, user: dict) -> dict:
             raise ApprovalError("a request for this is already waiting for approval", 409) from e
         raise
     if others:
-        audit.log("approval_request", me, request=rid, kind=kind, subject=subject, waiting_for=len(others))
+        audit.log("approval_request", me, request=rid, kind=kind, subject=subject, waiting_for=len(others),
+                  policies=[n["policy"] for n in notes], cosign=needed > 1)
         from . import notify
         notify.on_approval(rid, kind, subject, me, others)
-        return {"status": "pending", "id": rid, "approvers": len(others)}
+        return {"status": "pending", "id": rid, "approvers": len(others), "policy_notes": notes, "approvers_needed": needed}
     _after(kind, subject, payload, me, me, rid, outcome, True)
     return {"status": "applied", "id": rid, "approvers": 0}
 
@@ -218,6 +242,14 @@ def decide(rid: int, user: dict, approve: bool, note: str = "") -> dict:
     if not approve and len(note) < 5:
         raise ApprovalError("give the reason for rejecting (at least 5 characters)")
     expire_old()
+    if approve:                                            # a risk raised since the request was filed still counts: blocking policies are checked again
+        pend = get(rid)
+        if pend["state"] == "pending":
+            pl = pend["payload"] if isinstance(pend["payload"], dict) else json.loads(pend["payload"])
+            for h in policies.evaluate(f"approval:{pend['kind']}", pend["subject"], _policy_names(pend["kind"], pend["subject"], pl)):
+                if h["mode"] == "block":
+                    policies.record(h, f"approval:{pend['kind']}", pend["subject"], user["username"], {"stage": "decided", "request": rid})
+                    raise ApprovalError(str(policies.PolicyBlocked(h)), 409)
     failure, refused = None, None
     try:
         with tx() as c:
@@ -234,6 +266,13 @@ def decide(rid: int, user: dict, approve: bool, note: str = "") -> dict:
                 refused = (r["kind"], "own_request")
                 raise ApprovalError("a different person must decide a request you filed; you can withdraw it", 403)
             payload = r["payload"] if isinstance(r["payload"], dict) else json.loads(r["payload"])
+            if approve and r["approvers_needed"] > 1:
+                signers = [x["username"] for x in rows(c, "SELECT username FROM wf.approval_endorsements WHERE request_id = :i", i=rid)]
+                if user["username"] in signers:
+                    raise ApprovalError("you co-signed this request; a different person approves it", 403)
+                if len(signers) < r["approvers_needed"] - 1:
+                    raise ApprovalError(f"a policy asks for a co-signature first: someone holding the {r['endorse_permission']} permission "
+                                        "(other than the requester and you) co-signs it", 409)
             if not approve:
                 run(c, "UPDATE wf.approval_requests SET state = 'rejected', decided_by = :b, decided_at = now(), decision_note = :n WHERE id = :i", b=user["username"], n=note, i=rid)
             else:
@@ -279,7 +318,10 @@ def withdraw(rid: int, user: dict) -> dict:
 
 _COLS = (f"r.id, r.kind, r.subject, r.payload, r.state, r.requested_by, r.requested_unit, r.decided_by, r.decision_note, r.self_approved, r.outcome, "
          f"to_char(r.requested_at AT TIME ZONE 'UTC', '{_STAMP}') AS requested_utc, to_char(r.expires_at AT TIME ZONE 'UTC', '{_STAMP}') AS expires_utc, "
-         f"to_char(r.decided_at AT TIME ZONE 'UTC', '{_STAMP}') AS decided_utc, p.approver_permission, p.description")
+         f"to_char(r.decided_at AT TIME ZONE 'UTC', '{_STAMP}') AS decided_utc, p.approver_permission, p.description, "
+         f"r.approvers_needed, r.endorse_permission, r.policy_notes, "
+         f"(SELECT COALESCE(json_agg(json_build_object('username', e.username, 'note', e.note, 'at_utc', to_char(e.at AT TIME ZONE 'UTC', '{_STAMP}')) "
+         f"ORDER BY e.at), '[]'::json) FROM wf.approval_endorsements e WHERE e.request_id = r.id) AS endorsements")
 
 
 def get(rid: int) -> dict:
@@ -296,10 +338,68 @@ def list_requests(user: dict, state: str | None = None, limit: int = 100) -> lis
     mine = auth.perms_of(user["role"])
     with tx() as c:
         rs = rows(c, f"SELECT {_COLS} FROM wf.approval_requests r JOIN wf.approval_policy p ON p.kind = r.kind "
-                     f"WHERE (r.requested_by = :u OR p.approver_permission = ANY(:perms)) AND (CAST(:s AS text) IS NULL OR r.state = :s) ORDER BY r.id DESC LIMIT :n",
+                     f"WHERE (r.requested_by = :u OR p.approver_permission = ANY(:perms) OR r.endorse_permission = ANY(:perms)) "
+                     f"AND (CAST(:s AS text) IS NULL OR r.state = :s) ORDER BY r.id DESC LIMIT :n",
                   u=user["username"], perms=sorted(mine), s=state, n=min(max(limit, 1), 500))
     for r in rs:
         r["can_decide"] = (r["state"] == "pending" and r["requested_by"] != user["username"] and r["approver_permission"] in mine
                            and (r["kind"] != "role_permissions" or auth.is_top(user)))
         r["can_withdraw"] = r["state"] == "pending" and r["requested_by"] == user["username"]
+        signers = [e["username"] for e in (r["endorsements"] or [])]
+        r["can_endorse"] = (r["state"] == "pending" and r["approvers_needed"] > 1 and r["endorse_permission"] in mine
+                            and r["requested_by"] != user["username"] and user["username"] not in signers
+                            and len(signers) < r["approvers_needed"] - 1)
+        if r["can_decide"] and r["approvers_needed"] > 1 and (len(signers) < r["approvers_needed"] - 1 or user["username"] in signers):
+            r["can_decide"] = False
+            r["waiting_for_cosign"] = len(signers) < r["approvers_needed"] - 1
     return rs
+
+
+# ---- policies and co-signatures -------------------------------------------------------------------------------
+
+def _policy_names(kind: str, subject: str, payload: dict) -> list[str]:
+    """What a risk may name for a policy to apply to this request: the subject, and for an agent release the agent itself."""
+    names = [str(subject)]
+    if kind == "agent_version":
+        with tx() as c:
+            v = one(c, "SELECT agent_key FROM agt.agent_versions WHERE id = :i", i=int(subject)) if str(subject).isdigit() else None
+        if v:
+            names.append(v["agent_key"])
+    return names
+
+
+def _policies_on_filing(kind: str, subject: str, payload: dict, me: str) -> dict:
+    try:
+        return policies.enforce(f"approval:{kind}", subject, me, _policy_names(kind, subject, payload), detail={"stage": "filed"})
+    except policies.PolicyBlocked as e:
+        raise ApprovalError(str(e), 409) from e
+
+
+def endorse(rid: int, user: dict, note: str = "") -> dict:
+    """Co-sign a request a policy asked a co-signature for: a holder of the named permission, other than the requester, before the approver."""
+    me = user["username"]
+    with tx() as c:
+        r = one(c, "SELECT * FROM wf.approval_requests WHERE id = :i FOR UPDATE", i=rid)
+        if not r:
+            raise KeyError(rid)
+        if r["state"] != "pending":
+            raise ApprovalError(f"this request is already {r['state']}", 409)
+        if r["approvers_needed"] <= 1:
+            raise ApprovalError("no policy asked for a co-signature on this request", 409)
+        if r["endorse_permission"] not in auth.perms_of(user["role"]):
+            raise ApprovalError(f"a co-signer holds the {r['endorse_permission']} permission", 403)
+        if me == r["requested_by"]:
+            raise ApprovalError("the person who filed a request cannot co-sign it", 403)
+        n = one(c, "SELECT count(*) AS n FROM wf.approval_endorsements WHERE request_id = :i", i=rid)["n"]
+        if one(c, "SELECT 1 FROM wf.approval_endorsements WHERE request_id = :i AND username = :u", i=rid, u=me):
+            raise ApprovalError("you have already co-signed this request", 409)
+        if n >= r["approvers_needed"] - 1:
+            raise ApprovalError("this request has its co-signatures; it waits for the approver", 409)
+        run(c, "INSERT INTO wf.approval_endorsements (request_id, username, note) VALUES (:i, :u, :n)", i=rid, u=me, n=(note or "").strip())
+    audit.log("approval_endorsed", me, request=rid, kind=r["kind"], subject=r["subject"], note=(note or "").strip())
+    try:
+        from . import notify
+        notify.on_approval(rid, r["kind"], r["subject"], r["requested_by"], [x for x in eligible(r["kind"], exclude=r["requested_by"]) if x != me])
+    except Exception:  # noqa: BLE001
+        pass
+    return get(rid)

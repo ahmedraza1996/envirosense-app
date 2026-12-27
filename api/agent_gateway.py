@@ -163,6 +163,8 @@ def registry() -> dict:
         a["versions"] = [v for v in versions if v["agent_key"] == a["key"]][:10]
         a["approved"] = next((v for v in a["versions"] if v["status"] == "approved"), None)
         a["tools"] = [t for t in tools if t["agent_key"] == a["key"]]
+        from . import agent_trust
+        a["trust"] = agent_trust.trust(a["key"])
         a["stats"] = st.get(a["key"], {"runs": 0, "passed": 0, "checks_failed": 0, "failed": 0, "tokens": 0})
         try:
             cur = agent_config.current(a["key"])
@@ -390,10 +392,21 @@ def _approved(key: str) -> bool:
         return bool(one(c, "SELECT 1 AS x FROM agt.agent_versions WHERE agent_key = :k AND status = 'approved'", k=key))
 
 
+def autonomy_allowed(key: str) -> bool:
+    """Policies at the agent_autonomy point (for example a low trust score): a blocking one stops the agent starting by itself, recorded at most
+    once an hour; people can still start it."""
+    from . import agent_trust, policies
+    try:
+        policies.enforce("agent_autonomy", key, "system (policies)", context={"trust": agent_trust.trust(key)}, quiet_minutes=60)
+        return True
+    except policies.PolicyBlocked:
+        return False
+
+
 def investigate_new_incident(incident: dict) -> dict | None:
     """Started by the monitoring when it opens an incident: only when its configuration wakes it on incidents, its approved version is running
     and agents may run."""
-    if not agent_config.wake("incident_investigator").get("on_incident", False):
+    if not agent_config.wake("incident_investigator").get("on_incident", False) or not autonomy_allowed("incident_investigator"):
         return None
     try:
         return start("incident_investigator", {"incident_id": incident["id"]}, SYSTEM, trigger="incident")
@@ -413,7 +426,7 @@ def wake_on_signals() -> dict | None:
         recent = one(c, "SELECT 1 AS x FROM agt.runs WHERE agent_key = 'risk_identifier' AND subject->>'skill' = 'identify_from_signals' "
                         "AND started_at > now() - make_interval(mins => :m)", m=int(w.get("interval_minutes", 60)))
     n = sum(SEV_ORDER.get(x, 0) >= floor for x in sev)
-    if recent or n < int(w.get("min_signals", 1)) or agent_ledger.may_run("risk_identifier"):
+    if recent or n < int(w.get("min_signals", 1)) or agent_ledger.may_run("risk_identifier") or not autonomy_allowed("risk_identifier"):
         return None
     try:
         return start("risk_identifier", {"skill": "identify_from_signals", "min_severity": w.get("min_severity", "low")}, RISK_SYSTEM, trigger="signal")
@@ -424,7 +437,8 @@ def wake_on_signals() -> dict | None:
 def wake_on_change(approval_id: int, kind: str) -> dict | None:
     """Called when an approved change is applied: a pre-mortem by the risk identifier, for the kinds its configuration lists."""
     w = agent_config.wake("risk_identifier")
-    if kind not in (w.get("on_change") or []) or not agent_config.skill_on("risk_identifier", "review_change") or not _approved("risk_identifier"):
+    if kind not in (w.get("on_change") or []) or not agent_config.skill_on("risk_identifier", "review_change") or not _approved("risk_identifier") \
+            or not autonomy_allowed("risk_identifier"):
         return None
     try:
         return start("risk_identifier", {"skill": "review_change", "approval_id": int(approval_id)}, RISK_SYSTEM, trigger="change")

@@ -104,6 +104,9 @@ function AgentCard({ a, me, onChange }: { a: AgentInfo; me: User; onChange: () =
           <span className="kpi-sub">{running?.status === "approved" ? "is the approved version" : "differs from the approved version"}</span></div>
         <div className="kpi"><span className="kpi-label">Runs</span><strong>{a.stats.runs}</strong><span className="kpi-sub">{a.stats.passed} passed checks · {a.stats.checks_failed} refused · {a.stats.failed} failed</span></div>
         <div className="kpi"><span className="kpi-label">Tokens</span><strong>{a.stats.tokens.toLocaleString()}</strong><span className="kpi-sub">all runs</span></div>
+        <div className="kpi" title="0.6 × share of runs that passed every check + 0.4 × share of outputs people kept, minus 0.1 per tool call refused; over its last 30 runs in real use. A policy stops an agent starting by itself while its score is low.">
+          <span className="kpi-label">Trust score</span><strong>{a.trust?.score == null ? "–" : a.trust.score.toFixed(2)}</strong>
+          <span className="kpi-sub">{!a.trust || a.trust.runs === 0 ? "no runs in real use yet" : `${a.trust.runs} runs · ${Math.round((a.trust.passed ?? 0) * 100)}% passed${a.trust.accepted == null ? "" : ` · ${Math.round(a.trust.accepted * 100)}% kept`}${a.trust.refused ? ` · ${a.trust.refused} refused calls` : ""}`}</span></div>
       </div>
       <details className="who-defines">
         <summary>Who defines this agent, and how it gets here</summary>

@@ -354,6 +354,17 @@ def _cached_context(aid):
     return json.loads(p.read_text()) if p.exists() else None
 
 
+def _export_policy(aid: str, kind: str) -> dict:
+    """Policies at the export point: a blocking one refuses the download (409); a warning is recorded and sent back in a header."""
+    from . import policies
+    try:
+        res = policies.enforce("export", aid, auth.actor(), detail={"kind": kind})
+    except policies.PolicyBlocked as e:
+        raise HTTPException(409, str(e))
+    msgs = [w["message"] for w in res["warnings"]]
+    return {"X-EnviroSense-Policy": " | ".join(msgs).encode("ascii", "ignore").decode()[:900]} if msgs else {}
+
+
 @app.get("/api/assessments/{aid}/export.geojson")
 def export_geojson(aid: str, layer: str = "alerts", include: str | None = None):
     """Alerts (default) or detected structures as GeoJSON (EPSG:4326). include = comma-separated review statuses;
@@ -366,9 +377,10 @@ def export_geojson(aid: str, layer: str = "alerts", include: str | None = None):
                 else reviews.structures_geojson(rec))
     except reviews.ReviewError as e:
         raise HTTPException(400, str(e))
+    pol = _export_policy(aid, f"{layer}.geojson")
     audit.log("export", auth.actor(), aid, kind=f"{layer}.geojson", include=include)
     return JSONResponse(data, media_type="application/geo+json",
-                        headers={"Content-Disposition": f'attachment; filename="{layer}_{aid}.geojson"'})
+                        headers={"Content-Disposition": f'attachment; filename="{layer}_{aid}.geojson"', **pol})
 
 
 @app.get("/api/assessments/{aid}/export.csv", response_class=PlainTextResponse)
@@ -378,8 +390,9 @@ def export_csv(aid: str, include: str | None = None):
         text = reviews.alerts_csv(rec, reviews.load(aid), _include(include), _cached_context(aid))
     except reviews.ReviewError as e:
         raise HTTPException(400, str(e))
+    pol = _export_policy(aid, "alerts.csv")
     audit.log("export", auth.actor(), aid, kind="alerts.csv", include=include)
-    return PlainTextResponse(text, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="alerts_{aid}.csv"'})
+    return PlainTextResponse(text, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="alerts_{aid}.csv"', **pol})
 
 
 @app.get("/api/assessments/{aid}/context")
@@ -674,6 +687,7 @@ def report_or_404(fn, aid, fmt=None):
     """Reports need the export permission (route policy) and stay inside the caller's unit tree; every download is in the audit log (control E1)."""
     stored(aid)
     if fmt:
+        _export_policy(aid, f"report.{fmt}")
         audit.log("export", auth.actor(), aid, kind=f"report.{fmt}")
     try:
         return fn(aid)
