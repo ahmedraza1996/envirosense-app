@@ -25,7 +25,7 @@ export const NAV: NavItem[] = [
   { id: "compliance", label: "Compliance", icon: ShieldCheck, group: "Governance", show: (u) => can(u, "audit") },
   { id: "registry", label: "Model registry", icon: Cpu, group: "Governance", show: oversee },
   { id: "training", label: "Training", icon: FlaskConical, group: "Governance", show: oversee },
-  { id: "thresholds", label: "Thresholds", icon: SlidersHorizontal, group: "Governance", show: oversee },
+  { id: "thresholds", label: "Settings", icon: SlidersHorizontal, group: "Governance", show: oversee },
   { id: "monitoring", label: "Monitoring", icon: Activity, group: "Governance", show: (u) => oversee(u) || can(u, "approve") },
   { id: "incidents", label: "Incidents", icon: ShieldAlert, group: "Governance", show: () => true },
   { id: "data", label: "Data register", icon: Database, group: "Governance", show: (u) => can(u, "audit") },
@@ -69,7 +69,7 @@ export const HUBS: Hub[] = [
 export function hubsFor(u: User) {
   const ok = new Set(sectionsFor(u).map((n) => n.id));
   return HUBS.map((h) => ({ ...h, tabs: h.tabs.filter(([s]) => ok.has(s)) })).filter((h) => h.tabs.length)
-    .map((h) => ({ ...h, label: h.tabs.length === 1 && h.id !== "home" ? h.tabs[0][1] : h.label }));
+    .map((h) => ({ ...h, label: h.tabs.length === 1 && h.id !== "home" ? NAV.find((n) => n.id === h.tabs[0][0])?.label ?? h.label : h.label }));
 }
 
 export default function AppShell({ user, onUser, onSignOut, section, onSection, crumb, children }: {

@@ -6,6 +6,9 @@ A demo script. For each of the eight demo accounts: what the account is for, the
 - **Password for every demo account:** `abc12345`. The accounts are listed on the sign-in page; clicking one fills in the username.
 - **To switch account:** account menu (your name, top right) → **Sign out**, then pick the next account.
 - The menu on the left is built from each account's permissions, so each account sees different screens.
+- **Every account lands on My work:** what is waiting for that person now, most urgent first, each with one button to the page that handles it, and under it the few jobs the role exists for. Start each account's demo there.
+- **The menu is grouped by job:** My work, Assessments, Events, Model check, Incidents, then Oversight, Risk, Models, Agents, Records and People. Pages that belong together are tabs at the top of one entry, written here as *Entry → Tab* (for example **Risk → To decide**).
+- Each page has one line saying what you do there; **+ How this works** under it opens the detail.
 
 ---
 
@@ -117,7 +120,7 @@ The same role and rights as analyst 1, in the same team. Use it to show two anal
 
 ## 3. `nda.officer`: Approving officer, National
 
-The person who signs off. When an analyst proposes an alert, the bell rings for this officer. They open it, check the evidence, and **Confirm** it or **Return it to draft**. On confirmation, the responders are emailed the location, the damaged area, the number of buildings and the limits of use. The system refuses if the person who proposed the alert tries to confirm it. As the national officer, they see every unit's work: national, Punjab, Sindh and Karachi. They can also export a **Situation report**, ask the AI for a report draft with **Draft with AI** (once an administrator has released the agent), retract a confirmed alert, handle incidents, and watch **Monitoring**.
+The person who signs off. When an analyst proposes an alert, the bell rings for this officer. They open it, check the evidence, and **Confirm** it or **Return it to draft**. On confirmation, the responders are emailed the location, the damaged area, the number of buildings and the limits of use. The system refuses if the person who proposed the alert tries to confirm it. As the national officer, they see every unit's work: national, Punjab, Sindh and Karachi. They can also export a **Situation report**, ask the AI for a report draft with **Draft with AI** (once an administrator has released the agent), retract a confirmed alert, handle incidents, and watch **Oversight → Monitoring**.
 
 ### Flow 3.1: Confirm a proposed alert
 
@@ -170,7 +173,7 @@ Needs the report drafter released first (Flow 6.3 and 7.1).
 
 ### Flow 3.7: Watch the model in use
 
-1. **Monitoring** (left menu) → **Live precision**, **Abstained (30 days)**, unusual uploads and **Possible rubber stamps**.
+1. **Oversight → Monitoring** (left menu) → **Live precision**, **Abstained (30 days)**, unusual uploads and **Possible rubber stamps**.
 2. **Possible rubber stamps** lists confirmations made in under a few seconds or without opening the evidence, per reviewer. When at least 10 confirmations are measured and more than half look like this, an incident opens.
 
 **Governance shown:** the system watches its own use after release, including over-trusting reviewers (M1, M2, H3).
@@ -193,7 +196,7 @@ The same rights as the national officer, but only for Sindh and the units below 
 1. When a Karachi proposal waits more than 4 hours without a decision, the scheduler sends it to the officers one unit up: Sindh.
 2. **Bell** → the reminder → open the assessment and decide.
 
-**Governance shown:** nothing waits forever; the deadlines are versioned settings on **Thresholds**, not hidden in code.
+**Governance shown:** nothing waits forever; the deadlines are versioned settings on **Oversight → Settings**, not hidden in code.
 
 ---
 
@@ -222,8 +225,8 @@ Runs the system, but has **no access to imagery or alerts**. That separation of 
 
 ### Flow 6.2: Add a team and a person
 
-1. **Units** → **Add unit** → **Name** "Hyderabad team", **Reports to** "Sindh" → save.
-2. **Users** → **Add user** → **Username**, **Full name**, **Role** "Analyst", **Unit** "Hyderabad team" → **Create user**.
+1. **People → Units** → **Add unit** → **Name** "Hyderabad team", **Reports to** "Sindh" → save.
+2. **People → Users** → **Add user** → **Username**, **Full name**, **Role** "Analyst", **Unit** "Hyderabad team" → **Create user**.
 3. The **Temporary password** is shown once. The new person must choose their own password at first sign-in.
 4. Same page: search the user, **Edit** to change role or unit, **Reset password**, or untick **Account is active** to disable them.
 
@@ -231,25 +234,25 @@ Runs the system, but has **no access to imagery or alerts**. That separation of 
 
 ### Flow 6.3: Create a custom role
 
-1. **Roles** → **Create role** → **Name**, **Key**, **Based on** (an existing role, or **Nothing (start empty)**), **Description** → tick the permissions → **Create role**.
+1. **People → Roles** → **Create role** → **Name**, **Key**, **Based on** (an existing role, or **Nothing (start empty)**), **Description** → tick the permissions → **Create role**.
 2. Try a role that both manages users and sees imagery: the message "A role cannot hold both…" refuses it.
-3. To change a custom role's permissions later: **Set the permissions of role …** → **Reason for the change** → **Submit change**. It waits on **Approvals** for `nda.admin`.
+3. To change a custom role's permissions later: **Set the permissions of role …** → **Reason for the change** → **Submit change**. It waits on **My work → Approvals** for `nda.admin`.
 
 **Governance shown:** the four built-in roles are fixed; conflicting permissions are refused by the database (F2); permission changes need a second administrator.
 
 ### Flow 6.4: Request a model release
 
-1. **Model registry** → select a candidate → read its **Release gate**: each criterion, its pass mark and the measured value.
+1. **Models → Registry** → select a candidate → read its **Release gate**: each criterion, its pass mark and the measured value.
 2. **Request approval** → **Reason (required)** → submit. If the gate is closed, a **Written exception** of at least 20 characters is also required.
-3. The request waits on **Approvals** for a second administrator. `nda.admin` is notified.
+3. The request waits on **My work → Approvals** for a second administrator. `nda.admin` is notified.
 
 **Governance shown:** a model goes live only against criteria fixed before evaluation, and only with two people (R1, R2).
 
 ### Flow 6.5: Change a threshold
 
-1. **Thresholds** → pick a setting (for example the precision floor or the reminder hours) → **Change**.
+1. **Oversight → Settings** → pick a setting (for example the precision floor or the reminder hours) → **Change**.
 2. **New value** (must be inside its allowed range) → **Reason for the change** → **Submit change**.
-3. It waits on **Approvals**. The old value stays in the history; every alert records which version it used.
+3. It waits on **My work → Approvals**. The old value stays in the history; every alert records which version it used.
 
 **Governance shown:** no setting is changed quietly; every version is kept (A2).
 
@@ -263,14 +266,14 @@ Runs the system, but has **no access to imagery or alerts**. That separation of 
 
 ### Flow 6.7: Quarterly access review
 
-1. **Access review** → for each account: **Still needed** or **Disable**.
+1. **People → Access review** → for each account: **Still needed** or **Disable**.
 2. Try to review your own account: it's refused ("someone else must review your own account").
 
 **Governance shown:** unused access is removed on a schedule (F5).
 
 ### Flow 6.8: Edit a risk
 
-1. **Risk register** → click a risk → **Edit** → change **Likelihood (1 to 5)**, **Severity (1 to 5)**, **Owner**, **Status** or **Next review** → **Reason** (required) → **Save**.
+1. **Risk → Register** → click a risk → **Edit** → change **Likelihood (1 to 5)**, **Severity (1 to 5)**, **Owner**, **Status** or **Next review** → **Reason** (required) → **Save**.
 2. The score (likelihood × severity) is calculated by the database; the old and new values go to the audit log.
 
 **Governance shown:** risks are owned, scored and reviewed by date (G2).
@@ -279,26 +282,26 @@ Runs the system, but has **no access to imagery or alerts**. That separation of 
 
 Risks are found while the system runs, not only written by hand: a sensor watches part of the system, and what it watches is configuration.
 
-1. **Sensors** → **Add sensor**. Name: "Approval decided in under 30 seconds". What it watches: **An event in the audit log** → **An approval request was decided**.
-2. **Add a condition**: `seconds_to_decide` under `30`. Kind: **Regulatory**, **Cannot prove human oversight**. Component: **Approvals**.
+1. **Risk → Sensors** → **Add sensor**. Name: "Approval decided in under 30 seconds". What it watches: **An event in the audit log** → **An approval request was decided**.
+2. **Add a condition**: `seconds_to_decide` under `30`. Kind: **Regulatory**, **Cannot prove human oversight**. Component: **My work → Approvals**.
 3. Read the **In plain words** line, press **Test this rule** (it records nothing), give a reason → **Request approval**.
-4. Sign in as `nda.admin` → **Approvals** → approve the sensor. Only now does it run.
-5. Stage a quick approval (one administrator requests a threshold change, the other approves it within half a minute), then **Signals** → **Run sensors now**.
+4. Sign in as `nda.admin` → **My work → Approvals** → approve the sensor. Only now does it run.
+5. Stage a quick approval (one administrator requests a threshold change, the other approves it within half a minute), then **Risk → Signals** → **Run sensors now**.
 6. A **medium Regulatory signal** appears with its evidence: the audit entry, who asked, who approved, how many seconds it took.
 
 **Governance shown:** what counts as a risk is configuration a second risk owner approves (no code change); every trip is evidence from the hash-chained audit log.
 
 ### Flow 6.10: Turn a signal into a risk, or dismiss it
 
-1. **Signals** → open signal → **Evidence**.
+1. **Risk → Signals** → open signal → **Evidence**.
 2. **Propose risk** → write the risk ("Because of …, … may happen, leading to …"), choose likelihood and severity (the score band and what it requires show at once) → **File the proposal**. Or **Not a risk** with a reason.
-3. **Risk register** → the proposal waits under **Proposals waiting for a risk owner**, marked "from signal #N". You cannot accept your own proposal: `nda.admin` accepts it, and the risk enters the register with its A.R.I.S.E. category and component.
+3. **Risk → Register** → the proposal waits under **Proposals waiting for a risk owner**, marked "from signal #N". You cannot accept your own proposal: `nda.admin` accepts it, and the risk enters the register with its A.R.I.S.E. category and component.
 
 **Governance shown:** a signal becomes a risk only by a person's decision, decided by a second risk owner; a dismissal keeps its reason.
 
 ### Flow 6.11: Change the risk framework
 
-1. **Risk framework**: the A.R.I.S.E. kinds of risk with their sub-categories, the components, the 1 to 5 scales and the appetite bands, with how many risks and sensors use each.
+1. **Risk → Framework**: the A.R.I.S.E. kinds of risk with their sub-categories, the components, the 1 to 5 scales and the appetite bands, with how many risks and sensors use each.
 2. **Propose a change** → for example add a component, or move the medium band to start at 6 → reason → **Request approval**.
 3. `nda.admin` approves it; the **Versions** table shows version 2, and the risk matrix and its legend follow the new bands. Removing a category a sensor still uses is refused.
 
@@ -308,10 +311,10 @@ Risks are found while the system runs, not only written by hand: a sensor watche
 
 The risk identifier agent reads the open signals, the register and the framework, asks the risk assessor agent for scores over A2A, and drafts proposals. It runs by itself on new signals and after approved changes (once two administrators have released it), or on request.
 
-1. **Risk triage** → **Find risks in the open signals** (or choose a component → **Scan**). The agent run opens on **Agent runs**: every tool call, the delegated assessor run, every number checked against the records.
-2. Back on **Risk triage**, each proposal is a **qualification card**: the risk ("Because …, … may happen, leading to …"), the evidence, beyond normal variation?, whom the harm reaches, risks already covering it, the identifier's and the assessor's scores, links.
+1. **Risk → To decide** → **Find risks in the open signals** (or choose a component → **Scan**). The agent run opens on **Agents → Runs**: every tool call, the delegated assessor run, every number checked against the records.
+2. Back on **Risk → To decide**, each proposal is a **qualification card**: the risk ("Because …, … may happen, leading to …"), the evidence, beyond normal variation?, whom the harm reaches, risks already covering it, the identifier's and the assessor's scores, links.
 3. **Decide** → choose **Add a new risk**, **Add a cause to an existing risk**, **Re-score an existing risk** or **Not a risk**, adjust the fields, add a note → **Decide**. Or **Send back** with a reason: the signals reopen.
-4. **Risk register** → the new risk shows origin "agent", its A.R.I.S.E. kind, component and links.
+4. **Risk → Register** → the new risk shows origin "agent", its A.R.I.S.E. kind, component and links.
 
 **Governance shown:** an AI agent finds and argues for risks with checked evidence; it can never write to the register. A person decides each proposal, and never one they filed themselves.
 
@@ -319,17 +322,17 @@ The risk identifier agent reads the open signals, the register and the framework
 
 1. **Agents** → an agent's card → **Configuration**: which skills are on, what starts it without a person, its limits.
 2. **Change** → for example switch off **Scan a component**, or wake the identifier only on high signals → reason → **Request approval**.
-3. `nda.admin` approves it on **Approvals** (worded "Change the configuration of agent …" with the list of changes). A switched-off skill is then refused, and the decision log has the entry.
+3. `nda.admin` approves it on **My work → Approvals** (worded "Change the configuration of agent …" with the list of changes). A switched-off skill is then refused, and the decision log has the entry.
 
 **Governance shown:** what an agent may do is configuration with two-person control; raising its limits or changing its instructions is a new version that must be evaluated and released.
 
 ### Flow 6.14: A live risk blocks a model release (policies)
 
-1. **Risk register** → **Add risk**: kind **Algorithm**, likelihood 4, severity 4 (High), and name the model in the text, for example "Because `unet_paired_ext` was trained on few flood tiles, it may miss flooded buildings". A second risk owner accepts it.
-2. **Model registry** → ask to make `unet_paired_ext` the default. It is refused: "Refused by policy ‘No model release while a high Algorithm risk names the model’ … R…".
-3. **Policies** → **When policies acted** shows the block with the risk behind it; **Audit log** has `policy_blocked`.
-4. Re-score the risk to Medium in triage (or close it) and ask again: now the release goes through, and while a medium model-release risk is open the request asks for an auditor's **co-signature**: sign in as `nda.auditor` → **Approvals** → **Co-sign**, then `nda.admin` approves.
-5. **Policies** → **Change** a policy (for example make the export warning a block) → **What would it act on now?** → reason → **Request approval**; a second risk owner approves it.
+1. **Risk → Register** → **Add risk**: kind **Algorithm**, likelihood 4, severity 4 (High), and name the model in the text, for example "Because `unet_paired_ext` was trained on few flood tiles, it may miss flooded buildings". A second risk owner accepts it.
+2. **Models → Registry** → ask to make `unet_paired_ext` the default. It is refused: "Refused by policy ‘No model release while a high Algorithm risk names the model’ … R…".
+3. **Risk → Policies** → **When policies acted** shows the block with the risk behind it; **Records → Audit log** has `policy_blocked`.
+4. Re-score the risk to Medium in triage (or close it) and ask again: now the release goes through, and while a medium model-release risk is open the request asks for an auditor's **co-signature**: sign in as `nda.auditor` → **My work → Approvals** → **Co-sign**, then `nda.admin` approves.
+5. **Risk → Policies** → **Change** a policy (for example make the export warning a block) → **What would it act on now?** → reason → **Request approval**; a second risk owner approves it.
 
 **Governance shown:** risk is not just recorded, it changes what people may do: block, warn or co-sign, configured as versioned policies with two-person control, every action recorded. Agents earn their autonomy through a trust score.
 
@@ -337,11 +340,11 @@ The risk identifier agent reads the open signals, the register and the framework
 
 ### Flow 6.15: Bring in training data and train a model (two people)
 
-1. **Training** → **Datasets**: read **How to organise a dataset** (the folder layout the training script reads; also in `app/docs/training_data.md`).
+1. **Models → Training** → **Datasets**: read **How to organise a dataset** (the folder layout the training script reads; also in `app/docs/training_data.md`).
 2. **Register dataset**: a folder inside `data/` on the server (for example `data/xbd`) or **Upload an archive** (.zip / .tar.gz). The files are checked against the layout and fingerprinted (manifest).
-3. **Write datasheet** (composition, collection, uses, limits), then **Request approval**. Sign in as `nda.admin` → **Approvals** → approve. The person who registered it cannot.
+3. **Write datasheet** (composition, collection, uses, limits), then **Request approval**. Sign in as `nda.admin` → **My work → Approvals** → approve. The person who registered it cannot.
 4. **Training runs** → **Request a run**: recipe *Siamese U-Net*, the approved dataset, base run `S_r34_paired_mis`, **Epochs** 2, **Steps per epoch** 300 (a short run on a subset). `nda.admin` approves.
-5. The **runner** starts it when a GPU has room (at most 60% of one); open the run for its epoch curves and log. When it finishes it is scored on test and hold and appears in the **Model registry** as a candidate; releasing it is a separate two-person approval.
+5. The **runner** starts it when a GPU has room (at most 60% of one); open the run for its epoch curves and log. When it finishes it is scored on test and hold and appears in the **Models → Registry** as a candidate; releasing it is a separate two-person approval.
 6. **Build from reviewed alerts** exports every confirmed, dismissed or retracted alert as a feedback dataset: for checking the model, refused for training.
 
 **Governance shown:** no data and no training without a second person; the data's rights and datasheet travel with the approval; a changed file takes a dataset out of use; training is capped and logged; the training sensors watch for a failed run, a validation drop or a weak candidate.
@@ -350,10 +353,10 @@ The risk identifier agent reads the open signals, the register and the framework
 
 The VM already has real signals the sensors raised by themselves: **Weak candidate** (the 2-epoch demo model scores 0.598 against the approved model's 0.625) and **Disk low** (the server's disk is over 90% full).
 
-1. **Signals** → each open signal shows the sensor, the reading against its limit, when it was first and last seen and how often.
+1. **Risk → Signals** → each open signal shows the sensor, the reading against its limit, when it was first and last seen and how often.
 2. On **Weak candidate**: **Evidence** shows the readings; **Propose risk** → a new risk (kind **Algorithm**, component **Model release**) with its statement ("Because a newly trained model can score below the approved one, it may be released by mistake, leading to worse alerts") and owner → **File the proposal**.
-3. Sign in as `nda.admin` → **Risk triage** → the proposal's qualification card → **Decide** → **Add a new risk** (or **Add a cause** to an existing model-release risk) → note → **Decide**. `admin` cannot decide it, because `admin` filed it.
-4. **Risk register** → the new risk shows origin "signal" and links back to the signal. **Disk low** can be handled the same way as an Infrastructure risk, or closed with **Not a risk** and a reason.
+3. Sign in as `nda.admin` → **Risk → To decide** → the proposal's qualification card → **Decide** → **Add a new risk** (or **Add a cause** to an existing model-release risk) → note → **Decide**. `admin` cannot decide it, because `admin` filed it.
+4. **Risk → Register** → the new risk shows origin "signal" and links back to the signal. **Disk low** can be handled the same way as an Infrastructure risk, or closed with **Not a risk** and a reason.
 
 **Governance shown:** risks come from what the system measures, not only from a list written at design time; the person who raises a risk never decides it.
 
@@ -361,7 +364,7 @@ The VM already has real signals the sensors raised by themselves: **Weak candida
 
 Needs the risk identifier and risk assessor released (Flows 6.6 and 7.1, once for each agent).
 
-1. **Risk triage** → **Find risks in the open signals**. The run opens on **Agent runs**: the tools the identifier called, the risk assessor run it asked over A2A (the application always asks it, even if the model forgets), and every number checked against the records.
+1. **Risk → To decide** → **Find risks in the open signals**. The run opens on **Agents → Runs**: the tools the identifier called, the risk assessor run it asked over A2A (the application always asks it, even if the model forgets), and every number checked against the records.
 2. When its checks pass, its proposals appear in triage with both agents' scores. Decide one as in Flow 6.16.
 
 **Governance shown:** AI agents look for risks and argue them with checked evidence; they cannot write to the register, and a person decides every proposal.
@@ -370,7 +373,7 @@ Needs the risk identifier and risk assessor released (Flows 6.6 and 7.1, once fo
 
 The 20 risks of the initial assessment were written by hand at design time. The risk identifier re-checks them, six at a time.
 
-1. **Risk triage** → **Review the initial risks against the evidence (R01 … R06)**. Next to it: how many of the 20 were reviewed in the last 30 days.
+1. **Risk → To decide** → **Review the initial risks against the evidence (R01 … R06)**. Next to it: how many of the 20 were reviewed in the last 30 days.
 2. The identifier reads each risk and the evidence that bears on it (its sensors, incidents, live precision, drift). A risk the evidence still supports gets nothing; one it no longer supports gets a **re-score** proposal in triage.
 3. Press again for the next six. A risk owner decides each proposal.
 
@@ -380,20 +383,20 @@ The 20 risks of the initial assessment were written by hand at design time. The 
 
 Nothing to press: every 5 minutes the scheduler checks each risk's sensors (the sensors behind the proposals people accepted for it).
 
-1. A risk whose sensors tripped **3 times in 30 days** gets a proposal to **raise** its likelihood; one whose sensors were quiet for **90 days**, with nobody changing it, gets a proposal to **lower** it. Both limits are on **Thresholds** (`risk_rescore_trips`, `risk_quiet_days`) and change only with a second administrator.
-2. The proposals appear in **Risk triage** from "system (risk watch)"; a risk owner accepts or rejects each.
+1. A risk whose sensors tripped **3 times in 30 days** gets a proposal to **raise** its likelihood; one whose sensors were quiet for **90 days**, with nobody changing it, gets a proposal to **lower** it. Both limits are on **Oversight → Settings** (`risk_rescore_trips`, `risk_quiet_days`) and change only with a second administrator.
+2. The proposals appear in **Risk → To decide** from "system (risk watch)"; a risk owner accepts or rejects each.
 
 **Governance shown:** key risk indicators keep the register current; the system proposes, a person decides.
 
 ### Flow 6.20: Policies that tell, close and watch behaviour
 
-1. **Policies** → the four new kinds, each with **What would it act on now?**:
+1. **Risk → Policies** → the four new kinds, each with **What would it act on now?**:
    - **Notify**: a training run requested while a medium Algorithm risk on training is open goes ahead, and the risk owners are told (bell and email).
    - **Close an action**: uploads pause while a high Infrastructure risk on image intake is live (for example storage failing). Sign-in, approvals, governance and notifications can never be closed, so no policy can lock out the administrators.
    - **Agent tools**: the tools that read people's decisions close for every agent while a high Security risk on the agents is live.
    - **Approver behaviour**: an approver who decided at least 5 requests in 30 days, most of them within 30 seconds of filing, needs an auditor's co-signature on the next one.
-2. To show the last one live: as `nda.admin`, approve five quick requests (for example threshold changes `admin` files), each within 30 seconds. The sixth says it waits for a co-signature; sign in as `nda.auditor` → **Approvals** → **Co-sign**, then `nda.admin` approves.
-3. **Policies** → **When policies acted** lists every block, warning, co-signature and notice, with the risk or behaviour behind it.
+2. To show the last one live: as `nda.admin`, approve five quick requests (for example threshold changes `admin` files), each within 30 seconds. The sixth says it waits for a co-signature; sign in as `nda.auditor` → **My work → Approvals** → **Co-sign**, then `nda.admin` approves.
+3. **Risk → Policies** → **When policies acted** lists every block, warning, co-signature and notice, with the risk or behaviour behind it.
 
 **Governance shown:** governance reacts to risk and to how people behave, not only to who they are; every policy is versioned and changed by two people.
 
@@ -401,26 +404,26 @@ Nothing to press: every 5 minutes the scheduler checks each risk's sensors (the 
 
 ## 7. `nda.admin`: System administrator, National (the second administrator)
 
-The second administrator, and the four-eyes rule in action. Whatever `admin` files arrives here as **Approval needed**, in the bell and by email. They open **Approvals** and approve or reject it. The database refuses if the person who filed a request tries to approve it, so a release, a threshold change or a role change always takes two different people. Otherwise it has the same rights as `admin`.
+The second administrator, and the four-eyes rule in action. Whatever `admin` files arrives here as **Approval needed**, in the bell and by email. They open **My work → Approvals** and approve or reject it. The database refuses if the person who filed a request tries to approve it, so a release, a threshold change or a role change always takes two different people. Otherwise it has the same rights as `admin`.
 
 ### Flow 7.1: Approve a request
 
 1. Sign in as `nda.admin`. **Bell** → "Approval needed".
-2. **Approvals** → the request is listed as **Waiting**, with who asked and why → **Approve** → optional **Note** → **Approve and apply**.
+2. **My work → Approvals** → the request is listed as **Waiting**, with who asked and why → **Approve** → optional **Note** → **Approve and apply**.
 3. The change takes effect; a decision record names both people.
 
 **Governance shown:** two people for every release and setting change (R2, G4).
 
 ### Flow 7.2: Show that you can't approve your own request
 
-1. As `admin`, open **Approvals**: your own waiting request shows **Not yours to decide**.
+1. As `admin`, open **My work → Approvals**: your own waiting request shows **Not yours to decide**.
 2. You can only **Withdraw** it.
 
 **Governance shown:** the rule is held by the database, not only by the screen.
 
 ### Flow 7.3: Reject a request
 
-1. **Approvals** → **Reject** → **Reason (required)** → confirm.
+1. **My work → Approvals** → **Reject** → **Reason (required)** → confirm.
 2. The requester is told, and nothing changes.
 
 **Governance shown:** a rejection is recorded with its reason, just like an approval.
@@ -433,7 +436,7 @@ The independent checker. Can read everything about how the system is governed, b
 
 ### Flow 8.1: Check compliance from evidence
 
-1. Sign in as `nda.auditor` → **Compliance** → **Run checks**.
+1. Sign in as `nda.auditor` → **Oversight → Compliance** → **Run checks**.
 2. Each of the 66 controls shows **met**, **partly met** or **not met**, with its evidence: a test, a live database check, a document or a dated record.
 3. Click a framework (EU AI Act, NIST AI RMF, ISO/IEC 42001…) to see the controls that carry it.
 4. **Technical file** downloads the full file, generated from the records.
@@ -442,29 +445,29 @@ The independent checker. Can read everything about how the system is governed, b
 
 ### Flow 8.2: Verify the audit log
 
-1. **Audit log** → find the review, confirmation and approval from the earlier flows, each with who, role, unit and time.
+1. **Records → Audit log** → find the review, confirmation and approval from the earlier flows, each with who, role, unit and time.
 2. **Verify chain** → the hash chain is intact. A broken chain would show **Chain broken** and open a serious incident.
 
 **Governance shown:** a record nobody can edit or delete, not even the app itself (F3).
 
 ### Flow 8.3: Review the registers
 
-1. **Risk register** → the risk matrix (likelihood across, severity up, coloured by the appetite bands), each risk's origin (initial, signal, agent, person, system), controls, owner and next review.
-2. **Data register** → each upload's **Source and licence**, **Right confirmed by**, **Metadata removed** and **Delete after**.
-3. **Decision log** → every approval with **Decided by** and **Approved by**.
-4. **Model registry** and **Thresholds** → the approved model and every threshold version.
+1. **Risk → Register** → the risk matrix (likelihood across, severity up, coloured by the appetite bands), each risk's origin (initial, signal, agent, person, system), controls, owner and next review.
+2. **Records → Data** → each upload's **Source and licence**, **Right confirmed by**, **Metadata removed** and **Delete after**.
+3. **Records → Decisions** → every approval with **Decided by** and **Approved by**.
+4. **Models → Registry** and **Oversight → Settings** → the approved model and every threshold version.
 
 **Governance shown:** risks, data, decisions and settings are all on the record (G2, G4, R1, A2).
 
 ### Flow 8.4: Review AI agent runs
 
-1. **Agent runs** → open a run → its steps, the tools called, the **Numbers checked**, the tokens and the person's decision.
+1. **Agents → Runs** → open a run → its steps, the tools called, the **Numbers checked**, the tokens and the person's decision.
 
 **Governance shown:** every AI output can be traced to its inputs and to the person who accepted it.
 
 ### Flow 8.5: Check notifications and run monitoring
 
-1. **Notifications** → **Sent emails**: every email, to whom and when. **Who is told what** lists the rules.
+1. **Records → Emails** → **Sent emails**: every email, to whom and when. **Who is told what** lists the rules.
 2. **Run checks now** forces the monitoring check; any problem found opens an incident and notifies its managers.
 
 **Governance shown:** the alerts and escalations are themselves recorded and can be checked.
@@ -473,16 +476,16 @@ The independent checker. Can read everything about how the system is governed, b
 
 Needs the audit assistant released first (as in Flow 6.6 and 7.1).
 
-1. **Compliance** → **Prepare internal audit with AI**.
+1. **Oversight → Compliance** → **Prepare internal audit with AI**.
 2. The audit assistant drafts the quarterly audit from the controls and records; the auditor reads it and signs.
 
 **Governance shown:** internal audit every 3 months; the agent drafts, a person signs (G8).
 
 ### Flow 8.7: Read the risk engine and its measured gains
 
-1. **Risk triage** → **Measured gains of the risk engine**: risks found beyond the initial 20, signals and how many became proposals, share of proposals accepted, hours from a signal to a decision, how often a policy acted, tokens per accepted agent proposal. All read live from the records.
-2. **Signals**, **Sensors**, **Policies** and **Risk framework**: read only. Each sensor shows what it measures, its limit and when it last tripped; each policy its versions and every time it acted.
-3. **Approvals** → **Co-sign** a request a policy sent for an auditor's co-signature (Flow 6.20).
+1. **Risk → To decide** → **Measured gains of the risk engine**: risks found beyond the initial 20, signals and how many became proposals, share of proposals accepted, hours from a signal to a decision, how often a policy acted, tokens per accepted agent proposal. All read live from the records.
+2. **Risk → Signals**, **Risk → Sensors**, **Risk → Policies** and **Risk → Framework**: read only. Each sensor shows what it measures, its limit and when it last tripped; each policy its versions and every time it acted.
+3. **My work → Approvals** → **Co-sign** a request a policy sent for an auditor's co-signature (Flow 6.20).
 
 **Governance shown:** whether the governance layer earns its cost is measured, not claimed; the auditor can co-sign but never decide alone.
 
@@ -501,8 +504,8 @@ Needs the audit assistant released first (as in Flow 6.6 and 7.1).
 
 **Risk engine add-on (about 8 minutes):**
 
-9. `admin`: **Signals** → turn the weak-candidate signal into a proposal (Flow 6.16).
-10. `nda.admin`: decide it in **Risk triage**; show that `admin` couldn't (Flow 6.16).
-11. `admin`: **Policies** → **What would it act on now?** on the release block and the fast-approver policy (Flows 6.14, 6.20).
+9. `admin`: **Risk → Signals** → turn the weak-candidate signal into a proposal (Flow 6.16).
+10. `nda.admin`: decide it in **Risk → To decide**; show that `admin` couldn't (Flow 6.16).
+11. `admin`: **Risk → Policies** → **What would it act on now?** on the release block and the fast-approver policy (Flows 6.14, 6.20).
 12. `admin`: **Review the initial risks against the evidence**, or **Find risks in the open signals** if the risk agents are released (Flows 6.18, 6.17).
 13. `nda.auditor`: **Measured gains** (Flow 8.7).

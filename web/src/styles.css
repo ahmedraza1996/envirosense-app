@@ -922,3 +922,24 @@ dl.facts dt { color: var(--ink-3); font-size: 13px; } dl.facts dd { margin: 0; }
 table.rows-link tbody tr.row-on td { background: var(--sunken); }
 table.data tr.row-off td { color: var(--ink-3); }
 .fw-col { width: 40%; } td .fw-bar { display: flex; margin-bottom: 4px; }
+
+/* ---- Phase 4 polish (unslop): quiet chrome, colour only where something needs attention ---- */
+/* Figures: no coloured edge unless the figure needs attention; the number is the figure, in a calm weight */
+.kpi { border-left: 1px solid var(--line); background: var(--surface); }
+.kpi.tone-green, .kpi.tone-blue, .kpi.tone-neutral, .kpi.tone-violet { border-left-color: var(--line); background: var(--surface); color: inherit; }
+.kpi.tone-amber { border-left: 3px solid var(--warn); background: var(--surface); color: inherit; }
+.kpi.tone-red { border-left: 3px solid var(--bad); background: var(--surface); color: inherit; }
+.kpi strong { font-size: 24px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.kpi.tone-red strong { color: var(--bad); }
+.check-card.tone-green { border-left: 1px solid var(--line); }
+/* Labels in sentence case, no wide tracking */
+.section-label, .perm-picker legend, .nav-title, .detail h2, .detail-row h5, .ud-section h2, .matrix-ylabel, .matrix-xlabel { text-transform: none; letter-spacing: 0; }
+.section-label { font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.nav-title { font-size: 12px; }
+/* Weights: hierarchy from size and colour, not boldness */
+h1, .page-head h1 { font-weight: 500; }
+.card-head h2, .card-head h3 { font-weight: 500; }
+table.data th { font-weight: 500; }
+table.data td strong { font-weight: 500; }
+/* No looping motion on things that are not live */
+.tie.pending { animation: none; opacity: .7; }

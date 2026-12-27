@@ -9,17 +9,19 @@ A second way to read the demo. For each account: the screens in its left menu, i
 - **Bell:** unread messages (an alert proposed or confirmed, an incident opened, an approval waiting, a reminder). Click one to open what it's about.
 - **Account menu** (your name): **Change password**, **Two-step sign-in**, **Email for notifications**, **Sign out**.
 
-| Screen | Analyst | Officer | Administrator | Auditor |
+| Menu entry (tabs) | Analyst | Officer | Administrator | Auditor |
 | --- | :-: | :-: | :-: | :-: |
+| My work (To do, Approvals) | To do | To do | ✓ | ✓, co-sign |
 | Assessments, Events, Model check | ✓ | ✓ | – | – |
 | Incidents | report | report, handle | report, handle | report, read |
-| Monitoring | – | ✓ | ✓ | ✓ |
-| Agent runs | – | ✓ | ✓ | ✓ |
-| Compliance, Data register, Decision log, Notifications, Audit log | – | – | ✓ | ✓ (read) |
-| Model registry, Training, Thresholds, Agents | – | – | ✓ | ✓ (read) |
-| Risk register, Risk triage, Signals, Policies, Sensors, Risk framework | – | – | ✓ | ✓ (read) |
-| Approvals | – | – | ✓ | co-sign only |
-| Users, Units, Roles, Access review | – | – | ✓ | – |
+| Oversight (Compliance, Monitoring, Settings) | – | Monitoring | ✓ | ✓ (read) |
+| Risk (Register, To decide, Signals, Policies, Sensors, Framework) | – | – | ✓ | ✓ (read) |
+| Models (Registry, Training) | – | – | ✓ | ✓ (read) |
+| Agents (Agents, Runs) | – | Runs | ✓ | ✓ (read) |
+| Records (Decisions, Audit log, Data, Emails) | – | – | ✓ | ✓ (read) |
+| People (Users, Units, Roles, Access review) | – | – | ✓ | – |
+
+Every account lands on **My work**: what is waiting for that person now (most urgent first, each with one button to the page that handles it), and under it the few jobs the role exists for.
 
 ---
 
@@ -28,6 +30,12 @@ A second way to read the demo. For each account: the screens in its left menu, i
 Uploads images, runs assessments, and proposes or dismisses alerts. Can't confirm, export or see other districts.
 
 **Menu:** Assessments · Events · Model check · Incidents
+
+### My work
+
+- **You see:** Alerts to review and alerts sent back for more information in your units; assessments still processing.
+- **You do:** press the button on an item to open the page that handles it.
+- **Governance:** the list counts only work this person may do, in their own units; nothing on it can be approved from here.
 
 ### Assessments
 - **You see:** the list of Karachi's assessments: name, hazard, event date, status, who uploaded it, how many alerts.
@@ -71,6 +79,12 @@ Everything an analyst does, plus confirms other people's proposals, retracts, ex
 
 **Menu:** Assessments · Events · Model check · Monitoring · Incidents · Agent runs
 
+### My work
+
+- **You see:** Alerts waiting for your confirmation (never your own), incidents assigned to you or nobody.
+- **You do:** press the button on an item to open the page that handles it.
+- **Governance:** the list counts only work this person may do, in their own units; nothing on it can be approved from here.
+
 ### Assessments
 - **You see:** every unit's assessments (national, Punjab, Sindh, Karachi). Proposed alerts are waiting for you; the bell tells you when one arrives.
 - **You do:**
@@ -85,7 +99,7 @@ Everything an analyst does, plus confirms other people's proposals, retracts, ex
 ### Events · Model check
 - Same as the analyst.
 
-### Monitoring
+### Oversight → Monitoring
 - **You see:** **Live precision**, **Abstained (30 days)**, unusual uploads, **Possible rubber stamps** (confirmations made too fast or without opening the evidence, per reviewer), open incidents.
 - **You do:** check that the model and the reviewers are behaving; open any incident it raised.
 - **Governance:** a crossed floor opens an incident automatically (M1, M2, H3).
@@ -95,7 +109,7 @@ Everything an analyst does, plus confirms other people's proposals, retracts, ex
 - **You do:** open one → **Assess** (set the severity; it moves to investigating) → **Add note** → **Close with cause** (cause and resolution required). **Reopen** if needed.
 - **Governance:** every incident ends with a cause and a fix; urgent ones within 7 days; serious ones go to the supervisor within 24 hours (N3).
 
-### Agent runs
+### Agents → Runs
 - **You see:** the AI runs you can see: who asked, which agent, its steps, tool calls, checked numbers, tokens and the decision.
 - **You do:** open a run to see why a draft was accepted or refused.
 - **Governance:** every AI output is traceable to its inputs and to the person who decided.
@@ -123,80 +137,86 @@ Runs the system: people, units, roles, releases, thresholds, agents and the gove
 
 **Menu:** Compliance · Model registry · Training · Thresholds · Monitoring · Incidents · Data register · Decision log · Approvals · Notifications · Audit log · Risk register · Risk triage · Signals · Policies · Sensors · Risk framework · Agents · Agent runs · Users · Units · Roles · Access review
 
-### Compliance
+### My work
+
+- **You see:** Requests waiting for your approval, your own requests waiting for someone else, risk proposals and signals, accounts due for the access review, settings still at their initial value.
+- **You do:** press the button on an item to open the page that handles it.
+- **Governance:** the list counts only work this person may do, in their own units; nothing on it can be approved from here.
+
+### Oversight → Compliance
 - **You see:** the 66 controls, each **met**, **partly met** or **not met** with its evidence; each framework's score built from its controls.
 - **You do:** **Run checks** to re-check the evidence now; click a framework or a control to see why; download the **Technical file**.
 - **Governance:** compliance from evidence, not claims (G6, G8).
 
-### Model registry
+### Models → Registry
 - **You see:** every trained model with its scores, hash and status (candidate, approved); its **Release gate** against AC-1 to AC-8.
 - **You do:** **Request approval** for a candidate with a reason (a closed gate also needs a written exception).
 - **You can't:** approve your own request; it goes to a second administrator.
 - **Governance:** criteria fixed before evaluation; two people; the released file is the evaluated file (R1–R4).
 
-### Thresholds
+### Oversight → Settings
 - **You see:** every setting (review confidence, alert rule, abstention, drift, rubber-stamp time, reminder hours…) with its value, allowed range, version and who set it.
 - **You do:** **Change** → **New value** → **Reason for the change** → **Submit change**; it waits for approval.
 - **Governance:** every version kept; every alert records the version it used (A2).
 
-### Monitoring
+### Oversight → Monitoring
 - Same as the officer: the live checks and what they raised.
 
 ### Incidents
 - Same as the officer: **Assess**, **Add note**, **Close with cause**. You're also notified when one opens.
 
-### Training
+### Models → Training
 - **You see:** **Datasets** (with the folder layout the training script expects), **Training runs** with epoch curves and logs, and the runner's state.
 - **You do:** register a dataset (server folder or archive upload), write its datasheet, **Request approval**; **Request a run** (recipe, dataset, base model, epochs); **Build from reviewed alerts**.
 - **You can't:** approve your own dataset or run; train on a feedback dataset; use more than 60% of a GPU.
 - **Governance:** no data and no training without a second person; a finished run is scored and becomes a candidate, never the default (A1, A2).
 
-### Risk register
+### Risk → Register
 - **You see:** the risk matrix (likelihood by severity, coloured by the appetite bands) and per risk its origin, A.R.I.S.E. kind, component, score, controls, owner, status, next review and linked incidents.
 - **You do:** **Add risk**; **Edit** a risk with a reason. Lowering a score, or accepting a high one, needs a second risk owner.
 - **Governance:** risks are scored on written scales, owned and reviewed by date; every change is in the audit log (G2).
 
-### Risk triage
+### Risk → To decide
 - **You see:** **Measured gains of the risk engine**; proposals waiting, each as a qualification card (statement, evidence, beyond normal variation, whom it reaches, risks already covering it, scores).
 - **You do:** **Find risks in the open signals**, **Scan** a component, **Review the initial risks against the evidence** (runs the risk identifier); **Decide** a proposal (new risk, new cause, re-score, not a risk) or **Send back**.
 - **You can't:** decide a proposal you filed.
 - **Governance:** agents and sensors propose, a person decides, with the same questions every time.
 
-### Signals
+### Risk → Signals
 - **You see:** every sensor trip, with its reading against the limit, first and last seen, and how often.
 - **You do:** **Evidence**; **Propose risk** (a new risk, or a cause or new score of an existing one) or **Not a risk** with a reason; **Run sensors now**.
 - **Governance:** risks are found from what the system measures.
 
-### Policies
+### Risk → Policies
 - **You see:** each policy (block, warn, co-sign, notify), its point (model release, export, any approval, an action, an agent tool), its condition and versions, and **When policies acted**.
 - **You do:** **Change** a policy, check **What would it act on now?**, **Request approval**.
 - **Governance:** a live risk, or an approver's behaviour, changes what people may do; policies change only with two people.
 
-### Sensors · Risk framework
+### Risk → Sensors · Framework
 - **Sensors:** what each one measures, its limit, the kind of risk and component it points to; add, change or switch off one (an approval request).
 - **Risk framework:** the A.R.I.S.E. kinds and sub-categories, the components, the 1 to 5 scales and the appetite bands, versioned; a change needs a second risk owner.
 - **Governance:** how risk is found, classified and scored is configuration, not code.
 
-### Data register
+### Records → Data
 - **You see:** every upload's source and licence, who confirmed the right to use it, whether metadata was removed, and when it will be deleted. (Not the images themselves.)
 - **Governance:** data lineage and retention (I1, I3, I5).
 
-### Decision log
+### Records → Decisions
 - **You see:** every approved or rejected change with **Decided by** and **Approved by**: model releases, threshold changes, role changes, agent releases.
 - **Governance:** each decision names both people (G4).
 
-### Approvals
+### My work → Approvals
 - **You see:** requests waiting for a second administrator, and past ones.
 - **You do:** **Approve** → **Approve and apply**, or **Reject** with a reason; **Withdraw** your own.
 - **You can't:** approve a request you filed (**Not yours to decide**).
 - **Governance:** four-eyes for every release and setting change, held by the database (R2).
 
-### Notifications
+### Records → Emails
 - **You see:** **Sent emails** (to whom, when, delivered or not), **Who is told what** (the rules), **Distribution lists**.
 - **You do:** **Run checks now** to run monitoring and reminders immediately; **Send a test**.
 - **Governance:** alerts and escalations are themselves recorded.
 
-### Audit log
+### Records → Audit log
 - **You see:** every action: who, role, unit, time and detail.
 - **You do:** search it; **Verify chain** to check that no entry was changed.
 - **Governance:** append-only, hash-chained log; a broken chain opens a serious incident (F3).
@@ -206,26 +226,26 @@ Runs the system: people, units, roles, releases, thresholds, agents and the gove
 - **You do:** **Release** a version (a second administrator approves); **Suspend** an agent at once; **Resume** (needs two).
 - **Governance:** an agent version is fixed by hashes and runs only after two approvals (AI1).
 
-### Agent runs
+### Agents → Runs
 - Same as the officer, for every run.
 
-### Users
+### People → Users
 - **You see:** all accounts in your unit tree: role, unit, status, last sign-in.
 - **You do:** **Add user** (username, full name, role, unit → **Create user**; a temporary password is shown once); **Edit** role or unit; **Reset password**; disable an account.
 - **Governance:** individual named accounts (F1).
 
-### Units
+### People → Units
 - **You see:** the organisation tree (NDMA → Sindh → Karachi, NDMA → Punjab).
 - **You do:** **Add unit** → **Name**, **Reports to**.
 - **Governance:** the tree decides who sees whose work (E3).
 
-### Roles
+### People → Roles
 - **You see:** the four built-in roles (fixed) and any custom roles with their permissions.
 - **You do:** **Create role** (name, key, based on, description, permissions); change a custom role's permissions with a reason (needs a second administrator).
 - **You can't:** create a role that both manages users and sees imagery, or audits and does the work.
 - **Governance:** separation of duties, refused by the database (F2).
 
-### Access review
+### People → Access review
 - **You see:** every account with its last sign-in and last review.
 - **You do:** **Still needed** or **Disable**, every 3 months.
 - **You can't:** review your own account.
@@ -236,7 +256,7 @@ Runs the system: people, units, roles, releases, thresholds, agents and the gove
 ## 7. `nda.admin`: System administrator, National (the second administrator)
 
 **Same screens and rights as `admin`.** What to show here:
-- **Approvals:** the request `admin` filed is waiting → **Approve** → **Approve and apply**. The **Decision log** then names both administrators.
+- **Approvals:** the request `admin` filed is waiting → **Approve** → **Approve and apply**. The **Records → Decisions** then names both administrators.
 
 ---
 
@@ -246,31 +266,37 @@ Reads everything about how the system is governed. Changes nothing, sees no imag
 
 **Menu:** Compliance · Model registry · Training · Thresholds · Monitoring · Incidents · Data register · Decision log · Approvals (co-sign only) · Notifications · Audit log · Risk register · Risk triage · Signals · Policies · Sensors · Risk framework · Agents · Agent runs
 
-### Compliance
+### My work
+
+- **You see:** Requests waiting for your co-signature; under it, links to compliance, the records and the risks.
+- **You do:** press the button on an item to open the page that handles it.
+- **Governance:** the list counts only work this person may do, in their own units; nothing on it can be approved from here.
+
+### Oversight → Compliance
 - Same as the administrator: **Run checks**, controls with evidence, framework scores, **Technical file**.
 - **Prepare internal audit with AI**: the audit assistant drafts the quarterly audit; the auditor signs. (Works once the agent is released.)
 - **Governance:** internal audit every 3 months; the agent drafts, a person signs (G8).
 
-### Model registry · Thresholds · Agents
+### Models → Registry · Oversight → Settings · Agents
 - **Read only:** see the approved model, every threshold version and each agent's card and release gate. No requests, changes or releases.
 
-### Monitoring · Incidents
+### Oversight → Monitoring · Incidents
 - Read the live checks and the incidents (and report one). Can't assess or close incidents.
 
-### Risk register · Data register · Decision log
+### Risk → Register · Records → Data · Records → Decisions
 - Read only: the risks and their scores, the data lineage, every decision with both people.
 
-### Risk triage · Signals · Policies · Sensors · Risk framework · Training
+### Risk → To decide · Signals · Policies · Sensors · Framework · Models → Training
 - Read only: **Measured gains**, proposals and how they were decided, every signal, every policy and when it acted, the sensors, the framework versions, datasets and training runs.
 - **Approvals → Co-sign:** when a policy asks for an auditor's co-signature (a medium model-release risk, or an approver who decides too fast), the auditor co-signs; an administrator still makes the decision.
 
-### Notifications
+### Records → Emails
 - Every email sent and the rules; **Run checks now**.
 
-### Audit log
+### Records → Audit log
 - Find every action from the earlier demo steps; **Verify chain**.
 
-### Agent runs
+### Agents → Runs
 - Every AI run, its steps, checks and the human decision.
 
 **Governance for the whole role:** the auditor can't take part in the work being audited; the database refuses a role that combines the two (F2).
