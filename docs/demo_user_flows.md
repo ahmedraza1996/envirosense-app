@@ -335,6 +335,19 @@ The risk identifier agent reads the open signals, the register and the framework
 
 ---
 
+### Flow 6.15: Bring in training data and train a model (two people)
+
+1. **Training** → **Datasets**: read **How to organise a dataset** (the folder layout the training script reads; also in `app/docs/training_data.md`).
+2. **Register dataset**: a folder inside `data/` on the server (for example `data/xbd`) or **Upload an archive** (.zip / .tar.gz). The files are checked against the layout and fingerprinted (manifest).
+3. **Write datasheet** (composition, collection, uses, limits), then **Request approval**. Sign in as `nda.admin` → **Approvals** → approve. The person who registered it cannot.
+4. **Training runs** → **Request a run**: recipe *Siamese U-Net*, the approved dataset, base run `S_r34_paired_mis`, **Epochs** 2, **Steps per epoch** 300 (a short run on a subset). `nda.admin` approves.
+5. The **runner** starts it when a GPU has room (at most 60% of one); open the run for its epoch curves and log. When it finishes it is scored on test and hold and appears in the **Model registry** as a candidate; releasing it is a separate two-person approval.
+6. **Build from reviewed alerts** exports every confirmed, dismissed or retracted alert as a feedback dataset: for checking the model, refused for training.
+
+**Governance shown:** no data and no training without a second person; the data's rights and datasheet travel with the approval; a changed file takes a dataset out of use; training is capped and logged; the training sensors watch for a failed run, a validation drop or a weak candidate.
+
+---
+
 ## 7. `nda.admin`: System administrator, National (the second administrator)
 
 The second administrator, and the four-eyes rule in action. Whatever `admin` files arrives here as **Approval needed**, in the bell and by email. They open **Approvals** and approve or reject it. The database refuses if the person who filed a request tries to approve it, so a release, a threshold change or a role change always takes two different people. Otherwise it has the same rights as `admin`.

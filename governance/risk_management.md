@@ -18,6 +18,20 @@ owner proposes a change, a second risk owner approves it, and every version is k
 4. **People**: a risk owner turns one or more signals into a proposal (a new risk, or a new score), or adds a risk directly.
 5. **Processes**: a risk that keeps getting incidents gets a proposal to raise its likelihood.
 
+The twenty risks of item 1 are the only hand-written ones. They were the team's design-time assessment, loaded once at installation and marked
+**initial**; everything added since carries its origin (person, agent or system) and, when it came from a signal or an agent, the evidence.
+
+**Training** is watched like every other component: a training run that failed, a run that validates more than 5 points below its base run,
+and a trained candidate more than 1 point below the approved model on the test split each raise a signal (sensors training_failed,
+training_val_drop, weak_candidate; migration 0017).
+
+## Measured gains
+
+Risk triage opens with what the engine has achieved, read live from its own records (api/risk_gains.py): risks added beyond the twenty and how
+many came from evidence; existing risks re-scored or given a new cause by evidence; signals and the share proposed or dismissed as noise;
+proposals by source and the share accepted; median hours from a signal, and from a proposal, to the decision; how often a policy acted; and the
+language-model tokens spent per accepted agent proposal. Nothing in it is entered by hand.
+
 ## Triage
 
 Every proposal waits on the **Risk triage** page as a qualification card that asks the same questions every time: the risk ("Because <cause>,
