@@ -807,3 +807,67 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent, #256
 .pick.inline { display: inline-flex; align-items: center; gap: 6px; }
 
 pre.layout-tree { font-size: 12px; line-height: 1.45; overflow-x: auto; background: var(--surface-2, #f6f7f9); padding: 12px 14px; border-radius: 8px; margin: 0 0 10px; }
+
+/* ---- Responsive pass: every page ------------------------------------------------------------------------------------
+   Tables: cells wrap between words only ("anywhere" let the browser shrink a column to one letter), numbers never split,
+   and a table wider than its card scrolls sideways inside the card instead of squeezing its columns. */
+table.data td, table.data th { overflow-wrap: break-word; word-break: normal; }
+table.data td { font-variant-numeric: tabular-nums; }
+table.data td:first-child { min-width: 140px; }
+table.data td code, table.data td .mono { overflow-wrap: anywhere; }
+.card-body, .table-wrap { overflow-x: auto; }
+.card-body > table.data, .table-wrap > table.data { min-width: 560px; }
+
+/* Headers and toolbars wrap instead of crushing the title column. */
+.page-head { flex-wrap: wrap; }
+.page-head > :first-child { flex: 1 1 420px; min-width: 0; }
+.page-head > :not(:first-child) { display: flex; flex-wrap: wrap; gap: 8px; }
+.card-head { flex-wrap: wrap; }
+.card-head > div:first-child { flex: 1 1 320px; }
+.card-actions { flex-wrap: wrap; }
+.topbar { min-width: 0; } .topbar > * { min-width: 0; }
+
+/* Grids never ask for more width than the screen has. */
+.role-grid { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
+.check-grid { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); }
+
+@media (max-width: 1280px) { .page { padding: 28px 28px 64px; } }
+@media (max-width: 760px) {
+  .page { padding: 18px 14px 48px; }
+  .page-head { margin-bottom: 16px; } .page-head h1 { font-size: 20px; }
+  .topbar { padding: 0 14px; gap: 10px; }
+  .card-head { padding: 14px 14px 0; } .card-body { padding: 14px; } .card-body.flush { padding: 0; }
+  table.data th, table.data td { padding: 10px 12px; }
+  .form-grid, .two-col, .ud-grid, .align-side, .demo-accounts ul { grid-template-columns: 1fr; }
+  ul.evidence li { grid-template-columns: 1fr 1fr; }
+  .matrix-row { grid-template-columns: 96px repeat(5, minmax(44px, 1fr)); }
+}
+.page-actions { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; }
+@media (max-width: 760px) {
+  .page-actions, .card-actions, .btn-row { width: 100%; }
+  .button { height: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; white-space: normal; text-align: center; max-width: 100%; }
+  .row.gap.wrap > *, .toolbar > * { max-width: 100%; }
+}
+.tabs { max-width: 100%; overflow-x: auto; scrollbar-width: thin; } .tabs > button { flex: none; }
+
+/* Assessment, event and model-check workspaces: below tablet width the map stacks above its panels and the page scrolls. */
+@media (max-width: 900px) {
+  .work { overflow: auto; }
+  .work-col { height: auto; min-height: 100%; }
+  .work-head { padding: 12px 14px; }
+  .work-tools { flex-wrap: wrap; } .work-tools select { max-width: 100%; }
+  .work-grid, .work-grid.two, .work-grid.three, .work-grid.events { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; height: auto; flex: none; }
+  .work-grid > .map { height: 62vh; min-height: 320px; }
+  .work-grid > .sidebar { max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  .work-grid > .detail { overflow: visible; border-left: 0; border-top: 1px solid var(--line); }
+  .detail section { padding: 16px 14px; }
+}
+@media (max-width: 760px) {
+  .work-page { padding: 18px 14px 48px; }
+  .account-text { display: none; } .account-btn { padding-right: 4px; }
+  .crumbs span:not(:last-child), .crumbs .slash { display: none; }
+  .bell { flex: none; }
+  .search, .search input { max-width: 100%; min-width: 0; width: 100%; }
+  .card-actions > .search { flex: 1 1 100%; }
+}

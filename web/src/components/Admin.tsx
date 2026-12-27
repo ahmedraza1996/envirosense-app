@@ -95,7 +95,7 @@ export function Users({ me }: { me: User }) {
                   <td><Badge tone={roleTone(u.role)}>{u.role_label}</Badge></td>
                   <td title={u.unit_path}><div className="stack"><span>{unitName(u.unit_path)}</span>{unitParent(u.unit_path) && <span className="sub">in {unitParent(u.unit_path)}</span>}</div></td>
                   <td>{status(u)}</td>
-                  <td className="sub-cell" title={u.last_login_utc ?? ""}>{when(u.last_login_utc)}</td>
+                  <td className="sub-cell nowrap" title={u.last_login_utc ?? ""}>{when(u.last_login_utc)}</td>
                   <td className="end">
                     <div className="row-tools">
                       <IconButton icon={Pencil} label={`Edit ${u.username}`} onClick={() => openEdit(u)} />

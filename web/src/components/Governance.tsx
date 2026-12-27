@@ -839,7 +839,7 @@ export function AccessReview({ me }: { me: User }) {
             <tr key={u.username} className={u.active ? "" : "muted"}>
               <td><div className="who"><Avatar name={u.name} /><div><strong>{u.name}</strong><span className="mono-sm">{u.username}</span></div></div></td>
               <td>{u.role}</td><td>{u.two_step ? <Badge tone="green">On</Badge> : <Badge tone="neutral">Off</Badge>}</td>
-              <td className="sub-cell">{when(u.last_login_utc)}</td>
+              <td className="sub-cell nowrap">{when(u.last_login_utc)}</td>
               <td>{u.last_review ? <div className="stack"><span>{u.last_review.decision} on {u.last_review.reviewed}</span><span className="sub">by {u.last_review.reviewed_by}</span></div> : <span className="sub">never</span>}
                 {u.due && <div><Badge tone="amber">Due</Badge></div>}</td>
               <td className="end">{u.active && u.username !== me.username && (

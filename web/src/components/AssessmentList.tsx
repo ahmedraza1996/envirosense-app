@@ -39,11 +39,11 @@ export default function AssessmentList({ uploads, loading, onOpen, onNew }: { up
                   <tr key={u.id} onClick={() => onOpen(u.id)} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") onOpen(u.id); }}>
                     <td><strong>{u.name}</strong></td>
                     <td>{titleCase(u.disaster_type)}</td>
-                    <td>{u.event_date ?? "–"}</td>
+                    <td className="nowrap">{u.event_date ?? "–"}</td>
                     <td><StatusBadge u={u} /></td>
                     <td className="end">{u.status.state === "done" ? u.status.alerts ?? 0 : "–"}</td>
                     <td>{(u as Upload & { created_by?: string }).created_by ?? "–"}</td>
-                    <td>{when(u.created_utc)}</td>
+                    <td className="nowrap">{when(u.created_utc)}</td>
                   </tr>
                 ))}
               </tbody>
