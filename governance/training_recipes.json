@@ -31,7 +31,8 @@
         "aug": {"type": "choice", "choices": ["none", "robust", "colour"], "default": "none", "arg": "--aug", "label": "Augmentation"},
         "eval_every": {"type": "int", "min": 1, "max": 10, "default": 2, "arg": "--eval-every", "label": "Validate every n epochs"},
         "seed": {"type": "int", "min": 0, "max": 1000, "default": 0, "arg": "--seed", "label": "Seed"},
-        "workers": {"type": "int", "min": 0, "max": 4, "default": 2, "arg": "--workers", "label": "Data loader workers"}
+        "workers": {"type": "int", "min": 0, "max": 4, "default": 2, "arg": "--workers", "label": "Data loader workers"},
+        "max_steps_per_epoch": {"type": "int", "min": 0, "max": 20000, "default": 0, "arg": "--max-steps-per-epoch", "label": "Steps per epoch (0 = all pairs)", "hint": "Train on a subset: this many batches per epoch instead of one pass over every training pair. For a short demonstration run."}
       }
     },
     "smoke_test": {

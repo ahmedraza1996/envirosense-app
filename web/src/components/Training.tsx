@@ -82,6 +82,12 @@ function Datasets({ mayAsk, onDone }: { mayAsk: boolean; onDone: (t: string) => 
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState<NewDataset>({ id: "", name: "", path: "", source: "", licence: "", rights_note: "" });
   const [asking, setAsking] = useState<{ d: Dataset; kind: "approve" | "retire" } | null>(null);
+  const guide = useLoad(training.layout);
+  const [mode, setMode] = useState<"folder" | "upload">("folder");
+  const [file, setFile] = useState<File | null>(null);
+  const [sheetFor, setSheetFor] = useState<Dataset | null>(null);
+  const [sheet, setSheet] = useState<Record<string, string>>({});
+  const [fb, setFb] = useState<{ id: string; name: string } | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -90,7 +96,8 @@ function Datasets({ mayAsk, onDone }: { mayAsk: boolean; onDone: (t: string) => 
   const register = async () => {
     setError(null); setBusy("register");
     try {
-      const d = await training.registerDataset(form);
+      const d = mode === "upload" && file ? await training.uploadDataset({ id: form.id, name: form.name, source: form.source, licence: form.licence, rights_note: form.rights_note }, file)
+        : await training.registerDataset(form);
       setAdding(false); list.reload();
       onDone(d.state === "ready" ? `${d.id}: checked, ${d.files} files. Ask for approval before it is used.` : `${d.id}: the check failed. ${d.error ?? ""}`);
     } catch (e) { setError(msg(e)); } finally { setBusy(null); }
@@ -100,6 +107,18 @@ function Datasets({ mayAsk, onDone }: { mayAsk: boolean; onDone: (t: string) => 
     try { const r = await training.checkDataset(d.id); list.reload(); onDone(`${d.id}: ${DS_LABEL[r.state].toLowerCase()}, manifest ${short(r.manifest_sha256)}.`); }
     catch (e) { setError(msg(e)); } finally { setBusy(null); }
   };
+  const saveSheet = async () => {
+    if (!sheetFor) return;
+    setError(null);
+    try { await training.setDatasheet(sheetFor.id, sheet); setSheetFor(null); list.reload(); onDone(`${sheetFor.id}: datasheet saved.`); } catch (e) { setError(msg(e)); }
+  };
+  const buildFeedback = async () => {
+    if (!fb) return;
+    setError(null); setBusy("feedback");
+    try { const d = await training.feedbackDataset(fb.id, fb.name); setFb(null); list.reload(); onDone(`${d.id}: ${d.files} files from reviewed alerts. Write its datasheet, then ask for approval.`); }
+    catch (e) { setError(msg(e)); } finally { setBusy(null); }
+  };
+  const hasSheet = (d: Dataset) => (guide.data?.datasheet_required ?? ["composition", "collection", "uses", "limits"]).every((k) => (d.datasheet?.[k] ?? "").length >= 10);
   const decide = async () => {
     if (!asking) return;
     setError(null);
@@ -112,16 +131,24 @@ function Datasets({ mayAsk, onDone }: { mayAsk: boolean; onDone: (t: string) => 
 
   return (
     <>
-      {error && !adding && !asking && <Notice tone="error" onClose={() => setError(null)}>{error}</Notice>}
+      {error && !adding && !asking && !sheetFor && !fb && <Notice tone="error" onClose={() => setError(null)}>{error}</Notice>}
+      <Card title="How to organise a dataset" subtitle="The layout the training script reads (the xBD layout). An xBD download can be registered as it is.">
+        {guide.data ? <>
+          <pre className="layout-tree">{guide.data.tree}</pre>
+          <ul className="sub">{guide.data.rules.map((r) => <li key={r}>{r}</li>)}</ul>
+          <p className="sub">Register a folder inside <code>data/</code> on the server, or upload it as .zip, .tar or .tar.gz (up to {guide.data.archive_limit_gb} GB). Then write its datasheet and ask for approval. The full guide is <code>app/docs/training_data.md</code>.</p>
+        </> : <Loading l={guide} />}
+      </Card>
       <Card flush title="Datasets" subtitle="Folders in the xBD layout (<split>/images, labels, targets). The manifest is a hash of every file's name and size and of every label file's content."
-        actions={mayAsk && <Button variant="primary" icon={Plus} onClick={() => { setError(null); setAdding(true); }}>Register dataset</Button>}>
+        actions={mayAsk && <div className="row gap"><Button icon={History} onClick={() => { setError(null); setFb({ id: "", name: "" }); }}>Build from reviewed alerts</Button>
+          <Button variant="primary" icon={Plus} onClick={() => { setError(null); setAdding(true); }}>Register dataset</Button></div>}>
         <Loading l={list} />
         {(list.data ?? []).length === 0 && !list.loading ? <Empty icon={Database} title="No dataset registered">Register the folder of an xBD-layout dataset to start.</Empty> : (
           <div className="table-wrap"><table className="data">
             <thead><tr><th>Dataset</th><th>State</th><th>Pairs per split</th><th>Manifest</th><th>Source and rights</th><th className="end" /></tr></thead>
             <tbody>{(list.data ?? []).map((d) => (
               <tr key={d.id}>
-                <td><strong>{d.name}</strong><div className="mono-sm">{d.id}</div><div className="mono-sm sub">{d.path}</div>
+                <td><strong>{d.name}</strong>{d.layout === "feedback" && <> <Badge tone="violet">feedback: for checking, not training</Badge></>}<div className="mono-sm">{d.id}</div><div className="mono-sm sub">{d.path}</div>
                   <div className="sub">Registered by {d.registered_by}, {when(d.registered_utc)}</div></td>
                 <td><Badge tone={DS_TONE[d.state]} dot>{DS_LABEL[d.state]}</Badge>
                   {d.pending_approval && <div className="sub">Approval asked (request {d.pending_approval.id}) by {d.pending_approval.requested_by}</div>}
@@ -134,7 +161,8 @@ function Datasets({ mayAsk, onDone }: { mayAsk: boolean; onDone: (t: string) => 
                 <td><div className="stack"><span>{d.source}</span><span className="sub">Licence: {d.licence}</span><span className="sub">{d.rights_note}</span></div></td>
                 <td className="end">{mayAsk && d.state !== "retired" && <div className="row-tools">
                   <Button size="sm" icon={RefreshCw} disabled={busy === d.id} onClick={() => void check(d)}>{busy === d.id ? "Checking…" : "Check again"}</Button>
-                  {d.state === "ready" && !d.pending_approval && <Button size="sm" icon={Send} onClick={() => { setError(null); setReason(""); setAsking({ d, kind: "approve" }); }}>Request approval</Button>}
+                  {d.state !== "approved" && <Button size="sm" onClick={() => { setError(null); setSheet({ ...(d.datasheet ?? {}) }); setSheetFor(d); }}>{hasSheet(d) ? "Datasheet" : "Write datasheet"}</Button>}
+                  {d.state === "ready" && !d.pending_approval && <Button size="sm" icon={Send} disabled={!hasSheet(d)} title={hasSheet(d) ? "" : "Write the datasheet first"} onClick={() => { setError(null); setReason(""); setAsking({ d, kind: "approve" }); }}>Request approval</Button>}
                   <Button size="sm" icon={Archive} onClick={() => { setError(null); setReason(""); setAsking({ d, kind: "retire" }); }}>Retire</Button>
                 </div>}</td>
               </tr>))}</tbody>
@@ -142,17 +170,32 @@ function Datasets({ mayAsk, onDone }: { mayAsk: boolean; onDone: (t: string) => 
         )}
       </Card>
       <Modal open={adding} title="Register a dataset" subtitle="The folder is checked and hashed now. It cannot be used for training until a second person approves it." onClose={() => setAdding(false)} width={640}
-        footer={<><Button onClick={() => setAdding(false)}>Cancel</Button><Button variant="primary" disabled={!!busy || form.rights_note.trim().length < 10 || !form.id || !form.path}
+        footer={<><Button onClick={() => setAdding(false)}>Cancel</Button><Button variant="primary" disabled={!!busy || form.rights_note.trim().length < 10 || !form.id || (mode === "folder" ? !form.path : !file)}
           onClick={() => void register()}>{busy ? "Checking the files…" : "Register and check"}</Button></>}>
         {error && <Notice tone="error">{error}</Notice>}
         <div className="form-grid">
           <Field label="Id" hint="Lower case, digits and _ (for example xbd_2024)."><input type="text" value={form.id} onChange={set("id")} /></Field>
           <Field label="Name"><input type="text" value={form.name} onChange={set("name")} /></Field>
-          <Field label="Folder" hint="On the server, inside the data folder (for example data/xbd)." wide><input type="text" value={form.path} onChange={set("path")} /></Field>
+          <Field label="Where the files are" wide><select value={mode} onChange={(e) => setMode(e.target.value as "folder" | "upload")}>
+            <option value="folder">A folder on the server</option><option value="upload">Upload an archive (.zip, .tar, .tar.gz)</option></select></Field>
+          {mode === "folder" ? <Field label="Folder" hint="On the server, inside the data folder (for example data/xbd). The layout is shown on this tab." wide><input type="text" value={form.path} onChange={set("path")} /></Field>
+            : <Field label="Archive" hint="One folder in the layout shown on this tab, packed as .zip or .tar.gz." wide><input type="file" accept=".zip,.tar,.gz,.tgz" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>}
           <Field label="Source" hint="Where the data comes from."><input type="text" value={form.source} onChange={set("source")} /></Field>
           <Field label="Licence"><input type="text" value={form.licence} onChange={set("licence")} /></Field>
           <Field label="Rights" hint="Why we may train on it (at least 10 characters)." wide><textarea rows={2} value={form.rights_note} onChange={set("rights_note")} /></Field>
         </div>
+      </Modal>
+      <Modal open={!!sheetFor} title={`Datasheet of ${sheetFor?.id ?? ""}`} subtitle="Required before the dataset is put forward for approval; fixed once it is approved (after Gebru et al., Datasheets for Datasets)."
+        onClose={() => setSheetFor(null)} width={720} footer={<><Button onClick={() => setSheetFor(null)}>Cancel</Button><Button variant="primary" onClick={() => void saveSheet()}>Save datasheet</Button></>}>
+        {error && <Notice tone="error">{error}</Notice>}
+        {Object.entries(guide.data?.datasheet ?? {}).map(([k, label]) => <Field key={k} label={`${label}${guide.data?.datasheet_required.includes(k) ? " (required)" : ""}`} wide>
+          <textarea rows={2} value={sheet[k] ?? ""} onChange={(e) => setSheet({ ...sheet, [k]: e.target.value })} /></Field>)}
+      </Modal>
+      <Modal open={!!fb} title="Build a feedback dataset from reviewed alerts" subtitle="Every alert people confirmed, dismissed or retracted, with its outline, hazard, model and reason. For checking and calibrating the model; it cannot train it (no building outlines)."
+        onClose={() => setFb(null)} footer={<><Button onClick={() => setFb(null)}>Cancel</Button><Button variant="primary" disabled={!fb?.id || (fb?.name ?? "").length < 3 || busy === "feedback"} onClick={() => void buildFeedback()}>Build</Button></>}>
+        {error && <Notice tone="error">{error}</Notice>}
+        {fb && <div className="form-grid"><Field label="Id"><input type="text" value={fb.id} onChange={(e) => setFb({ ...fb, id: e.target.value })} /></Field>
+          <Field label="Name"><input type="text" value={fb.name} onChange={(e) => setFb({ ...fb, name: e.target.value })} /></Field></div>}
       </Modal>
       <Modal open={!!asking} title={asking?.kind === "approve" ? `Request approval of ${asking?.d.id}` : `Retire ${asking?.d.id ?? ""}`} onClose={() => setAsking(null)}
         footer={<><Button onClick={() => setAsking(null)}>Cancel</Button><Button variant="primary" disabled={reason.trim().length < 10} onClick={() => void decide()}>

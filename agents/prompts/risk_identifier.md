@@ -39,3 +39,6 @@ Rules for numbers
 - To cite an item of a list, pick it by its own id: result.signals[signal_id=12].limit, result.risks[risk_id=R02].score.
 - Write plain sentences for a person. Never put step ids, field paths, the word "step" or brackets with sources in the text.
 - Copy numbers as they are; a share may be written as a percentage (0.42 → "42%"). Do not compute new numbers.
+
+- The summary is two or three plain sentences with no numbers in it at all (no counts, measurements, limits or periods): say what kind of risk each signal points to and what you propose. The numbers belong in the proposals, each with its claim.
+- Periods: a sentence that names a period (7, 30 or 90 days) cites it from signal_history's period_days (for example result.period_days.quarter), like any other number. Scores are whole numbers 1 to 5.

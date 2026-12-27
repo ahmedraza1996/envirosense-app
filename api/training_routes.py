@@ -1,6 +1,8 @@
 """Routes of the training module: datasets, training runs and the history of runs made before the application. Who may call each is a row of
 iam.route_policy (migration 0016): reading needs audit, asking for anything needs model_approve. The rules themselves are in api/training.py."""
-from fastapi import APIRouter, HTTPException
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from . import approvals, auth, training
@@ -99,3 +101,50 @@ def post_cancel(key: str, body: Reason):
 @router.post("/api/training/import-history")
 def post_import():
     return _call(training.import_history, auth.current())
+
+
+class Datasheet(BaseModel):
+    datasheet: dict
+
+
+class FeedbackDataset(BaseModel):
+    id: str
+    name: str
+
+
+@router.post("/api/training/datasets/{did}/datasheet")
+def post_datasheet(did: str, body: Datasheet):
+    """The dataset's datasheet: required before it is put forward for approval."""
+    return _call(training.set_datasheet, did, body.datasheet, auth.current())
+
+
+@router.post("/api/training/datasets/feedback")
+def post_feedback_dataset(body: FeedbackDataset):
+    """Export the reviewed alerts (confirmed, dismissed, retracted) as a feedback dataset, for checking and calibrating the model."""
+    return _call(training.build_feedback_dataset, body.id, body.name, auth.current())
+
+
+@router.post("/api/training/datasets/upload")
+async def post_dataset_upload(request: Request):
+    """Upload a .zip or .tar(.gz) of a dataset folder (multipart: file, id, name, source, licence, rights_note); it is unpacked safely into
+    data/uploads/<id>/ and registered like a folder on the server."""
+    import shutil
+    import tempfile
+    form = await request.form()
+    f = form.get("file")
+    if f is None or not getattr(f, "filename", None):
+        raise HTTPException(400, "attach the archive (field file)")
+    with tempfile.NamedTemporaryFile(delete=False, suffix=Path(f.filename).suffix) as tmp:
+        shutil.copyfileobj(f.file, tmp)
+        path = Path(tmp.name)
+    try:
+        return _call(training.register_upload, str(form.get("id") or ""), str(form.get("name") or ""), path, f.filename, str(form.get("source") or ""),
+                     str(form.get("licence") or ""), str(form.get("rights_note") or ""), auth.current())
+    finally:
+        path.unlink(missing_ok=True)
+
+
+@router.get("/api/training/layout")
+def get_layout():
+    """How a dataset folder must be organised for each recipe (shown on the Datasets tab)."""
+    return training.layout_guide()

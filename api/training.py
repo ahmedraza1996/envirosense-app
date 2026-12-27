@@ -255,15 +255,166 @@ def register_dataset(did: str, name: str, path: str, source: str, licence: str, 
 
 def check_dataset(did: str, user: dict) -> dict:
     with tx() as c:
-        d = one(c, "SELECT path, state FROM train.datasets WHERE id = :i", i=did)
+        d = one(c, "SELECT path, state, layout FROM train.datasets WHERE id = :i", i=did)
     if not d:
         raise KeyError(did)
     if d["state"] == "retired":
         raise TrainingError("a retired dataset is not checked again", 409)
-    res = scan(Path(d["path"]))
+    res = scan_feedback(Path(d["path"])) if d["layout"] == "feedback" else scan(Path(d["path"]))
     with tx() as c:
         st = _store_check(did, res, c)
     audit.log("dataset_checked", user["username"], dataset=did, state=st["state"], manifest=res["manifest_sha256"], files=res["files"], error=st["error"])
+    return get_dataset(did)
+
+
+# ---- an uploaded archive -------------------------------------------------------------------------------------------
+
+UPLOADS = ROOT / "data" / "uploads"
+MAX_ARCHIVE_BYTES = int(os.environ.get("ENVIROSENSE_TRAIN_MAX_ARCHIVE_GB", "20")) * 1_000_000_000
+MAX_ARCHIVE_FILES = 200_000
+
+
+def _safe_members(names: list[str], dest: Path) -> None:
+    for n in names:
+        q = (dest / n).resolve()
+        if n.startswith(("/", "\\")) or ".." in Path(n).parts or not (q == dest or q.is_relative_to(dest)):
+            raise TrainingError(f"the archive has an unsafe path ({n}); nothing was unpacked")
+
+
+def unpack_archive(did: str, archive: Path, filename: str) -> Path:
+    """Unpacks a .zip or .tar(.gz) archive into data/uploads/<id>/ safely: no absolute paths, no '..', no links, within the size and file caps.
+    The folder it returns is then registered like any other (layout check, manifest, datasheet, approval)."""
+    import tarfile
+    import zipfile
+    if not DATASET_ID.fullmatch(did or ""):
+        raise TrainingError("the id is 3 to 61 lower-case letters, digits or _ and starts with a letter")
+    dest = (UPLOADS / did).resolve()
+    if dest.exists():
+        raise TrainingError(f"data/uploads/{did} already exists", 409)
+    low = filename.lower()
+    try:
+        if low.endswith(".zip"):
+            with zipfile.ZipFile(archive) as z:
+                infos = [i for i in z.infolist() if not i.is_dir()]
+                if len(infos) > MAX_ARCHIVE_FILES or sum(i.file_size for i in infos) > MAX_ARCHIVE_BYTES:
+                    raise TrainingError("the archive is larger than the upload limit")
+                if any((i.external_attr >> 16) & 0o170000 == 0o120000 for i in infos):
+                    raise TrainingError("the archive contains links; nothing was unpacked")
+                _safe_members([i.filename for i in infos], dest)
+                dest.mkdir(parents=True)
+                z.extractall(dest)
+        elif low.endswith((".tar", ".tar.gz", ".tgz")):
+            with tarfile.open(archive) as t:
+                mem = [m for m in t.getmembers() if not m.isdir()]
+                if any(not m.isfile() for m in mem):
+                    raise TrainingError("the archive contains links or devices; nothing was unpacked")
+                if len(mem) > MAX_ARCHIVE_FILES or sum(m.size for m in mem) > MAX_ARCHIVE_BYTES:
+                    raise TrainingError("the archive is larger than the upload limit")
+                _safe_members([m.name for m in mem], dest)
+                dest.mkdir(parents=True)
+                t.extractall(dest, members=mem, filter="data")
+        else:
+            raise TrainingError("upload a .zip, .tar or .tar.gz archive")
+    except (zipfile.BadZipFile, tarfile.TarError) as e:
+        raise TrainingError(f"the archive could not be read: {e}") from e
+    kids = [x for x in dest.iterdir() if not x.name.startswith(".")]
+    return kids[0] if len(kids) == 1 and kids[0].is_dir() else dest        # an archive of one top folder: that folder is the dataset
+
+
+def register_upload(did: str, name: str, archive: Path, filename: str, source: str, licence: str, rights_note: str, user: dict) -> dict:
+    root = unpack_archive(did, archive, filename)
+    audit.log("dataset_uploaded", user["username"], dataset=did, archive=filename, size=archive.stat().st_size)
+    return register_dataset(did, name, str(root), source, licence, rights_note, user)
+
+
+# ---- a feedback dataset from reviewed alerts ------------------------------------------------------------------------
+
+FEEDBACK = ROOT / "data" / "feedback"
+
+
+def scan_feedback(root: Path) -> dict:
+    files = sorted(x for x in root.rglob("*") if x.is_file())
+    h = hashlib.sha256()
+    for f in files:
+        h.update(f.relative_to(root).as_posix().encode() + b"\0" + _sha_file(f).encode() + b"\n")
+    problems, counts = [], {}
+    lab = root / "labels.csv"
+    if not lab.is_file():
+        problems.append("labels.csv is missing")
+    else:
+        with lab.open() as fh:
+            for r in csv.DictReader(fh):
+                counts[r["outcome"]] = counts.get(r["outcome"], 0) + 1
+    if not (root / "alerts.geojson").is_file():
+        problems.append("alerts.geojson is missing")
+    return {"ok": not problems, "problems": problems, "counts": {"feedback": counts}, "notes": ["reviewed alerts: for checking and calibrating the "
+            "model, not for training (they carry no building outlines)"], "files": len(files), "manifest_sha256": h.hexdigest(), "splits_file": None}
+
+
+def build_feedback_dataset(did: str, name: str, user: dict) -> dict:
+    """Exports every alert people have decided (confirmed, dismissed or retracted) with its outline, model, hazard and the reason, to
+    data/feedback/<id>/, and registers it as a feedback dataset. It shows where the model was right and wrong in real use; it is used to check and
+    calibrate the model, not to train it."""
+    if not DATASET_ID.fullmatch(did or ""):
+        raise TrainingError("the id is 3 to 61 lower-case letters, digits or _ and starts with a letter")
+    if len((name or "").strip()) < 3:
+        raise TrainingError("give the dataset a name")
+    dest = FEEDBACK / did
+    if dest.exists():
+        raise TrainingError(f"data/feedback/{did} already exists", 409)
+    with tx() as c:
+        rs = rows(c, "SELECT r.assessment_id, r.alert_id, r.status AS outcome, r.note, r.proposed_by IS NOT NULL AS proposed, "
+                     "to_char(r.reviewed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS decided_utc, a.severity, a.area_m2, a.structures, "
+                     "a.severe_structures, s.model_id, COALESCE(u.disaster_type, 'benchmark') AS hazard, ST_AsGeoJSON(a.geom) AS geom "
+                     "FROM wf.alert_reviews r JOIN core.alerts a USING (assessment_id, alert_id) JOIN core.assessments s ON s.id = r.assessment_id "
+                     "LEFT JOIN ingest.uploads u ON u.id = s.upload_id WHERE r.status IN ('confirmed', 'dismissed', 'retracted') ORDER BY 1, 2")
+    if not rs:
+        raise TrainingError("no alert has been confirmed, dismissed or retracted yet: there is no feedback to export", 409)
+    dest.mkdir(parents=True)
+    cols = ["assessment_id", "alert_id", "outcome", "hazard", "model_id", "severity", "area_m2", "structures", "severe_structures", "decided_utc", "note"]
+    with (dest / "labels.csv").open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols, extrasaction="ignore")
+        w.writeheader()
+        for r in rs:
+            w.writerow({**r, "area_m2": float(r["area_m2"] or 0)})
+    feats = [{"type": "Feature", "geometry": json.loads(r["geom"]) if r["geom"] else None,
+              "properties": {k: (float(r[k]) if k == "area_m2" and r[k] is not None else r[k]) for k in cols}} for r in rs]
+    (dest / "alerts.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+    (dest / "README.md").write_text(f"# {name}\n\nReviewed alerts exported from EnviroSense by {user['username']} on "
+                                    f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC: {len(rs)} alerts. confirmed = people agreed the area is "
+                                    "damaged; dismissed = it was not; retracted = confirmed, then withdrawn. For checking and calibration, not training.\n")
+    with tx() as c:
+        run(c, "INSERT INTO train.datasets (id, name, path, layout, source, licence, rights_note, registered_by) VALUES (:i, :n, :p, 'feedback', "
+               "'EnviroSense reviews', 'Internal: same terms as the reviewed imagery', 'Derived from reviews of imagery uploaded under its own rights "
+               "statements; outlines and decisions only, no imagery.', :b)", i=did, n=name.strip(), p=str(dest), b=user["username"])
+    res = scan_feedback(dest)
+    with tx() as c:
+        st = _store_check(did, res, c)
+    audit.log("dataset_feedback_built", user["username"], dataset=did, alerts=len(rs), counts=res["counts"], manifest=res["manifest_sha256"], state=st["state"])
+    return get_dataset(did)
+
+
+DATASHEET = {"composition": "What it contains (instances, splits, labels)", "collection": "How and by whom it was collected, when and where",
+             "preprocessing": "What was done to it before use (cleaning, cropping, labelling)", "uses": "What it may and may not be used for",
+             "limits": "Known gaps, biases and risks (regions, hazards or sensors under-represented)"}
+DATASHEET_REQUIRED = ("composition", "collection", "uses", "limits")
+
+
+def set_datasheet(did: str, sheet: dict, user: dict) -> dict:
+    """The dataset's datasheet (after Gebru et al., Datasheets for Datasets): required before the dataset is put forward for approval; fixed once
+    the dataset is approved (a changed datasheet then means registering a new dataset)."""
+    clean = {k: str((sheet or {}).get(k) or "").strip() for k in DATASHEET}
+    short = [DATASHEET[k] for k in DATASHEET_REQUIRED if len(clean[k]) < 10]
+    if short:
+        raise TrainingError("write at least a sentence for: " + "; ".join(short))
+    with tx() as c:
+        d = one(c, "SELECT state FROM train.datasets WHERE id = :i", i=did)
+        if not d:
+            raise KeyError(did)
+        if d["state"] in ("approved", "retired"):
+            raise TrainingError(f"the dataset is {d['state']}: its datasheet is fixed", 409)
+        run(c, "UPDATE train.datasets SET datasheet = CAST(:s AS jsonb) WHERE id = :i", s=json.dumps(clean), i=did)
+    audit.log("dataset_datasheet", user["username"], dataset=did, fields=[k for k, v in clean.items() if v])
     return get_dataset(did)
 
 
@@ -275,8 +426,11 @@ def request_dataset_approval(did: str, reason: str, user: dict) -> dict:
     if d["state"] != "ready":
         raise TrainingError(f"the dataset is {d['state']}: only a dataset whose check passed can be put forward" +
                             (" (it is already approved)" if d["state"] == "approved" else ""), 409)
+    sheet = d.get("datasheet") or {}
+    if any(len(str(sheet.get(k) or "")) < 10 for k in DATASHEET_REQUIRED):
+        raise TrainingError("write the datasheet first (what it contains, how it was collected, what it may be used for, known limits)", 409)
     payload = {"dataset": did, "name": d["name"], "path": d["path"], "manifest_sha256": d["manifest_sha256"], "counts": d["counts"],
-               "source": d["source"], "licence": d["licence"], "rights_note": d["rights_note"], "reason": reason.strip()}
+               "source": d["source"], "licence": d["licence"], "rights_note": d["rights_note"], "datasheet": sheet, "reason": reason.strip()}
     return approvals.submit("dataset_approval", did, payload, user)
 
 
@@ -390,6 +544,8 @@ def _check_run(rkey: str, dataset_id: str, base_run: str | None, params: dict | 
     d = one(c, "SELECT * FROM train.datasets WHERE id = :i", i=dataset_id)
     if not d:
         raise TrainingError(f"no dataset {dataset_id!r}", 404)
+    if d["layout"] != "xbd":
+        raise TrainingError(f"dataset {dataset_id} holds reviewed alerts (feedback): it is for checking the model, not for training it", 409)
     if d["state"] != "approved":
         raise TrainingError(f"dataset {dataset_id} is {d['state']}, not approved: a second person must approve a dataset before it is used for training", 409)
     counts = d["counts"] or {}
@@ -738,3 +894,41 @@ def overview(user: dict) -> dict:
     return {"recipes": public_recipes(), "caps": caps(), "runner": runner_status(), "runs": counts, "datasets": ds, "approver_permission": perm,
             "can_request": auth.can(user, perm), "other_approvers": len(approvals.eligible("training_run", exclude=user["username"])),
             "data_roots": [str(r) for r in DATA_ROOTS]}
+
+
+# ---- how a dataset folder is organised (shown on the Datasets tab and in docs/training_data.md) ----------------------
+
+LAYOUT_TREE = """my_dataset/                          <- register this folder (inside data/ on the server), or upload it as .zip / .tar.gz
+├── train/                           <- training pairs (train and tier3 are trained on; 10% kept aside for validation)
+│   ├── images/
+│   │   ├── <id>_pre_disaster.png         before image, 1024 x 1024 px, RGB, about 0.3 to 0.8 m per pixel
+│   │   └── <id>_post_disaster.png        after image of the same area, same size
+│   ├── labels/
+│   │   ├── <id>_pre_disaster.json        xBD label file: every building as a pixel polygon (features.xy[].wkt)
+│   │   └── <id>_post_disaster.json       the same buildings with properties.subtype: no-damage | minor-damage | major-damage | destroyed
+│   └── targets/                         (made by src/make_targets.py if missing)
+│       ├── <id>_pre_disaster_target.png  mask: 0 = background, 1 = building
+│       └── <id>_post_disaster_target.png mask: 0 = background, 1 no / 2 minor / 3 major / 4 destroyed
+├── tier3/                           <- optional, more training pairs, same structure
+├── test/                            <- scored after training, same structure (never trained on)
+├── hold/                            <- scored after training, same structure (never trained on)
+└── pair_splits.csv                  <- optional: pair_id, official_split, disaster, disaster_type, group, fold
+                                        (without it, configs/pair_splits.csv of the project is used)"""
+
+LAYOUT_RULES = [
+    "<id> is the same for a before image, its after image, their two label files and their two masks (for example hurricane-harvey_00000198).",
+    "Every before image needs its after image and both label files, or the check fails and names the first pair that does not.",
+    "The fine-tuning recipe needs the train, test and hold folders, the target masks for every pair, and every training pair listed in the "
+    "pair-to-split file. The check lists what is missing.",
+    "Images and labels follow the xBD dataset (xview2.org) exactly, so an xBD download can be registered as it is; masks are made from the labels "
+    "with python src/make_targets.py.",
+    "A feedback dataset (reviewed alerts) is made by the application and is used to check the model, not to train it.",
+]
+
+
+def layout_guide() -> dict:
+    rec = recipes()["recipes"]
+    return {"tree": LAYOUT_TREE, "rules": LAYOUT_RULES, "datasheet": DATASHEET, "datasheet_required": list(DATASHEET_REQUIRED),
+            "recipes": {k: {"label": r.get("label"), "needs_splits": r.get("needs_splits", []), "needs_targets": bool(r.get("needs_targets")),
+                            "needs_split_file": bool(r.get("needs_split_file"))} for k, r in rec.items()},
+            "archive_limit_gb": MAX_ARCHIVE_BYTES // 1_000_000_000}

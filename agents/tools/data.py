@@ -490,6 +490,7 @@ def signal_history(user: dict, guard: Guard, sensor_id: str) -> dict:
                    "FROM gov.risk_signals WHERE sensor_id = :s", s=sensor_id)
     return {"sensor_id": sensor_id, "name": guard.text(s["name"], "sensor name"), "component": s["component"], "category": s["category"],
             "severity": s["severity"], "rule": sensors.ruletext(s) if hasattr(sensors, "ruletext") else s["rule"],
+            "period_days": {"short": 7, "month": 30, "quarter": 90},                  # so a sentence naming the period can cite it
             **{k: int(v or 0) for k, v in h.items()}}
 
 

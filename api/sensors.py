@@ -27,7 +27,7 @@ from typing import Callable
 
 from ..db import semantic
 from ..db.engine import one, rows, run, tx, using
-from . import audit, risk_framework
+from . import audit, risk_framework, service
 
 ACTOR = "system (sensors)"
 ROOT = Path(__file__).resolve().parents[2]
@@ -208,6 +208,44 @@ def _exports(p: dict, ctx: dict) -> dict:
             "text": f"{r['day']} exports in the last day, {base:.1f} a day before"}
 
 
+def _training_runs() -> list:
+    """Completed runs started from the application (smoke tests excluded), newest first."""
+    from . import training
+    smoke = {k for k, r in training.recipes()["recipes"].items() if r.get("smoke")}
+    with tx() as c:
+        rs = rows(c, "SELECT id, name, recipe, base_run, val_best, test_score FROM train.runs WHERE state = 'completed' ORDER BY finished_at DESC, id DESC")
+    return [r for r in rs if r["recipe"] not in smoke]
+
+
+def _training_val_change(p: dict, ctx: dict) -> dict:
+    runs = _training_runs()
+    if not runs or runs[0]["val_best"] is None:
+        return {"value": None, "n": 0, "evidence": {}, "text": "no completed training run with a validation score yet"}
+    new = runs[0]
+    with tx() as c:
+        ref = one(c, "SELECT name, val_best FROM train.runs WHERE name = :n AND val_best IS NOT NULL", n=new["base_run"]) if new["base_run"] else None
+    if not ref:
+        ref = next(({"name": r["name"], "val_best": r["val_best"]} for r in runs[1:] if r["val_best"] is not None), None)
+    if not ref:
+        return {"value": None, "n": 0, "evidence": {"run": new["name"]}, "text": f"run {new['name']} has nothing earlier to compare with"}
+    d = float(new["val_best"]) - float(ref["val_best"])
+    return {"value": d, "n": 1, "evidence": {"run": new["name"], "val_best": new["val_best"], "compared_with": ref["name"], "their_val_best": ref["val_best"]},
+            "text": f"run {new['name']} validates at {float(new['val_best']):.3f}, {ref['name']} at {float(ref['val_best']):.3f} ({d:+.3f})"}
+
+
+def _candidate_vs_approved(p: dict, ctx: dict) -> dict:
+    from ..db import semantic
+    runs = [r for r in _training_runs() if r["test_score"] is not None]
+    mid = semantic.approved_id()
+    base = (service.models().get(mid) or {}).get("test_score") if mid else None
+    if not runs or base is None:
+        return {"value": None, "n": 0, "evidence": {}, "text": "no trained candidate, or no approved model with a test score, to compare"}
+    new = runs[0]
+    d = float(new["test_score"]) - float(base)
+    return {"value": d, "n": 1, "evidence": {"candidate": f"trained_{new['name']}", "test_score": new["test_score"], "approved": mid, "approved_test_score": base},
+            "text": f"candidate trained_{new['name']} scores {float(new['test_score']):.3f} on the test split, the approved {mid} {float(base):.3f} ({d:+.3f})"}
+
+
 MEASURES: dict[str, Measure] = {
     "live_precision": Measure("Live precision", "prediction", "share", "Share of the most recently decided alerts that people confirmed (a retracted alert "
                               "counts as wrong); per hazard type and model", _live_precision, ("hazard", "model"), window=True, incident_kind="model_quality"),
@@ -234,6 +272,10 @@ MEASURES: dict[str, Measure] = {
     "gpu_memory_used_share": Measure("GPU memory in use", "infrastructure", "share", "Memory in use on the busiest GPU of this server", _gpu_memory, ttl=120),
     "llm_server_reachable": Measure("Language-model server answers", "agents", "flag", "1 when the OpenAI-compatible server the agents use answers, "
                                     "0 when it does not", _llm_reachable, ttl=300),
+    "training_val_change": Measure("Validation score change of the latest training run", "training", "share", "Best validation score of the latest "
+                                   "completed training run minus that of its base run (or the run before it)", _training_val_change),
+    "candidate_vs_approved": Measure("Latest candidate against the approved model", "evaluation", "share", "Test score of the latest model trained "
+                                     "in the application minus the test score of the approved model", _candidate_vs_approved),
     "exports_per_day": Measure("Exports per day", "export", "per_day", "Exports in the last day, with the daily average of the 30 days before as the "
                                "previous period", _exports, baseline=True),
 }
