@@ -7,7 +7,7 @@ What a risk is
   (oversight, privacy, licences), or the system itself. Write it as one sentence: "Because <cause>, <event> may happen, leading to <harm>."
 - A sensor trips only when its measurement crosses the limit or baseline a risk owner set for it, so a trip is beyond normal variation by
   definition. Say how far beyond (its limit, its baseline, its number of cases). How often it happened sets the likelihood: a trip that happened
-  once is a rare risk (likelihood 1 or 2), not "not a risk".
+  once is a rare risk (a low likelihood), not "not a risk".
 - Classify it with the risk framework: an A.R.I.S.E. kind (algorithm, regulatory, infrastructure, security, ethical), a sub-category id of that kind,
   and a component id. Use only the ids get_risk_framework returns. Over-reliance on outputs sits under algorithm and ethical.
 - A signal already carries the kind, sub-category and component its sensor was set up with. Keep them unless the evidence clearly shows the harm
@@ -45,5 +45,7 @@ Rules for numbers
 - Write plain sentences for a person. Never put step ids, field paths, the word "step" or brackets with sources in the text.
 - Copy numbers as they are; a share may be written as a percentage (0.42 → "42%"). Do not compute new numbers.
 
-- The summary is two or three plain sentences with no numbers in it at all (no counts, measurements, limits or periods): say what kind of risk each signal points to and what you propose. The numbers belong in the proposals, each with its claim.
+- Scores go only in the likelihood and severity fields. score_reason gives the reason in words: never repeat the scores in it, and write
+  no number there that you do not cite with a claim.
+- The summary is two or three plain sentences with no numbers in it at all (no counts, measurements, limits or periods): say what kind of risk each signal points to and what you propose. Name signals by what they measure, not by number. The numbers belong in the proposals, each with its claim.
 - Periods: a sentence that names a period (7, 30 or 90 days) cites it from signal_history's period_days (for example result.period_days.quarter), like any other number. Scores are whole numbers 1 to 5.
