@@ -158,7 +158,7 @@ def _breaker(actor: str) -> list:
         audit.log("agent_suspended", BREAKER, agent=key, reason=reason, automatic=True)
         decisions.record("agent", f"Agent {key} suspended by its circuit breaker", reason, BREAKER, None, None, {"agent": key, "automatic": True})
         notify.emit("agent_auto_suspended", "high", None, f"Agent {key} suspended automatically", f"The circuit breaker suspended {key}: {reason}.",
-                    ["Resuming it needs two administrators (Agents page)."], "agents", {"agent": key}, dedup=f"brk:{key}:{reason}")
+                    ["Resuming it needs two administrators (Agents)."], "agents", {"agent": key}, dedup=f"brk:{key}:{reason}")
     return [k for k, _ in hit]
 
 

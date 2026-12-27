@@ -86,7 +86,7 @@ export function Signals({ me }: { me: User }) {
         : { risk: pf.risk, cause: pf.cause, category: propose.category, subcategory: pf.subcategory || undefined, component: propose.component, likelihood: pf.likelihood,
           severity: pf.severity, owner: pf.owner, note, signal_ids: extra };
       const r = await gov.proposeFromSignal(propose.id, b);
-      setDone(`Proposal #${r.proposal} filed from signal${r.signals.length > 1 ? "s" : ""} ${r.signals.map((i) => "#" + i).join(", ")}. A risk owner accepts or rejects it on the Risk register page.`);
+      setDone(`Proposal #${r.proposal} filed from signal${r.signals.length > 1 ? "s" : ""} ${r.signals.map((i) => "#" + i).join(", ")}. A different risk owner decides it under Risk → To decide.`);
       setPropose(null); list.reload();
     } catch (e) { setError(msg(e)); }
   };

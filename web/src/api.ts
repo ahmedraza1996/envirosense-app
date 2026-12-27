@@ -415,11 +415,19 @@ export interface SignalCounts { open: number; urgent: number; total: number }
 export type ApprovalResult = { status: "pending" | "applied"; id: number; approvers: number }
 export interface Decision { id: number; utc: string; kind: string; decision: string; reason: string; decided_by: string; approved_by: string | null; ref: string | null;
   origin: "historical" | "app"; approval_id: number | null }
+export interface DataUpload { id: string; name: string; unit_id: string; created_by: string; disaster_type: string; source: string | null; licence: string | null;
+  rights_confirmed_by: string | null; created: string; unusual: boolean | null; empty_share: number | null; metadata_removed: string[] | null; assessments: number;
+  alerts: number; confirmed: number; abstained: boolean | null; delete_after: string | null; days_left: number | null;
+  issues: { severity: "high" | "medium" | "low"; text: string; who: string }[] }
 export interface DataRegister {
   datasets: { name: string; use: string; pairs: number; source: string; licence: string; verified: string; hashes: string; datasheet: string }[];
-  uploads: { id: string; name: string; unit_id: string; created_by: string; disaster_type: string; source: string | null; licence: string | null; rights_confirmed_by: string | null;
-    created: string; unusual: boolean | null; empty_share: number | null; metadata_removed: string[] | null; assessments: number; abstained: boolean | null; delete_after: string | null }[];
+  training_sets: { id: number; name: string; layout: string; source: string | null; licence: string | null; state: string; registered_by: string; approved_by: string | null;
+    approved: string | null; has_datasheet: boolean; manifest: string | null; runs: number; runs_done: number }[];
+  uploads: DataUpload[];
   retention_days: number | null; notice: string;
+  attention: { severity: "high" | "medium" | "low"; subject: string; text: string; who: string }[];
+  summary: { uploads: number; rights_confirmed: number; metadata_removed: number; unusual: number; due_30: number; overdue: number; deleted_90: number;
+    deleted_by_rule_90: number; datasets: number; datasets_approved: number; licences: Record<string, number> };
 }
 export interface AccessRow { username: string; name: string; role: string; unit: string; active: boolean; last_login_utc: string | null; two_step: boolean;
   last_review: { decision: string; note: string; reviewed_by: string; reviewed: string; current: boolean } | null; due: boolean }

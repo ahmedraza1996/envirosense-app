@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Activity, AlertOctagon, BadgeCheck, Check, ClipboardList, Database, Download, FileText, Gauge, History, Lock, Plus, RefreshCw, RotateCcw, ShieldAlert,
+  Activity, AlertOctagon, BadgeCheck, Check, CheckCircle2, ClipboardList, Database, Download, FileText, Gauge, History, Lock, Plus, RefreshCw, RotateCcw, ShieldAlert,
   ShieldCheck, SlidersHorizontal, UserCheck, UserX, XCircle,
 } from "lucide-react";
 import {
@@ -253,33 +253,50 @@ export function Thresholds({ me }: { me: User }) {
   };
   const unreviewed = (list.data ?? []).filter((t) => t.needs_review).length;
   const mayChange = can(me, "model_approve");
+  const [open, setOpen] = useState<Threshold | null>(null);
+  const [show, setShow] = useState<"all" | "review" | "changed">("all");
+  const [q, setQ] = useState("");
+  const shown = (list.data ?? []).filter((t) => (show === "all" || (show === "review" ? t.needs_review : t.origin !== "initial"))
+    && (!q || `${t.key} ${t.description ?? ""} ${t.used_by ?? ""}`.toLowerCase().includes(q.toLowerCase())));
   return (
     <>
-      <PageHeader title="Thresholds" subtitle="The values that decide what the system flags and when people are reminded" how="Values that decide what the system flags, alerts, abstains on, and when people are reminded. Each has an owner and a reason. A value is never edited: a change is a new version, made only when a second administrator approves it." />
+      <PageHeader title="Settings" subtitle="The values that decide what the system flags and when people are reminded" how="Each value has an owner and a reason. A value is never edited: a change is a new version, made only when a second administrator approves it, and the approval writes a decision-log entry. A value still at its installation setting waits for its owner to confirm it." />
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
-      {unreviewed > 0 && <Notice tone="warning">{unreviewed} threshold{unreviewed === 1 ? " still has its" : "s still have their"} initial value from the setup and {unreviewed === 1 ? "has" : "have"} not been confirmed by {unreviewed === 1 ? "its" : "their"} owner. {mayChange ? "Confirm each value, or request a change." : "An administrator confirms or changes them."}</Notice>}
       <Loading l={list} />
-      <Card flush>
-        <div className="table-wrap"><table className="data thresholds-table">
-          <thead><tr><th className="th-name">Threshold</th><th className="num">Value</th><th>Owner and reason</th><th>Origin and review</th><th className="end" /></tr></thead>
-          <tbody>{(list.data ?? []).map((t) => (
-            <tr key={t.key}>
-              <td><strong>{t.description ?? t.key}</strong><div className="mono-sm">{t.key}</div>{t.used_by && <div className="sub">Used by: {t.used_by}</div>}</td>
-              <td className="num"><strong>{t.value}</strong><div className="sub nowrap">{t.min ?? "–"} to {t.max ?? "–"}</div></td>
-              <td>{t.owner ? <div className="stack"><span>{t.owner}</span><span className="sub">{t.rationale}</span></div> : <span className="sub">–</span>}</td>
-              <td>{t.origin === "initial"
-                ? <div className="stack"><Badge tone="neutral">Initial value</Badge><span className="sub">Set at installation from: {t.source ?? t.decision_ref}</span></div>
-                : <div className="stack"><Badge tone="blue">Changed</Badge><span className="sub">by {t.set_by}, {when(t.effective_utc)}{t.decision_ref ? `, ${t.decision_ref}` : ""}</span></div>}
-                <div className="sub">v{t.version}{t.versions > 1 ? `, ${t.versions} versions` : ""}</div>
-                <div className="review-line">{t.needs_review ? <Badge tone="amber">Not yet reviewed by its owner</Badge> : t.reviewed_by ? <span className="sub">Confirmed by {t.reviewed_by}, {t.reviewed_utc}{t.review_note ? `: ${t.review_note}` : ""}</span> : <span className="sub">Reviewed in its approval</span>}</div></td>
-              <td className="end"><div className="row-tools">
-                <Button size="sm" icon={History} onClick={() => void accounts.thresholdHistory(t.key).then((rows) => setHist({ key: t.key, rows }))}>History</Button>
-                {mayChange && t.needs_review && <Button size="sm" icon={Check} onClick={() => { setError(null); setReason(""); setReview(t); }}>Confirm value</Button>}
-                {mayChange && <Button size="sm" icon={SlidersHorizontal} onClick={() => { setError(null); setValue(String(t.value)); setReason(""); setEdit(t); }}>Change</Button>}
-              </div></td>
-            </tr>))}</tbody>
-        </table></div>
-      </Card>
+      {list.data && <>
+        <div className="list-tools">
+          <span className="seg">{([["all", `All (${list.data.length})`], ["review", `To confirm (${unreviewed})`], ["changed", `Changed (${list.data.filter((t) => t.origin !== "initial").length})`]] as const).map(([k, l]) =>
+            <button key={k} className={show === k ? "on" : ""} onClick={() => setShow(k)}>{l}</button>)}</span>
+          <input type="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search settings" />
+        </div>
+        <Card flush>
+          <div className="table-wrap"><table className="data rows-link">
+            <thead><tr><th>Setting</th><th className="num">Value</th><th>Status</th></tr></thead>
+            <tbody>{shown.map((t) => (
+              <tr key={t.key} tabIndex={0} onClick={() => setOpen(t)} onKeyDown={(e) => { if (e.key === "Enter") setOpen(t); }}>
+                <td><strong>{t.description ?? t.key}</strong><div className="mono-sm">{t.key}</div></td>
+                <td className="num"><strong>{t.value}</strong></td>
+                <td>{t.needs_review ? <Badge tone="amber" dot>To confirm</Badge> : t.origin === "initial" ? <span className="sub">Confirmed</span> : <span className="sub">Changed by {t.set_by}</span>}</td>
+              </tr>))}</tbody>
+          </table></div>
+          {shown.length === 0 && <Empty icon={SlidersHorizontal} title="No settings match" />}
+        </Card>
+      </>}
+      <Modal open={!!open} title={open?.description ?? open?.key ?? ""} subtitle={open?.key} onClose={() => setOpen(null)}
+        footer={<>
+          <Button icon={History} onClick={() => { const t = open!; setOpen(null); void accounts.thresholdHistory(t.key).then((rows) => setHist({ key: t.key, rows })); }}>History</Button>
+          {mayChange && open?.needs_review && <Button icon={Check} onClick={() => { setError(null); setReason(""); setReview(open); setOpen(null); }}>Confirm value</Button>}
+          {mayChange && <Button variant="primary" icon={SlidersHorizontal} onClick={() => { setError(null); setValue(String(open!.value)); setReason(""); setEdit(open); setOpen(null); }}>Change</Button>}
+        </>}>
+        {open && <dl className="facts">
+          <dt>Value</dt><dd><strong>{open.value}</strong> <span className="sub">(allowed {open.min ?? "–"} to {open.max ?? "–"})</span></dd>
+          <dt>Owner</dt><dd>{open.owner ?? "–"}</dd>
+          <dt>Why this value</dt><dd>{open.rationale ?? "–"}</dd>
+          <dt>Used by</dt><dd>{open.used_by ?? "–"}</dd>
+          <dt>Origin</dt><dd>{open.origin === "initial" ? `Set at installation from ${open.source ?? open.decision_ref}` : `Changed by ${open.set_by}, ${when(open.effective_utc)}${open.decision_ref ? `, ${open.decision_ref}` : ""}`} · version {open.version}</dd>
+          <dt>Review</dt><dd>{open.needs_review ? "Not yet confirmed by its owner" : open.reviewed_by ? `Confirmed by ${open.reviewed_by}, ${open.reviewed_utc}${open.review_note ? `: ${open.review_note}` : ""}` : "Reviewed in its approval"}</dd>
+        </dl>}
+      </Modal>
       <Modal open={!!hist} title={`History of ${hist?.key ?? ""}`} onClose={() => setHist(null)}>
         <table className="data compact"><thead><tr><th>Value</th><th>From</th><th>Set by</th><th>Why</th></tr></thead>
           <tbody>{(hist?.rows ?? []).map((h, i) => <tr key={i}><td>{h.value}</td><td className="nowrap">{h.effective_utc}</td><td>{h.set_by}</td><td className="sub">{h.note}{h.decision_ref ? ` (${h.decision_ref})` : ""}</td></tr>)}</tbody></table>
@@ -618,7 +635,7 @@ export function RiskRegister({ me }: { me: User }) {
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       <Loading l={list} />
       {initial > 0 && <p className="hint">{initial === (list.data ?? []).length
-        ? `All ${initial} risks come from the initial risk assessment loaded at installation. New ones are added here by a risk owner, proposed from a risk signal (Signals page), or proposed by the system from incidents.`
+        ? `All ${initial} risks come from the initial risk assessment loaded at installation. New ones are added here by a risk owner, proposed from a risk signal (Risk → Signals), or proposed by the system from incidents.`
         : `${initial} of ${(list.data ?? []).length} risks come from the initial risk assessment loaded at installation; ${(list.data ?? []).length - initial} were added in the application.`}</p>}
       {(props.data ?? []).length > 0 && (
         <Card title={`Proposals waiting for a risk owner (${props.data!.length})`} subtitle="Waiting for a risk owner; nothing changes until one accepts">
@@ -750,36 +767,73 @@ export function RiskRegister({ me }: { me: User }) {
 
 export function DataRegisterView() {
   const d = useLoad<DataRegister>(gov.data);
+  const [tab, setTab] = useState<"uploads" | "training">("uploads");
+  const [only, setOnly] = useState<"all" | "issues" | "due">("all");
   const r = d.data;
+  const ups = (r?.uploads ?? []).filter((u) => only === "all" || (only === "issues" ? u.issues.some((x) => x.severity !== "low") : u.days_left != null && u.days_left <= 30));
+  const TONE = { high: "red", medium: "amber", low: "neutral" } as const;
   return (
     <>
-      <PageHeader title="Data register" subtitle="Where the data came from, whether we may use it, and when it is deleted" how="Every dataset and every uploaded image: where it came from, under which licence, who confirmed the right to use it, its quality, and when it is deleted." />
+      <PageHeader title="Data register" subtitle="Whether we may hold and use each image and dataset, and what needs fixing"
+        how="For every upload: where it came from, its licence, who confirmed the right to use it, what personal metadata was removed, how the input check went, what it was used for and when it is deleted. For every training dataset: its source, licence, datasheet, approval and the runs that used it. The retention period is a setting on Oversight → Settings (upload_retention_days); the system deletes expired uploads by itself." />
       <Loading l={d} />
       {r && (
         <>
-          <Card title="Training and evaluation data">
-            <table className="data compact"><thead><tr><th>Dataset</th><th>Use</th><th className="num">Pairs</th><th>Source</th><th>Licence</th><th>Checks</th></tr></thead>
-              <tbody>{r.datasets.map((x) => <tr key={x.name}><td><strong>{x.name}</strong><div className="sub">{x.datasheet}</div></td><td>{x.use}</td><td className="num">{x.pairs.toLocaleString()}</td>
-                <td>{x.source}</td><td>{x.licence.startsWith("to confirm") ? <Badge tone="amber">{x.licence}</Badge> : x.licence}</td><td className="sub">{x.verified}; hashes in {x.hashes}</td></tr>)}</tbody></table>
-          </Card>
-          <h2 className="section-label">Uploaded imagery {r.retention_days ? `(deleted after ${r.retention_days} days)` : "(no retention period set: kept until deleted)"}</h2>
-          <Card flush>
-            {r.uploads.length === 0 ? <Empty icon={Database} title="No uploads" /> : (
-              <div className="table-wrap"><table className="data compact">
-                <thead><tr><th>Upload</th><th>Source and licence</th><th>Right confirmed by</th><th>Quality</th><th>Metadata removed</th><th>Delete after</th></tr></thead>
-                <tbody>{r.uploads.map((u) => (
-                  <tr key={u.id}>
-                    <td><strong>{u.name}</strong><div className="mono-sm">{u.id} · {u.created} · {u.created_by}</div></td>
-                    <td>{u.source ?? <Badge tone="red">not recorded</Badge>}<div className="sub">{u.licence ?? "no licence"}</div></td>
-                    <td>{u.rights_confirmed_by ?? <Badge tone="red">nobody</Badge>}</td>
-                    <td>{u.unusual == null ? <span className="sub">not measured</span> : u.unusual ? <Badge tone="red">Unusual</Badge> : <Badge tone="green">Typical</Badge>}
-                      {u.abstained && <div><Badge tone="amber">Not assessed</Badge></div>}{u.empty_share != null && <div className="sub">{pct(u.empty_share)} blank or cloud</div>}</td>
-                    <td className="sub">{u.metadata_removed?.length ? u.metadata_removed.join(", ") : "none found"}</td>
-                    <td className="nowrap">{u.delete_after ?? "–"}</td>
-                  </tr>))}</tbody>
-              </table></div>
+          <Card title="Needs attention">
+            {r.attention.length === 0 ? <p className="todo-empty"><CheckCircle2 size={18} aria-hidden /> Nothing needs attention</p> : (
+              <ul className="attention">
+                {r.attention.map((a, i) => (
+                  <li key={i}><Badge tone={TONE[a.severity]} dot>{a.subject}</Badge>
+                    <span><strong>{a.text.charAt(0).toUpperCase() + a.text.slice(1)}</strong><span className="sub">Who acts: {a.who}</span></span></li>
+                ))}
+              </ul>
             )}
           </Card>
+          <div className="kpis">
+            <Kpi label="Uploaded images" value={String(r.summary.uploads)} sub={`${r.summary.rights_confirmed} with the right to use confirmed`} />
+            <Kpi label="Kept for" value={r.retention_days ? `${r.retention_days} days` : "Until deleted"} sub={r.retention_days ? `${r.summary.due_30} due in the next 30 days` : "no retention period set"} />
+            <Kpi label="Deleted in 90 days" value={String(r.summary.deleted_90)} sub={`${r.summary.deleted_by_rule_90} by the retention rule`} />
+            <Kpi label="Training datasets" value={String(r.summary.datasets)} sub={`${r.summary.datasets_approved} approved`} />
+          </div>
+          <div className="tabs" role="tablist">
+            <button role="tab" aria-selected={tab === "uploads"} onClick={() => setTab("uploads")}>Uploaded images ({r.uploads.length})</button>
+            <button role="tab" aria-selected={tab === "training"} onClick={() => setTab("training")}>Training data ({r.datasets.length + r.training_sets.length})</button>
+          </div>
+          {tab === "uploads" && (
+            <Card flush title={<span className="seg">{([["all", "All"], ["issues", "Has an issue"], ["due", "Due for deletion"]] as const).map(([k, l]) =>
+              <button key={k} className={only === k ? "on" : ""} onClick={() => setOnly(k)}>{l}</button>)}</span>}>
+              {ups.length === 0 ? <Empty icon={Database} title={r.uploads.length ? "None match" : "No uploads yet"} /> : (
+                <div className="table-wrap"><table className="data compact">
+                  <thead><tr><th>Image</th><th>Source and licence</th><th>Right to use</th><th className="num">Alerts</th><th>Deleted</th><th>Issues</th></tr></thead>
+                  <tbody>{ups.map((u) => (
+                    <tr key={u.id}>
+                      <td><strong>{u.name}</strong><div className="sub">{u.created_by} · <span className="nowrap">{u.created}</span></div></td>
+                      <td>{u.source ?? <span className="text-bad">not recorded</span>}<div className="sub">{u.licence ?? "no licence"}</div></td>
+                      <td>{u.rights_confirmed_by ? <>Confirmed<div className="sub">by {u.rights_confirmed_by}</div></> : <span className="text-bad">Not confirmed</span>}</td>
+                      <td className="num">{u.alerts}<div className="sub">{u.confirmed} confirmed</div></td>
+                      <td className="nowrap">{u.delete_after ? <>{u.delete_after}<div className="sub">{u.days_left != null && u.days_left < 0 ? "overdue" : `in ${u.days_left} days`}</div></> : <span className="sub">Kept until deleted</span>}</td>
+                      <td>{u.issues.length ? u.issues.map((x) => <div key={x.text} className="issue" title={`Who acts: ${x.who}`}><Badge tone={TONE[x.severity]} dot>{x.text.charAt(0).toUpperCase() + x.text.slice(1)}</Badge></div>) : <span className="sub">None</span>}</td>
+                    </tr>))}</tbody>
+                </table></div>
+              )}
+            </Card>
+          )}
+          {tab === "training" && (
+            <Card flush>
+              <div className="table-wrap"><table className="data compact">
+                <thead><tr><th>Dataset</th><th>Source and licence</th><th>State</th><th>Datasheet</th><th className="num">Used by runs</th></tr></thead>
+                <tbody>
+                  {r.datasets.map((x) => <tr key={x.name}><td><strong>{x.name}</strong><div className="sub">{x.use} · {x.pairs.toLocaleString()} image pairs</div></td>
+                    <td>{x.source}<div className="sub">{x.licence}</div></td><td>Approved model's data<div className="sub">{x.verified}</div></td>
+                    <td className="mono-sm">{x.datasheet}</td><td className="num">–</td></tr>)}
+                  {r.training_sets.map((x) => <tr key={x.id}><td><strong>{x.name}</strong><div className="sub">registered by {x.registered_by}</div></td>
+                    <td>{x.source ?? <span className="text-bad">not recorded</span>}<div className="sub">{x.licence ?? "no licence"}</div></td>
+                    <td>{x.state === "approved" ? <>Approved<div className="sub">by {x.approved_by} · {x.approved}</div></> : x.state}</td>
+                    <td>{x.has_datasheet ? "Written" : <span className="text-bad">Missing</span>}</td><td className="num">{x.runs}<div className="sub">{x.runs_done} finished</div></td></tr>)}
+                </tbody>
+              </table></div>
+            </Card>
+          )}
         </>
       )}
     </>

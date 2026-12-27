@@ -766,7 +766,7 @@ def run_all(actor: str = ACTOR, incident_text: Callable | None = None) -> dict:
                 out["signals"].append(sig)
                 notify.emit("risk_signal", s["severity"], None, f"Risk signal: {s['name']}", t["summary"],
                             [f"Sensor {s['id']} ({s['component']}, {s['category']}{'/' + s['subcategory'] if s['subcategory'] else ''}).",
-                             "A risk owner dismisses it or turns it into a risk proposal (Signals page)."], "signals", {"signal": sig}, dedup=f"sig:{sig}")
+                             "A risk owner dismisses it or turns it into a risk proposal (Risk → Signals)."], "signals", {"signal": sig}, dedup=f"sig:{sig}")
             if s["action"] == "incident":
                 m = MEASURES.get(s["source"])
                 title, desc = (incident_text(s, r, t) if incident_text else None) or (f"{s['name']}", t["summary"])

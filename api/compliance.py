@@ -423,7 +423,7 @@ def data_register() -> dict:
     if not days:
         attention.append({"severity": "medium", "subject": "Retention period",
                           "text": "no retention period is set, so uploaded imagery is kept until someone deletes it",
-                          "who": "an administrator sets upload_retention_days on Thresholds; a second administrator approves it"})
+                          "who": "an administrator sets the retention period on Oversight → Settings (upload_retention_days); a second administrator approves it"})
     sheet = (GOV / "datasheet_xbd.md").read_text() if (GOV / "datasheet_xbd.md").exists() else ""
     base = {"name": "xBD (train, tier3, test, hold)", "use": "training data of the approved model", "pairs": 22068, "source": "xview2.org (Maxar Open Data)",
             "licence": "CC BY-NC-SA 4.0" if "[to confirm]" not in sheet else "to confirm (datasheet section 6)",

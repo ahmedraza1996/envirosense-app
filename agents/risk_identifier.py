@@ -165,7 +165,7 @@ class RiskIdentifier(Agent):
     def render(self, output: dict, request: dict) -> str:
         names = {"new_risk": "New risk", "new_cause": "New cause of", "rescore": "New score for", "not_a_risk": "Not a risk"}
         lines = ["# Risk proposals (drafts for the risk owner)", "",
-                 "> **AI-drafted.** Each proposal waits on the Risk triage page; nothing enters the register until a risk owner decides it. "
+                 "> **AI-drafted.** Each proposal waits on Risk → To decide; nothing enters the register until a risk owner decides it. "
                  "Every number was checked against the records.", "", output["summary"]["text"], ""]
         for i, p in enumerate(output.get("proposals") or [], 1):
             head = f"{names.get(p['outcome'], p['outcome'])} {p['risk_id']}".strip()
