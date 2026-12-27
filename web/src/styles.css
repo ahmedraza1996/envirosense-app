@@ -948,3 +948,5 @@ table.data td strong { font-weight: 500; }
 .control-form label.wide { grid-column: 1 / -1; }
 .control-form input, .control-form select, .control-form textarea { width: 100%; font: inherit; font-weight: 400; }
 @media (max-width: 640px) { .control-form { grid-template-columns: 1fr; } }
+
+.reveal-anchor { scroll-margin-top: 72px; }

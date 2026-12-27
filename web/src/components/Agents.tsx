@@ -3,7 +3,7 @@ import { Bot, Check, ChevronDown, ChevronRight, FileText, Pause, Play, RefreshCw
 import {
   AgentConfigBody, AgentConfigInfo, AgentInfo, AgentRegistry, AgentRun, AgentRunRow, AgentStep, AgentVersion, agents, can, openAgentRun, RunState, User,
 } from "../api";
-import { Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, when } from "../ui";
+import { Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, useReveal, when } from "../ui";
 
 /** The agents: who they are, which version runs, what each run did and what a person decided. Every agent output is a draft; every number in it
  *  was checked against the records the tool server kept (the claims table shows each one). The server decides who may start, see and decide. */
@@ -226,6 +226,7 @@ export function AgentsPage({ me }: { me: User }) {
   const reg = useLoad<AgentRegistry>(agents.registry);
   const d = reg.data;
   const [sel, setSel] = useState<string | null>(null);
+  const detail = useReveal<HTMLDivElement>(sel);
   return (
     <>
       <PageHeader title="Agents" subtitle="Release, pause or configure the AI assistants" how="Three AI agents draft, investigate and prepare audits. They read through a tool server that checks every call, every number they write is checked against the records, and a person decides on every output."
@@ -238,7 +239,7 @@ export function AgentsPage({ me }: { me: User }) {
             <span>Tokens today <strong>{d.tokens_today.toLocaleString()}</strong> of {d.token_cap.toLocaleString()}</span>
             <span>Protocol A2A 1.0, tools over MCP</span>
           </p>
-          <Card flush>
+          <Card flush title="Registered agents" subtitle="Click an agent to open its card, prompt, tools, configuration and versions">
             <div className="table-wrap"><table className="data rows-link">
               <thead><tr><th>Agent</th><th>Status</th><th>Release gate</th><th className="num">Runs</th><th className="num">Trust</th></tr></thead>
               <tbody>{d.agents.map((a) => {
@@ -255,8 +256,10 @@ export function AgentsPage({ me }: { me: User }) {
               })}</tbody>
             </table></div>
           </Card>
-          {sel ? d.agents.filter((a) => a.key === sel).map((a) => <AgentCard key={a.key} a={a} me={me} onChange={reg.reload} />)
-            : <p className="hint">Choose an agent to release, suspend or configure it, and to see its tools and versions</p>}
+          <div ref={detail} className="reveal-anchor">
+            {sel ? d.agents.filter((a) => a.key === sel).map((a) => <AgentCard key={a.key} a={a} me={me} onChange={reg.reload} />)
+              : <p className="hint">Choose an agent to release, suspend or configure it, and to see its tools and versions</p>}
+          </div>
         </>
       )}
     </>

@@ -7,7 +7,7 @@ import {
   AccessRow, accounts, can, CheckStatus, ComplianceFinding, ComplianceGains, CorrectiveAction, ComplianceHistory, Control, ControlRegister, Evidence, Criterion, DataRegister, Decision, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
   RiskFramework, RiskProposal, Scorecard, Threshold, ThresholdVersion, titleCase, User,
 } from "../api";
-import { Avatar, Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, when } from "../ui";
+import { Avatar, Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, useReveal, when } from "../ui";
 import { agents } from "../api";
 import { AgentButton } from "./Agents";
 
@@ -243,6 +243,7 @@ function ControlRows({ list, open, setOpen, action, onEdit }: { list: Control[];
 export function Compliance({ me }: { me: User }) {
   const reg = useLoad<ControlRegister>(gov.controls);
   const [fw, setFw] = useState<string | null>(null);
+  const fwDetail = useReveal<HTMLDivElement>(fw);
   const [stage, setStage] = useState("");
   const [status, setStatus] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -317,7 +318,7 @@ export function Compliance({ me }: { me: User }) {
             </table></div>
           </Card>
           {f && (
-            <Card title={f.name} subtitle={<><strong>Role:</strong> {f.role} <strong>How it is applied:</strong> {f.how}</>}>
+            <div ref={fwDetail} className="reveal-anchor"><Card title={f.name} actions={<Button size="sm" onClick={() => setFw(null)}>Close</Button>} subtitle={<><strong>Role:</strong> {f.role} <strong>How it is applied:</strong> {f.how}</>}>
               <div className="table-wrap"><table className="data compact">
                 <thead><tr><th>Requirement</th><th>Controls that carry it</th><th>Status</th></tr></thead>
                 <tbody>{f.requirements.map((q) => (
@@ -325,7 +326,7 @@ export function Compliance({ me }: { me: User }) {
                     <td><div className="chips">{q.controls.map((c) => <button key={c} className="chip link-chip" onClick={() => setOpen(c)}>{c}</button>)}</div></td>
                     <td><Status s={q.status} /></td></tr>))}</tbody>
               </table></div>
-            </Card>
+            </Card></div>
           )}
           <GainsCard />
           <Card flush title={f ? `All controls in ${f.name}` : "All controls"} subtitle="Our rules, each proven by evidence the system checks"

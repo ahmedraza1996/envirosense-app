@@ -117,3 +117,13 @@ export function when(utc?: string | null): string {
   if (mins < 60 * 24) return `${Math.round(mins / 60)} h ago`;
   return t.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
+
+
+/** Scroll the details opened from a list into view, so they are not missed below the fold. */
+export function useReveal<T extends HTMLElement>(key: unknown) {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    if (key != null && ref.current) ref.current.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [key]);
+  return ref;
+}
