@@ -4,7 +4,7 @@ import {
   ShieldCheck, SlidersHorizontal, UserCheck, UserX, XCircle,
 } from "lucide-react";
 import {
-  AccessRow, accounts, can, CheckStatus, ComplianceHistory, Control, ControlRegister, Evidence, Criterion, DataRegister, Decision, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
+  AccessRow, accounts, can, CheckStatus, ComplianceFinding, ComplianceHistory, Control, ControlRegister, Evidence, Criterion, DataRegister, Decision, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
   RiskFramework, RiskProposal, Scorecard, Threshold, ThresholdVersion, titleCase, User,
 } from "../api";
 import { Avatar, Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, when } from "../ui";
@@ -88,6 +88,48 @@ function ControlEditor({ c, reg, onClose }: { c: Control | null; reg: ControlReg
   );
 }
 
+const FKIND: Record<string, string> = { control_affected: "Control affected", coverage_gap: "Coverage gap", corrective_action: "Corrective action",
+  mapping: "Covers the clause", no_impact: "No impact" };
+
+function MapClause({ frameworks, onClose }: { frameworks: { key: string; name: string; requirements: { id: string; title: string }[] }[]; onClose: () => void }) {
+  const [fw, setFw] = useState(frameworks[0]?.key ?? "eu");
+  const arts = frameworks.find((f) => f.key === fw)?.requirements ?? [];
+  const [art, setArt] = useState(arts[0]?.id ?? "");
+  const [text, setText] = useState("");
+  return (
+    <Modal open width={640} title="Map a framework clause" onClose={onClose}>
+      <p className="sub">Paste the clause. The compliance analyst says which controls cover it, quoting the clause, and what nothing covers. You decide each finding.</p>
+      <div className="control-form">
+        <label>Framework<select value={fw} onChange={(e) => { setFw(e.target.value); setArt(frameworks.find((f) => f.key === e.target.value)?.requirements[0]?.id ?? ""); }}>
+          {frameworks.map((f) => <option key={f.key} value={f.key}>{f.name}</option>)}</select></label>
+        <label>Article<select value={art} onChange={(e) => setArt(e.target.value)}>{arts.map((r) => <option key={r.id} value={r.id}>{r.id} {r.title}</option>)}</select></label>
+        <label className="wide">Clause text<textarea rows={7} value={text} onChange={(e) => setText(e.target.value)} placeholder="The words of the article, as published" /></label>
+      </div>
+      <div className="actions">
+        <AgentButton label="Map with AI" start={() => gov.askAnalyst({ skill: "map_framework", framework: fw, article: art, text })} />
+      </div>
+    </Modal>
+  );
+}
+
+function Findings({ list }: { list: ComplianceFinding[] }) {
+  if (!list.length) return null;
+  return (
+    <Card flush title="Analyst findings" subtitle={`${list.length} waiting for a compliance owner; the analyst proposes, it never changes the rulebook`}>
+      <div className="table-wrap"><table className="data compact">
+        <thead><tr><th>Finding</th><th>Controls</th><th>What it says</th><th>Action</th></tr></thead>
+        <tbody>{list.map((f) => (
+          <tr key={f.id}>
+            <td className="nowrap">{FKIND[f.kind] ?? f.kind}{f.framework && <div className="sub">{f.framework.toUpperCase()} {f.article}</div>}</td>
+            <td className="nowrap">{f.control_ids.join(", ") || "–"}</td>
+            <td>{f.statement}{f.quote && <div className="sub">“{f.quote}”</div>}</td>
+            <td>{f.action ?? "–"}{f.owner && <div className="sub">{f.owner}</div>}</td>
+          </tr>))}</tbody>
+      </table></div>
+    </Card>
+  );
+}
+
 function HistoryLine({ h }: { h: ComplianceHistory | null }) {
   if (!h) return null;
   const last = h.days[h.days.length - 1], first = h.days[0], book = h.rulebook.find((x) => x.part === "controls");
@@ -118,7 +160,11 @@ function ControlRows({ list, open, setOpen, action, onEdit }: { list: Control[];
               <ul className="evidence">{c.evidence.map((e, i) => <li key={i}><Status s={e.status} /><span>{e.how}</span></li>)}</ul>
               <div className="chips">{Object.entries(c.frameworks).flatMap(([k, v]) => v.map((x) => <span key={k + x} className="chip">{k.toUpperCase()} {x}</span>))}</div>
               <details className="how"><summary>Where the evidence lives</summary><p>{c.evidence.map((e) => e.ref ?? e.check).join(" · ")}</p></details>
-              {onEdit && <Button size="sm" onClick={() => onEdit(c)}>Propose a change</Button>}
+              <div className="actions">
+                {onEdit && <Button size="sm" onClick={() => onEdit(c)}>Propose a change</Button>}
+                {onEdit && c.status !== "met" && <AgentButton label="Explain with AI" title="The compliance analyst explains what is wrong and drafts the corrective action; a compliance owner decides"
+                  start={() => gov.askAnalyst({ skill: "explain_gap", control_id: c.id })} />}
+              </div>
             </td></tr>
           )}
         </Fragment>
@@ -139,6 +185,8 @@ export function Compliance({ me }: { me: User }) {
   const inFw = f ? new Set(f.requirements.flatMap((x) => x.controls)) : null;
   const [showAll, setShowAll] = useState(false);
   const hist = useLoad<ComplianceHistory>(gov.complianceHistory);
+  const finds = useLoad<{ findings: ComplianceFinding[] }>(() => gov.complianceFindings());
+  const [mapping, setMapping] = useState(false);
   const [editing, setEditing] = useState<Control | null | undefined>(undefined);
   const edit = can(me, "risk_manage") ? (c: Control | null) => setEditing(c) : undefined;
   const [q, setQ] = useState("");
@@ -154,9 +202,11 @@ export function Compliance({ me }: { me: User }) {
     <>
       <PageHeader title="Compliance" subtitle="Which governance controls are met, from evidence the system checks now" how="Every control is a check with a rule, an owner and evidence the system verifies now. Frameworks are scored from the controls; they are alignment targets, not certificates."
         actions={<>{can(me, "audit") && <Button icon={RefreshCw} onClick={() => void run()}>Run checks</Button>}
+          {can(me, "risk_manage") && <Button onClick={() => setMapping(true)}>Map a framework clause</Button>}
           {can(me, "audit") && <AgentButton label="Prepare internal audit with AI" title="The audit assistant drafts the internal audit (control G8); you review and sign it" start={() => agents.prepareAudit(20)} />}
           <a className="button primary" href={gov.technicalFileUrl} download><Download size={16} aria-hidden />Technical file</a></>} />
       {note && <Notice tone="info" onClose={() => setNote(null)}>{note}</Notice>}
+      {mapping && r && <MapClause frameworks={r.frameworks} onClose={() => setMapping(false)} />}
       {editing !== undefined && r && <ControlEditor c={editing} reg={r} onClose={(m) => { setEditing(undefined); if (m) { setNote(m); reg.reload(); } }} />}
       <Loading l={reg} />
       {r && (
@@ -178,6 +228,7 @@ export function Compliance({ me }: { me: User }) {
             {attention.length === 0 ? <p className="todo-empty"><CheckCircle2 size={18} aria-hidden /> Every control is met</p>
               : <ControlRows list={attention} open={open} setOpen={setOpen} action onEdit={edit} />}
           </Card>
+          <Findings list={finds.data?.findings ?? []} />
           {idle.length > 0 && <p className="hint">{idle.length} more wait for real use before they can be judged: {idle.map((c) => `${c.id} ${c.name.toLowerCase()}`).join(", ")}.</p>}
           {weak > 0 && <p className="hint"><button className="link" onClick={() => { setShowAll(true); setStatus("weak"); }}>{weak} met controls are proven only by a document</button>: weaker than a live check or a test.</p>}
           <Card flush title="Frameworks" subtitle="Scored from the controls; alignment targets, not certificates. Click one to see its requirements">

@@ -13,7 +13,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[2]
 ENV_FILE = Path(os.environ.get("ENVIROSENSE_AGENT_ENV", APP / ".env"))
 
-AGENT_PORTS = {"report_drafter": 8101, "incident_investigator": 8102, "audit_assistant": 8103, "risk_identifier": 8105, "risk_assessor": 8106}
+AGENT_PORTS = {"report_drafter": 8101, "incident_investigator": 8102, "audit_assistant": 8103, "risk_identifier": 8105, "risk_assessor": 8106, "compliance_analyst": 8107}
 TOOL_PORT = 8104
 HOST = "127.0.0.1"
 

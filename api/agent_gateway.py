@@ -319,6 +319,8 @@ async def _drive(key: str, run_id: int, request: dict, token: str) -> None:
         _close(run_id, "completed" if chk["passed"] else "checks_failed", output=last_art["output"], md=last_md, checks=checks, pt=pt, ct=ct, model=model)
         if chk["passed"] and key == "risk_identifier":
             file_risk_proposals(run_id)
+        if chk["passed"] and key == "compliance_analyst":
+            file_compliance_findings(run_id)
 
 
 def _finish_delegation(d: dict, parent_request: dict) -> None:
@@ -436,6 +438,67 @@ def wake_on_signals() -> dict | None:
         return None
 
 
+COMPLIANCE_SYSTEM = {"username": "system (compliance watch)", "unit": None, "role": "auditor"}
+
+
+def wake_compliance_on_change(approval_id: int, kind: str) -> dict | None:
+    """After an approved change of the kinds its configuration lists: the compliance analyst reviews it for the controls and articles it touches."""
+    w = agent_config.wake("compliance_analyst")
+    if kind not in (w.get("on_change") or []) or not agent_config.skill_on("compliance_analyst", "review_change") or not _approved("compliance_analyst") \
+            or not autonomy_allowed("compliance_analyst"):
+        return None
+    try:
+        return start("compliance_analyst", {"skill": "review_change", "approval_id": int(approval_id)}, COMPLIANCE_SYSTEM, trigger="change")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def wake_compliance_on_gaps(control_ids: list) -> list:
+    """Controls that stopped being met since the last daily snapshot: the analyst explains each (at most three a day)."""
+    w = agent_config.wake("compliance_analyst")
+    if not w.get("on_gap") or not agent_config.skill_on("compliance_analyst", "explain_gap") or not _approved("compliance_analyst") \
+            or not autonomy_allowed("compliance_analyst"):
+        return []
+    out = []
+    for cid in control_ids[:3]:
+        try:
+            out.append(start("compliance_analyst", {"skill": "explain_gap", "control_id": cid}, COMPLIANCE_SYSTEM, trigger="schedule")["id"])
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def ask_compliance_analyst(subject: dict, user: dict) -> dict:
+    """A compliance owner asks: explain a failing control, or map a framework clause."""
+    if subject.get("skill") not in ("explain_gap", "map_framework", "review_change"):
+        raise AgentError("ask the compliance analyst to explain_gap, map_framework or review_change")
+    if not agent_config.skill_on("compliance_analyst", subject["skill"]):
+        raise AgentError("this skill is switched off in the agent registry", 409)
+    return start("compliance_analyst", subject, user)
+
+
+def file_compliance_findings(run_id: int) -> list:
+    """A compliance analyst run that passed its checks: each finding waits on Oversight → Compliance for a compliance owner. Evaluation runs file nothing."""
+    r = agent_ledger.get_run(run_id)
+    if not r or r["purpose"] != "use" or r["state"] != "completed" or not isinstance(r.get("output"), dict):
+        return []
+    subj = r["subject"] if isinstance(r["subject"], dict) else {}
+    filed = []
+    with tx() as c:
+        for f in r["output"].get("findings") or []:
+            text = f["statement"]["text"]
+            key = f"{subj.get('skill')}:{f['kind']}:{','.join(sorted(f.get('control_ids') or []))}:{f.get('framework') or ''}:{f.get('article') or ''}:{sha256(text)[:10]}"
+            row = one(c, "INSERT INTO gov.compliance_findings (run_id, skill, kind, control_ids, framework, article, quote, statement, action, owner, subject, dedup_key) "
+                         "VALUES (:r, :sk, :k, :ids, NULLIF(:fw, ''), NULLIF(:a, ''), NULLIF(:q, ''), :st, NULLIF(:ac, ''), NULLIF(:ow, ''), CAST(:s AS jsonb), :d) "
+                         "ON CONFLICT (dedup_key) WHERE state = 'open' DO NOTHING RETURNING id",
+                      r=run_id, sk=subj.get("skill"), k=f["kind"], ids=list(f.get("control_ids") or []), fw=f.get("framework") or "", a=f.get("article") or "",
+                      q=f.get("quote") or "", st=text, ac=f.get("action") or "", ow=f.get("owner") or "", s=json.dumps(subj), d=key)
+            if row:
+                filed.append(row["id"])
+    audit.log("compliance_findings_filed", "agent.compliance_analyst", None, run=run_id, findings=filed, skill=subj.get("skill"))
+    return filed
+
+
 def wake_on_change(approval_id: int, kind: str) -> dict | None:
     """Called when an approved change is applied: a pre-mortem by the risk identifier, for the kinds its configuration lists."""
     w = agent_config.wake("risk_identifier")
@@ -535,7 +598,7 @@ def file_risk_proposals(run_id: int) -> list:
 # ---- what people see and decide ---------------------------------------------------------------------------------
 
 DECIDERS = {"report_drafter": "export", "incident_investigator": "incident_manage", "audit_assistant": "audit",
-            "risk_identifier": "risk_manage", "risk_assessor": "risk_manage"}
+            "risk_identifier": "risk_manage", "risk_assessor": "risk_manage", "compliance_analyst": "risk_manage"}
 
 
 def _visible(r: dict, user: dict) -> bool:

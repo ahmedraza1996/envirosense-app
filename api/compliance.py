@@ -791,10 +791,17 @@ def snapshot() -> dict | None:
             return None
     reg = register()
     with tx() as c:
+        prev = one(c, "SELECT controls FROM gov.compliance_history ORDER BY day DESC LIMIT 1")
+    with tx() as c:
         run(c, "INSERT INTO gov.compliance_history (day, rulebook, counts, controls, frameworks) VALUES (current_date, CAST(:rb AS jsonb), "
                "CAST(:n AS jsonb), CAST(:c AS jsonb), CAST(:f AS jsonb)) ON CONFLICT (day) DO NOTHING",
             rb=json.dumps({"controls": controls()["rulebook_version"], "frameworks": frameworks()["rulebook_version"]}), n=json.dumps(reg["counts"]),
             c=json.dumps({x["id"]: x["status"] for x in reg["controls"]}), f=json.dumps({f["key"]: f["score"] for f in reg["frameworks"]}))
+    if prev:                                    # controls that stopped being met since the last snapshot: the analyst explains them
+        newly = [x["id"] for x in reg["controls"] if x["status"] in ("not met", "partly met") and prev["controls"].get(x["id"]) == "met"]
+        if newly:
+            from . import agent_gateway
+            agent_gateway.wake_compliance_on_gaps(newly)
     return reg["counts"]
 
 
@@ -812,3 +819,10 @@ def history(days: int = 90) -> dict:
     return {"days": [{"day": str(h["day"]), "counts": h["counts"], "frameworks": h["frameworks"], "rulebook": h["rulebook"]} for h in hs],
             "changes": changes[::-1],
             "rulebook": [{**r, "set_at": str(r["set_at"])[:19]} for r in book]}
+
+
+def findings(state: str | None = "open", limit: int = 100) -> list:
+    with tx() as c:
+        return [{**r, "created_at": str(r["created_at"])[:19], "decided_at": str(r["decided_at"])[:19] if r["decided_at"] else None}
+                for r in rows(c, "SELECT * FROM gov.compliance_findings WHERE (CAST(:s AS text) IS NULL OR state = :s) ORDER BY id DESC LIMIT :n",
+                              s=state, n=limit)]

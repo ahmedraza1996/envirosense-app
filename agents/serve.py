@@ -1,6 +1,6 @@
-"""Start one service on 127.0.0.1: `python -m app.agents.serve tools|report_drafter|incident_investigator|audit_assistant|risk_identifier|risk_assessor`.
+"""Start one service on 127.0.0.1: `python -m app.agents.serve tools|report_drafter|incident_investigator|audit_assistant|risk_identifier|risk_assessor|compliance_analyst`.
 
-scripts/agents.sh starts all six in the background (each in its own process, so one can be stopped without the others)."""
+scripts/agents.sh starts all seven in the background (each in its own process, so one can be stopped without the others)."""
 import importlib
 import sys
 
@@ -9,7 +9,8 @@ import uvicorn
 from .common import config
 
 AGENTS = {"report_drafter": "app.agents.report_drafter", "incident_investigator": "app.agents.incident_investigator",
-          "audit_assistant": "app.agents.audit_assistant", "risk_identifier": "app.agents.risk_identifier", "risk_assessor": "app.agents.risk_assessor"}
+          "audit_assistant": "app.agents.audit_assistant", "risk_identifier": "app.agents.risk_identifier", "risk_assessor": "app.agents.risk_assessor",
+          "compliance_analyst": "app.agents.compliance_analyst"}
 
 
 def agent(key: str):

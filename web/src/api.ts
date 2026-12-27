@@ -341,6 +341,8 @@ export interface Followups { incidents_overdue: number; incidents_unassigned: nu
 export interface ComplianceHistory { days: { day: string; counts: Record<ControlStatus, number>; frameworks: Record<string, number | null>; rulebook: Record<string, number> }[];
   changes: { day: string; control: string; from: string; to: string }[];
   rulebook: { part: string; version: number; set_by: string; set_at: string; decision_ref: string; reason: string }[] }
+export interface ComplianceFinding { id: number; run_id: number; skill: string; kind: string; control_ids: string[]; framework: string | null; article: string | null;
+  quote: string | null; statement: string; action: string | null; owner: string | null; state: string; created_at: string; decided_by: string | null; note: string | null }
 export interface ControlRegister { checked_utc: string; tests_run_utc: string | null; stages: string[]; controls: Control[]; counts: Record<ControlStatus, number>; frameworks: Framework[];
   followups?: Followups }
 export interface Criterion { id: string; group: string; text: string; metric: string; op: string; value: number | boolean; measured: number | boolean | null; status: "pass" | "fail" | "not measured" }
@@ -439,6 +441,9 @@ export interface AccessRow { username: string; name: string; role: string; unit:
 export const gov = {
   controls: () => fetch("/api/gov/controls").then(json<ControlRegister>),
   complianceHistory: () => fetch("/api/gov/compliance/history").then(json<ComplianceHistory>),
+  complianceFindings: (state = "open") => fetch(`/api/gov/compliance/findings?state=${state}`).then(json<{ findings: ComplianceFinding[] }>),
+  askAnalyst: (body: { skill: string; control_id?: string; framework?: string; article?: string; text?: string }) =>
+    send("POST", "/api/gov/compliance/analyst", body).then(json<{ id: number }>),
   proposeControl: (id: string, control: Record<string, unknown> | null, reason: string) => send("POST", "/api/gov/controls", { id, control, reason }).then(json<ApprovalResult>),
   technicalFileUrl: "/api/gov/technical-file.md",
   runChecks: () => send("POST", "/api/gov/checks").then(json<{ raised: Incident[] }>),

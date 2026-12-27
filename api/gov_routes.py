@@ -53,6 +53,30 @@ def post_control(body: ControlChange):
         raise HTTPException(e.status, str(e))
 
 
+@router.get("/api/gov/compliance/findings")
+def get_compliance_findings(state: str = "open"):
+    return {"findings": compliance.findings(None if state == "all" else state)}
+
+
+class AskAnalyst(BaseModel):
+    skill: str
+    control_id: str | None = None
+    framework: str | None = None
+    article: str | None = None
+    text: str | None = None
+
+
+@router.post("/api/gov/compliance/analyst")
+def post_compliance_analyst(body: AskAnalyst):
+    """Ask the compliance analyst to explain a failing control or map a framework clause; its findings wait for a compliance owner."""
+    from . import agent_gateway
+    subject = {k: v for k, v in body.model_dump().items() if v not in (None, "")}
+    try:
+        return agent_gateway.ask_compliance_analyst(subject, auth.current())
+    except agent_gateway.AgentError as e:
+        raise HTTPException(e.status, str(e))
+
+
 @router.get("/api/gov/compliance/history")
 def get_compliance_history(days: int = 90):
     return compliance.history(max(1, min(days, 400)))

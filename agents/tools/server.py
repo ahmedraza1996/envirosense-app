@@ -242,6 +242,21 @@ def signal_history(sensor_id: str, ctx: Context) -> dict[str, Any]:
     return _call(ctx, "signal_history", sensor_id=sensor_id)
 
 
+@server.tool(description="Every governance control in short: rule, owner, live status, kinds of evidence, and the framework articles it is linked to.")
+def list_control_links(ctx: Context) -> dict[str, Any]:
+    return _call(ctx, "list_control_links")
+
+
+@server.tool(description="One framework (eu, nist, iso, oecd, data, pk): each article with its title, the controls linked to it and its status.")
+def get_framework(framework: str, ctx: Context) -> dict[str, Any]:
+    return _call(ctx, "get_framework", framework=framework)
+
+
+@server.tool(description="How compliance moved: the daily counts, each control whose status changed and when, and the latest rulebook versions.")
+def compliance_changes(ctx: Context) -> dict[str, Any]:
+    return _call(ctx, "compliance_changes")
+
+
 def app():
     telemetry.setup("envirosense-tools")
     return server.streamable_http_app(stateless_http=True, json_response=True)

@@ -398,8 +398,72 @@ def rules_risk_assessor(output: dict, steps: list, request: dict) -> list:
     return errs
 
 
+def rules_compliance_analyst(output: dict, steps: list, request: dict) -> list:
+    """Every control, framework and article it names was read in this run; a map quote is the clause's own words; a gap names its control's
+    evidence; it never declares a status itself."""
+    import re as _re
+    errs = []
+    subj = request.get("subject") or {}
+    skill = subj.get("skill")
+    finds = output.get("findings") or []
+    seen_controls, articles = set(), {}
+    for o in _tool_outputs(steps, "list_control_links"):
+        seen_controls |= {c["id"] for c in o.get("controls") or []}
+    for o in _tool_outputs(steps, "get_control_evidence"):
+        seen_controls.add(o.get("id"))
+    for o in _tool_outputs(steps, "list_control_gaps"):
+        seen_controls |= {g["id"] for g in o.get("gaps") or []}
+    for o in _tool_outputs(steps, "get_framework"):
+        articles[o.get("framework")] = {a["article"] for a in o.get("articles") or []}
+    for o in _tool_outputs(steps, "list_control_links"):
+        for c in o.get("controls") or []:
+            for k, ids in (c.get("articles") or {}).items():
+                articles.setdefault(k, set()).update(ids)
+    owners = {c.get("owner") for o in _tool_outputs(steps, "list_control_links") for c in o.get("controls") or []} | \
+             {o.get("owner") for o in _tool_outputs(steps, "get_control_evidence")}
+    if len(finds) > 6:
+        errs.append(f"{len(finds)} findings; at most 6")
+    if not finds and not output.get("insufficient_evidence"):
+        errs.append("no findings: give at least one (no_impact when the change touches nothing)")
+    if skill == "review_change" and not any(str(o.get("approval_id")) == str(subj.get("approval_id")) for o in _tool_outputs(steps, "get_change")):
+        errs.append(f"the change {subj.get('approval_id')} was never read (get_change)")
+    if skill == "explain_gap":
+        cid = str(subj.get("control_id"))
+        if not any(o.get("id") == cid for o in _tool_outputs(steps, "get_control_evidence")):
+            errs.append(f"control {cid} was never read (get_control_evidence)")
+        if not any(f.get("kind") == "corrective_action" and cid in (f.get("control_ids") or []) for f in finds):
+            errs.append(f"no corrective_action finding for {cid}")
+    clause = " ".join(str(subj.get("text") or "").split()).lower()
+    if skill == "map_framework" and not _tool_outputs(steps, "get_framework"):
+        errs.append("the framework was never read (get_framework)")
+    status_words = _re.compile(r"\b(is|are|now|becomes?|remains?) (fully )?(met|not met|compliant|non-compliant)\b", _re.I)
+    for i, f in enumerate(finds, 1):
+        tag = f"finding F{i}"
+        for cid in f.get("control_ids") or []:
+            if cid not in seen_controls:
+                errs.append(f"{tag}: control {cid} is not a control it read in this run")
+        if f.get("kind") in ("control_affected", "corrective_action", "mapping") and not f.get("control_ids"):
+            errs.append(f"{tag}: a {f.get('kind')} finding names at least one control")
+        fw, art = f.get("framework") or "", f.get("article") or ""
+        if fw and fw not in articles:
+            errs.append(f"{tag}: framework {fw} was never read")
+        elif fw and art and art not in articles.get(fw, set()):
+            errs.append(f"{tag}: {fw} has no article {art} in what it read")
+        if skill == "map_framework":
+            q = " ".join(str(f.get("quote") or "").split()).lower()
+            if f.get("kind") in ("mapping", "coverage_gap") and (len(q) < 8 or q not in clause):
+                errs.append(f"{tag}: the quote must be copied word for word from the clause")
+        if f.get("kind") in ("corrective_action", "coverage_gap") and len(str(f.get("action") or "")) < 10:
+            errs.append(f"{tag}: say the action (10 characters or more)")
+        if f.get("owner") and f["owner"] not in owners:
+            errs.append(f"{tag}: owner {f['owner']} is not a control owner it read")
+        if status_words.search((f.get("statement") or {}).get("text") or ""):
+            errs.append(f"{tag}: do not declare a control met or not met; its status comes from its evidence")
+    return errs
+
+
 RULES = {"report_drafter": rules_report, "incident_investigator": rules_investigation, "audit_assistant": rules_audit,
-         "risk_identifier": rules_risk_identifier, "risk_assessor": rules_risk_assessor}
+         "risk_identifier": rules_risk_identifier, "risk_assessor": rules_risk_assessor, "compliance_analyst": rules_compliance_analyst}
 
 
 def check(agent: str, output: dict, steps: list, run_id: int, request: dict, people: list) -> dict:

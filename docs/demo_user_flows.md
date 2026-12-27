@@ -400,6 +400,31 @@ Nothing to press: every 5 minutes the scheduler checks each risk's sensors (the 
 
 **Governance shown:** governance reacts to risk and to how people behave, not only to who they are; every policy is versioned and changed by two people.
 
+### Flow 6.21: Compliance shows what needs action
+
+1. **Oversight → Compliance** opens on **Needs attention**: each control that is not met, what is wrong in words, the next action and its owner. Example: *D2, "The datasheet still says [to confirm]" → "Confirm the xBD licence terms and fill in section 6 of the datasheet".*
+2. One line lists the controls that only wait for real use (live precision, drift); another counts the controls proven only by a document.
+3. **Show all 66** opens the full rulebook with search; each control reads "Checked now: …", "Automated test: …" or "Document …: dated …, no open placeholders".
+
+**Governance shown:** evidence checked now, in plain words; a document only counts when it is dated, reviewed and has no open placeholders.
+
+### Flow 6.22: Change the rulebook with a second owner
+
+1. Open a control → **Propose a change** (or **Add a control** above the full list). Change the rule, the owner, the framework articles (`eu: Art. 12, Art. 14`) or the evidence; give the reason → **Send for approval**.
+2. Sign in as `nda.admin` → **My work → Approvals** → the request reads "Set control …" → **Approve**.
+3. Back on Compliance: the facts line shows the new **rulebook version**; **Records → Decisions** has the entry; the articles the control links to are re-scored at once.
+
+**Governance shown:** the frameworks, controls and their mapping are data changed by approval, not files edited by a developer; each day's status is kept.
+
+### Flow 6.23: The compliance analyst (AI) proposes, a person decides
+
+1. **Map a framework clause**: pick EU AI Act, Art. 12, paste the clause → **Map with AI**. The analyst returns which controls cover it, each with the clause's own words, and what nothing covers.
+2. On a control that is not met → **Explain with AI**: the analyst explains what is wrong and drafts the corrective action with its owner.
+3. After any approved change (a threshold, a sensor, a model, a control), the analyst reviews it by itself, once released.
+4. Its findings appear under **Analyst findings** on Compliance. Its checks refuse any control or article it did not read, a quote that is not the clause's words, and any finding that says a control is met: only evidence decides that.
+
+**Governance shown:** AI keeps the mapping current and finds gaps; it never decides compliance and never changes the rulebook. It is released, like every agent, only by two administrators against pass marks written first (CA-1 to CA-3).
+
 ---
 
 ## 7. `nda.admin`: System administrator, National (the second administrator)

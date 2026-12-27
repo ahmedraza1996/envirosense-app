@@ -247,6 +247,32 @@ def get_control_evidence(user: dict, guard: Guard, control_id: str) -> dict:
     return c
 
 
+def list_control_links(user: dict, guard: Guard) -> dict:
+    """Every control in short with its rule, owner, live status, kinds of evidence and the framework articles it is linked to."""
+    reg = compliance.register()
+    return {"checked_utc": reg["checked_utc"], "rulebook_version": compliance.controls()["rulebook_version"], "stages": reg["stages"],
+            "controls": [{"id": c["id"], "stage": c["stage"], "name": c["name"], "rule": c["rule"][:200], "owner": c.get("owner"), "status": c["status"],
+                          "evidence": sorted({e["type"] for e in c["evidence"]}), "articles": c["frameworks"]} for c in reg["controls"]]}
+
+
+def get_framework(user: dict, guard: Guard, framework: str) -> dict:
+    """One framework: each article with its title, the controls linked to it and its status."""
+    reg = compliance.register()
+    f = next((x for x in reg["frameworks"] if x["key"] == framework), None)
+    if f is None:
+        raise ToolError(f"unknown framework; known: {', '.join(x['key'] for x in reg['frameworks'])}")
+    return {"framework": f["key"], "name": f["name"], "score": f["score"],
+            "articles": [{"article": r["id"], "title": r["title"], "controls": r["controls"], "status": r["status"]} for r in f["requirements"]]}
+
+
+def compliance_changes(user: dict, guard: Guard) -> dict:
+    """How the compliance status moved: the daily counts, each control whose status changed and when, and the last rulebook versions."""
+    h = compliance.history(60)
+    return {"days_kept": len(h["days"]), "latest_counts": h["days"][-1]["counts"] if h["days"] else None, "changes": h["changes"][:30],
+            "rulebook": [{"part": r["part"], "version": r["version"], "set_utc": r["set_at"], "reason": guard.text(r["reason"][:300], "rulebook reason")}
+                         for r in h["rulebook"][:8]]}
+
+
 def list_control_gaps(user: dict, guard: Guard) -> dict:
     """The counts of all controls by status, and every control that is not met, with the evidence that is failing: what an audit needs to examine."""
     reg = compliance.register()
@@ -500,7 +526,7 @@ def handler(name: str):
                                     audit_search, add_investigation_note, list_controls, get_control_evidence, sample_alerts, trace_alert,
                                     read_governance_document, list_access_reviews, verify_audit_chain, list_agent_runs, list_control_gaps,
                                     traceability_test, list_risk_signals, list_risks, get_risk, get_risk_framework, component_inventory,
-                                    get_change, signal_history)}.get(name)
+                                    get_change, signal_history, list_control_links, get_framework, compliance_changes)}.get(name)
 
 
 def pseudonymised(obj):

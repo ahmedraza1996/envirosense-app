@@ -19,6 +19,7 @@ CHANGE_KINDS = ("model_approval", "threshold_change", "role_permissions", "senso
 WAKE = {
     "incident_investigator": {"on_incident": bool},
     "risk_identifier": {"on_signals": bool, "min_signals": int, "interval_minutes": int, "min_severity": str, "on_change": list},
+    "compliance_analyst": {"on_change": list, "on_gap": bool},
 }
 _cache: dict = {"at": 0.0, "rows": {}}
 

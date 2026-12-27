@@ -204,6 +204,7 @@ def _after(kind: str, subject: str, payload: dict, requester: str, approver: str
     try:                                                   # an approved change may wake the risk identifier for a review (best effort)
         from . import agent_gateway
         agent_gateway.wake_on_change(rid, kind)
+        agent_gateway.wake_compliance_on_change(rid, kind)
     except Exception:  # noqa: BLE001
         pass
 
