@@ -114,11 +114,22 @@ RETENTION = Path(__file__).resolve().parents[1] / "governance" / "retention.json
 
 
 def policy() -> dict:
-    """Retention rule and upload notice (governance/retention.json). No days set: uploads are kept until the user deletes them."""
+    """Retention rule and upload notice. The period is the governed threshold upload_retention_days (changed only with a second administrator;
+    0 means kept until the uploader deletes it); the notice text is in governance/retention.json."""
+    from ..db import semantic
     try:
-        return json.loads(RETENTION.read_text())
+        pol = json.loads(RETENTION.read_text())
     except (OSError, ValueError):
-        return {"upload_retention_days": None, "notice": "Uploads are kept until you delete them."}
+        pol = {"notice": "Uploads are kept until you delete them."}
+    try:
+        days = int(semantic.threshold("upload_retention_days")) or None
+    except Exception:  # noqa: BLE001  no database (tests of the file alone): fall back to the file
+        days = pol.get("upload_retention_days")
+    pol["upload_retention_days"] = days
+    if days:
+        pol["notice"] = pol.get("notice", "").replace("are kept until you delete them (Uploads tab, Delete)",
+                                                      f"are deleted by the system {days} days after upload, or earlier when you delete them")
+    return pol
 
 
 def expired(days: int | None, now: datetime | None = None) -> list:

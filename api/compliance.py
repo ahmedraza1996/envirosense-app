@@ -378,24 +378,75 @@ def followups() -> dict:
 # ---- data register and access reviews -------------------------------------------------------------------------------
 
 def data_register() -> dict:
+    """The data register answers one question: may EnviroSense hold and use each image and dataset, and is anything wrong with it?
+    For every upload: where it came from, under which licence, who confirmed the right to use it, what personal metadata was removed, how
+    the input check went, what it was used for and when it is deleted. For every training dataset: its source, licence, datasheet,
+    approval and the runs that used it. Problems are listed first, each with who acts."""
+    pol = uploads.policy()
+    days = pol.get("upload_retention_days")
     with tx() as c:
         ups = rows(c, "SELECT u.id, u.name, u.unit_id, u.created_by, u.disaster_type, u.source, u.licence, u.rights_confirmed_by, "
                       "to_char(u.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created, (u.input_quality->>'unusual')::boolean AS unusual, "
                       "(u.input_quality->>'empty_share')::float AS empty_share, (u.meta->'privacy'->'removed') AS metadata_removed, "
+                      "CASE WHEN CAST(:d AS int) IS NULL THEN NULL ELSE to_char((u.created_at + make_interval(days => CAST(:d AS int))) AT TIME ZONE 'UTC', 'YYYY-MM-DD') END AS delete_after, "
+                      "CASE WHEN CAST(:d AS int) IS NULL THEN NULL ELSE ceil(extract(epoch FROM u.created_at + make_interval(days => CAST(:d AS int)) - now()) / 86400)::int END AS days_left, "
                       "(SELECT count(*) FROM core.assessments a WHERE a.upload_id = u.id) AS assessments, "
+                      "(SELECT count(*) FROM core.alerts l JOIN core.assessments a ON a.id = l.assessment_id WHERE a.upload_id = u.id) AS alerts, "
+                      "(SELECT count(*) FROM wf.alert_reviews r JOIN core.assessments a ON a.id = r.assessment_id WHERE a.upload_id = u.id AND r.status = 'confirmed') AS confirmed, "
                       "(SELECT bool_or(a.abstained) FROM core.assessments a WHERE a.upload_id = u.id) AS abstained "
-                      "FROM ingest.uploads u ORDER BY u.created_at DESC LIMIT 500")
-    pol = uploads.policy()
-    days = pol.get("upload_retention_days")
+                      "FROM ingest.uploads u ORDER BY u.created_at DESC LIMIT 500", d=days)
+        deleted = rows(c, "SELECT actor, count(*) AS n FROM audit.log WHERE action = 'delete_upload' AND utc > now() - interval '90 days' GROUP BY actor")
+        sets = rows(c, "SELECT d.id, d.name, d.layout, d.path, d.source, d.licence, d.state, d.files, d.registered_by, d.approved_by, "
+                       "to_char(d.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS approved, d.datasheet IS NOT NULL AND d.datasheet <> '{}'::jsonb AS has_datasheet, "
+                       "left(d.approved_manifest, 12) AS manifest, (SELECT count(*) FROM train.runs r WHERE r.dataset_id = d.id) AS runs, "
+                       "(SELECT count(*) FROM train.runs r WHERE r.dataset_id = d.id AND r.state = 'completed') AS runs_done "
+                       "FROM train.datasets d ORDER BY d.registered_at DESC")
+    attention = []
     for u in ups:
-        u["delete_after"] = (date.fromisoformat(u["created"]).toordinal() + days) if days else None
-        if u["delete_after"]:
-            u["delete_after"] = date.fromordinal(u["delete_after"]).isoformat()
+        issues = []
+        if not u["source"] or not u["licence"] or not u["rights_confirmed_by"]:
+            issues.append({"severity": "high", "text": "no record of where it came from or of the right to use it",
+                           "who": "the uploader's unit deletes it (Assessments → Delete) or uploads it again with its source and licence"})
+        if u["unusual"]:
+            issues.append({"severity": "medium", "text": "the images are unlike the training images, so the model may be wrong",
+                           "who": "the analyst checks every alert from it against the images before proposing it"})
+        if u["abstained"]:
+            issues.append({"severity": "low", "text": "the model declined to grade it (poor or cloudy input)", "who": "nobody: no alert was made from it"})
+        if u["days_left"] is not None and u["days_left"] <= 0:
+            issues.append({"severity": "high", "text": "kept past its deletion date", "who": "the system deletes it at its next pass (every 5 minutes); if it stays, an administrator checks the scheduler"})
+        elif u["days_left"] is not None and u["days_left"] <= 14:
+            issues.append({"severity": "low", "text": f"deleted in {u['days_left']} days", "who": "the unit exports what it still needs before then"})
+        u["issues"] = issues
+        for i in issues:
+            if i["severity"] != "low":
+                attention.append({**i, "subject": f"Upload ‘{u['name']}’ ({u['id']})"})
+    if not days:
+        attention.append({"severity": "medium", "subject": "Retention period",
+                          "text": "no retention period is set, so uploaded imagery is kept until someone deletes it",
+                          "who": "an administrator sets upload_retention_days on Thresholds; a second administrator approves it"})
     sheet = (GOV / "datasheet_xbd.md").read_text() if (GOV / "datasheet_xbd.md").exists() else ""
-    datasets = [{"name": "xBD (train, tier3, test, hold)", "use": "training and evaluation", "pairs": 22068, "source": "xview2.org",
-                 "licence": "to confirm (datasheet section 6)" if "[to confirm]" in sheet else "recorded in the datasheet",
-                 "verified": _leakage_free()[1], "hashes": "configs/xbd_sha1.txt", "datasheet": "governance/datasheet_xbd.md"}]
-    return {"datasets": datasets, "uploads": ups, "retention_days": days, "notice": pol.get("notice")}
+    base = {"name": "xBD (train, tier3, test, hold)", "use": "training data of the approved model", "pairs": 22068, "source": "xview2.org (Maxar Open Data)",
+            "licence": "CC BY-NC-SA 4.0" if "[to confirm]" not in sheet else "to confirm (datasheet section 6)",
+            "verified": _leakage_free()[1], "hashes": "configs/xbd_sha1.txt", "datasheet": "governance/datasheet_xbd.md"}
+    for d in sets:
+        if d["state"] == "approved" and not d["has_datasheet"]:
+            attention.append({"severity": "medium", "subject": f"Dataset ‘{d['name']}’", "text": "approved without a datasheet",
+                              "who": "an administrator writes its datasheet on Training → Datasets"})
+        if d["state"] == "failed":
+            attention.append({"severity": "high", "subject": f"Dataset ‘{d['name']}’", "text": "its files failed the check (layout or a changed file), so it cannot be used",
+                              "who": "an administrator checks it again and asks for a new approval (Training → Datasets)"})
+    licences: dict = {}
+    for u in ups:
+        licences[u["licence"] or "not recorded"] = licences.get(u["licence"] or "not recorded", 0) + 1
+    summary = {"uploads": len(ups), "rights_confirmed": sum(bool(u["rights_confirmed_by"]) for u in ups),
+               "metadata_removed": sum(bool(u["metadata_removed"]) for u in ups), "unusual": sum(bool(u["unusual"]) for u in ups),
+               "due_30": sum(1 for u in ups if u["days_left"] is not None and 0 < u["days_left"] <= 30),
+               "overdue": sum(1 for u in ups if u["days_left"] is not None and u["days_left"] <= 0),
+               "deleted_90": sum(int(r["n"]) for r in deleted), "deleted_by_rule_90": sum(int(r["n"]) for r in deleted if r["actor"] == "system (retention rule)"),
+               "datasets": len(sets), "datasets_approved": sum(d["state"] == "approved" for d in sets), "licences": licences}
+    order = {"high": 0, "medium": 1, "low": 2}
+    return {"datasets": [base], "training_sets": sets, "uploads": ups, "retention_days": days, "notice": pol.get("notice"),
+            "attention": sorted(attention, key=lambda a: order[a["severity"]]), "summary": summary}
 
 
 def access_reviews(user: dict) -> list:

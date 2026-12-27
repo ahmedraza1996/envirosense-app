@@ -163,7 +163,9 @@ def test_retention_rule_deletes_only_expired_uploads(tmp_path, monkeypatch, make
     old, recent, busy = (make_upload(top, "t", "old", 40), make_upload(top, "t", "recent", 5), make_upload(top, "t", "busy", 40, job="running"))
     assert uploads.expired(None) == []                                                # no rule: nothing is ever deleted
     assert set(uploads.expired(30)) == {old}                                          # an old upload that is still being processed is left alone
-    uploads.RETENTION.write_text(json.dumps({"upload_retention_days": 30, "notice": "n"}))
+    from app.db import semantic
+    real = semantic.threshold
+    monkeypatch.setattr(semantic, "threshold", lambda k: 30.0 if k == "upload_retention_days" else real(k))    # the governed period (0021)
     assert set(uploads.purge_expired()) == {old}
     assert not make_upload.folder(old).exists() and make_upload.folder(recent).exists() and make_upload.folder(busy).exists()   # the recent and busy ones stay
     last = audit.read()[-1]

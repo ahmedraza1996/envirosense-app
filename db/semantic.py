@@ -53,6 +53,7 @@ LIMITS = {
     "account_idle_days": (90.0, 14.0, 730.0, "An account nobody has signed in to for this many days is disabled by the system"),
     "risk_rescore_incidents": (3.0, 1.0, 50.0, "A higher likelihood is proposed for a risk linked to this many incidents in 90 days"),
     "risk_rescore_trips": (3.0, 1.0, 50.0, "A higher likelihood is proposed for a risk whose sensors tripped this many times in 30 days"),
+    "upload_retention_days": (0.0, 0.0, 3650.0, "Uploaded imagery is deleted by the system this many days after upload (0: kept until the uploader deletes it)"),
     "risk_quiet_days": (90.0, 30.0, 730.0, "A lower likelihood is proposed for a risk whose sensors have not tripped, and nobody changed, for this many days"),
 }
 DEFAULTS = {k: v[0] for k, v in LIMITS.items()}
