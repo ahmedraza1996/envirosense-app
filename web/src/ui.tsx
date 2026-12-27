@@ -29,10 +29,12 @@ export function Avatar({ name, size = 34 }: { name: string; size?: number }) {
   return <span className="avatar" style={{ width: size, height: size, background: bg, color: fg, fontSize: size * 0.38 }} aria-hidden>{initials}</span>;
 }
 
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
+/** A page's title, one line on what you do here, and (folded) how it works. */
+export function PageHeader({ title, subtitle, how, actions }: { title: string; subtitle?: ReactNode; how?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="page-head">
-      <div><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>
+      <div><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}
+        {how && <details className="how"><summary>How this works</summary><p>{how}</p></details>}</div>
       {actions && <div className="page-actions">{actions}</div>}
     </header>
   );

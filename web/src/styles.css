@@ -891,3 +891,9 @@ ul.todo li:first-child { border-top: 0; }
 .job { display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; color: var(--ink); }
 .job:hover { background: var(--sunken); } .job > span { display: grid; gap: 2px; } .job > span > span { color: var(--ink-3); font-size: 13px; } .job svg { color: var(--ink-3); flex: none; }
 @media (max-width: 760px) { ul.todo li { grid-template-columns: 40px 1fr; } ul.todo li .button { grid-column: 2; justify-self: start; } }
+details.how { margin-top: 4px; }
+details.how summary { cursor: pointer; color: var(--ink-3); font-size: 13px; width: fit-content; list-style: none; }
+details.how summary::-webkit-details-marker { display: none; }
+details.how summary::before { content: "+ "; } details.how[open] summary::before { content: "– "; }
+details.how summary:hover { color: var(--ink); }
+details.how p { margin: 8px 0 0; max-width: 72ch; color: var(--ink-2); font-size: 13px; line-height: 20px; }

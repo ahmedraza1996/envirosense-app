@@ -189,7 +189,7 @@ function ConfigPanel({ a, manage, onChange }: { a: AgentInfo; manage: boolean; o
           : "the released version's own limits"}</dd>
       </dl>
       <Modal open={open} onClose={() => setOpen(false)} title={`Configure ${a.label}`} width={640}
-        subtitle="The change takes effect when a second administrator approves it. Changing the instructions, tools or output is not configuration: it makes a new version that must be evaluated and released."
+        subtitle="Takes effect when a second administrator approves it"
         footer={<><Button onClick={() => setOpen(false)}>Cancel</Button><Button variant="primary" onClick={submit} disabled={reason.trim().length < 10}>Request approval</Button></>}>
         {err && <Notice tone="error">{err}</Notice>}
         {info && draft && <>
@@ -238,7 +238,7 @@ export function AgentsPage({ me }: { me: User }) {
   const d = reg.data;
   return (
     <>
-      <PageHeader title="Agents" subtitle="Three AI agents draft, investigate and prepare audits. They read through a tool server that checks every call, every number they write is checked against the records, and a person decides on every output."
+      <PageHeader title="Agents" subtitle="Release, pause or configure the AI assistants" how="Three AI agents draft, investigate and prepare audits. They read through a tool server that checks every call, every number they write is checked against the records, and a person decides on every output."
         actions={<Button icon={RefreshCw} onClick={reg.reload}>Refresh</Button>} />
       {reg.error && <Notice tone="error">{reg.error}</Notice>}
       {d && (
@@ -394,7 +394,7 @@ function RunDetail({ id, onBack }: { id: number; onBack: () => void }) {
         </table></div></Card>
       )}
       {tab === "steps" && (
-        <Card flush subtitle="Tool calls are written by the tool server itself; model calls are reported by the agent and written by the gateway. Each row carries its own hash.">
+        <Card flush subtitle="Every tool and model call, each with its own hash">
           <div className="table-wrap"><table className="data compact">
             <thead><tr><th>#</th><th>Step</th><th>Kind</th><th>Written by</th><th>OK</th><th className="num">ms</th><th className="num">Tokens in / out</th><th>Hash</th></tr></thead>
             <tbody>{run.steps.map((s) => <StepRow key={s.id} s={s} pseudo={run.pseudonyms} />)}</tbody>
@@ -419,7 +419,7 @@ export function AgentRuns({ me, runId, onRun }: { me: User; runId: number | null
     : r.subject.question ? "incident handling" : `audit, sample ${r.subject.traceability_sample ?? "–"}`);
   return (
     <>
-      <PageHeader title="Agent runs" subtitle="Every run of every agent: what it was asked, whether its numbers passed the checks, and what the person decided. Nothing an agent drafts is used until a person accepts it."
+      <PageHeader title="Agent runs" subtitle="What each AI assistant was asked, what it drafted and what a person decided" how="Every run of every agent: what it was asked, whether its numbers passed the checks, and what the person decided. Nothing an agent drafts is used until a person accepts it."
         actions={<span className="row gap">
           <select value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="Agent"><option value="">All agents</option>
             <option value="report_drafter">Report drafter</option><option value="incident_investigator">Incident investigator</option><option value="audit_assistant">Audit assistant</option></select>

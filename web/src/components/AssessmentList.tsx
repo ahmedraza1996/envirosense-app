@@ -23,7 +23,7 @@ export default function AssessmentList({ uploads, loading, onOpen, onNew }: { up
   return (
     <div className="page-inner">
       <PageHeader title="Assessments"
-        subtitle="Before and after imagery of an area, checked for alignment and assessed for building damage. Every alert stays a draft until a person confirms it."
+        subtitle="Upload before and after images of an area, then review the damage alerts" how="Before and after imagery of an area, checked for alignment and assessed for building damage. Every alert stays a draft until a person confirms it."
         actions={<Button variant="primary" icon={Plus} onClick={onNew}>New assessment</Button>} />
       {waiting > 0 && <p className="callout">{waiting === 1 ? "One assessment is" : `${waiting} assessments are`} waiting for the alignment to be checked.</p>}
       <Card flush title={loading ? "Assessments" : `${uploads.length} ${uploads.length === 1 ? "assessment" : "assessments"}`}

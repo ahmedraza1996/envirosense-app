@@ -68,7 +68,7 @@ export function Compliance({ me }: { me: User }) {
   const run = async () => { const x = await gov.runChecks(); setNote(x.raised.length ? `${x.raised.length} incident(s) raised or updated by the checks.` : "Checks run: nothing to raise."); reg.reload(); };
   return (
     <>
-      <PageHeader title="Compliance" subtitle="Every control is a check with a rule, an owner and evidence the system verifies now. Frameworks are scored from the controls; they are alignment targets, not certificates."
+      <PageHeader title="Compliance" subtitle="Which governance controls are met, from evidence the system checks now" how="Every control is a check with a rule, an owner and evidence the system verifies now. Frameworks are scored from the controls; they are alignment targets, not certificates."
         actions={<>{can(me, "audit") && <Button icon={RefreshCw} onClick={() => void run()}>Run checks</Button>}
           {can(me, "audit") && <AgentButton label="Prepare internal audit with AI" title="The audit assistant drafts the internal audit (control G8); you review and sign it" start={() => agents.prepareAudit(20)} />}
           <a className="button primary" href={gov.technicalFileUrl} download><Download size={16} aria-hidden />Technical file</a></>} />
@@ -182,7 +182,7 @@ export function ModelRegistry({ me }: { me: User }) {
   };
   return (
     <>
-      <PageHeader title="Model registry" subtitle="Every model the server can run, checked against the acceptance criteria written before the final runs. The release gate opens only when every criterion passes; otherwise a release needs a written exception that the approver sees." />
+      <PageHeader title="Model registry" subtitle="Which damage models exist, which one is live, and releasing a new one" how="Every model the server can run, checked against the acceptance criteria written before the final runs. The release gate opens only when every criterion passes; otherwise a release needs a written exception that the approver sees." />
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       <Loading l={reg} />
       <Card flush>
@@ -255,7 +255,7 @@ export function Thresholds({ me }: { me: User }) {
   const mayChange = can(me, "model_approve");
   return (
     <>
-      <PageHeader title="Thresholds" subtitle="Values that decide what the system flags, alerts, abstains on, and when people are reminded. Each has an owner and a reason. A value is never edited: a change is a new version, made only when a second administrator approves it." />
+      <PageHeader title="Thresholds" subtitle="The values that decide what the system flags and when people are reminded" how="Values that decide what the system flags, alerts, abstains on, and when people are reminded. Each has an owner and a reason. A value is never edited: a change is a new version, made only when a second administrator approves it." />
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       {unreviewed > 0 && <Notice tone="warning">{unreviewed} threshold{unreviewed === 1 ? " still has its" : "s still have their"} initial value from the setup and {unreviewed === 1 ? "has" : "have"} not been confirmed by {unreviewed === 1 ? "its" : "their"} owner. {mayChange ? "Confirm each value, or request a change." : "An administrator confirms or changes them."}</Notice>}
       <Loading l={list} />
@@ -328,7 +328,7 @@ export function MonitoringView() {
   const d = m.data;
   return (
     <>
-      <PageHeader title="Monitoring" subtitle="Is the system still doing what it was approved to do? Live accuracy comes from what reviewers confirm or dismiss. Crossing a floor raises an incident automatically."
+      <PageHeader title="Monitoring" subtitle="Whether the live model still performs as it did when it was approved" how="Is the system still doing what it was approved to do? Live accuracy comes from what reviewers confirm or dismiss. Crossing a floor raises an incident automatically."
         actions={<Button icon={RefreshCw} onClick={m.reload}>Refresh</Button>} />
       <Loading l={m} />
       {d && (
@@ -348,7 +348,7 @@ export function MonitoringView() {
           <div className="check-grid">{d.checks.map((c) => <CheckCard key={c.key} c={c} />)}</div>
           <h2 className="section-label">Details</h2>
           <div className="two-col">
-            <Card title="Live precision by model" subtitle="Share of decided alerts people confirmed; a retracted alert counts as wrong.">
+            <Card title="Live precision by model" subtitle="Share of decided alerts people confirmed; a retracted alert counts as wrong">
               <table className="data compact"><thead><tr><th>Model</th><th className="num">Decided</th><th className="num">Conf.</th><th className="num">Dism.</th><th className="num">Retr.</th><th className="num">Precision</th></tr></thead>
                 <tbody>{precisionRows(d.live_precision.by_model)}</tbody></table>
               {!Object.keys(d.live_precision.by_model).length && <Empty icon={Gauge} title="No decided alerts yet" />}
@@ -357,7 +357,7 @@ export function MonitoringView() {
               <table className="data compact"><thead><tr><th>Hazard</th><th className="num">Decided</th><th className="num">Conf.</th><th className="num">Dism.</th><th className="num">Retr.</th><th className="num">Precision</th></tr></thead>
                 <tbody>{precisionRows(d.live_precision.by_hazard)}</tbody></table>
             </Card>
-            <Card title="Why alerts were dismissed" subtitle="The most recent reasons, to find what the model gets wrong.">
+            <Card title="Why alerts were dismissed" subtitle="The most recent reasons, to find what the model gets wrong">
               {d.live_precision.dismissal_reasons.length ? <ul className="reasons">{d.live_precision.dismissal_reasons.map((r, i) => <li key={i}><span>{r.note}</span><span className="sub">{r.reviewed_by}, {r.utc}</span></li>)}</ul>
                 : <Empty icon={ClipboardList} title="None yet" />}
             </Card>
@@ -365,11 +365,11 @@ export function MonitoringView() {
               <table className="data compact"><thead><tr><th>Reviewer</th><th className="num">Confirmed</th><th className="num">Flagged</th></tr></thead>
                 <tbody>{d.review_behaviour.by_reviewer.map((r) => <tr key={r.actor}><td>{r.actor}</td><td className="num">{r.confirmations}</td><td className="num">{r.flagged}</td></tr>)}</tbody></table>
             </Card>
-            <Card title="Input drift by month" subtitle="Uploads unlike the training images, blank or cloud share, brightness.">
+            <Card title="Input drift by month" subtitle="Uploads unlike the training images, blank or cloud share, brightness">
               <table className="data compact"><thead><tr><th>Month</th><th className="num">Uploads</th><th className="num">Unusual</th><th className="num">Blank/cloud</th><th className="num">Brightness</th></tr></thead>
                 <tbody>{d.drift.months.map((r) => <tr key={r.month}><td>{r.month}</td><td className="num">{r.uploads}</td><td className="num">{r.unusual}</td><td className="num">{pct(r.empty_share)}</td><td className="num">{r.brightness ?? "–"}</td></tr>)}</tbody></table>
             </Card>
-            {d.agents && <Card title="Agents" subtitle="Drafts refused by the checks, drafts accepted without edits or within seconds (over-reliance), untrusted text withheld before an agent saw it, and the load on the shared GPU server.">
+            {d.agents && <Card title="Agents" subtitle="Refused drafts, drafts accepted too quickly, withheld text and GPU load">
               <table className="data compact"><tbody>
                 <tr><td>Refused by the checks (last {d.agents.window} runs)</td><td className="num">{d.agents.checks_failed} of {d.agents.runs}</td><td className="num">{pct(d.agents.fail_rate)} (floor {pct(d.agents.fail_floor)})</td></tr>
                 <tr><td>Accepted without any edit</td><td className="num">{d.agents.decisions.unedited} of {d.agents.decisions.n}</td><td className="num">{pct(d.agents.unedited_share)} (floor {pct(d.agents.unedited_floor)})</td></tr>
@@ -402,7 +402,7 @@ export function ReportIncident({ open, onClose, onDone, assessment, alertId }: {
     try { const i = await gov.openIncident({ ...form, assessment, alert_id: alertId }); onDone?.(i); onClose(); } catch (e) { setError(msg(e)); }
   };
   return (
-    <Modal open={open} title="Report an incident" subtitle="Something went wrong or may have: a wrong alert, a strange result, a security worry. An administrator or officer follows it up." width={560} onClose={onClose}
+    <Modal open={open} title="Report an incident" subtitle="A wrong alert, a strange result or a security worry; an officer or administrator follows it up" width={560} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" icon={AlertOctagon} disabled={form.title.trim().length < 5} onClick={() => void submit()}>Report</Button></>}>
       {error && <Notice tone="error">{error}</Notice>}
       <div className="form-grid">
@@ -459,7 +459,7 @@ export function Incidents({ me }: { me: User }) {
     reopen: "Reopen the incident", assign: "Give it to someone", decline: "Pass it on", "link-risk": "Link it to a risk" };
   return (
     <>
-      <PageHeader title="Incidents" subtitle="Anyone can report one; checks raise them automatically. The system assigns each incident to an officer or administrator of the unit, sets its due date from its severity, and reminds and escalates when it is late. Nothing is deleted."
+      <PageHeader title="Incidents" subtitle="Report a problem, or take the next step on one assigned to you" how="Anyone can report one; checks raise them automatically. The system assigns each incident to an officer or administrator of the unit, sets its due date from its severity, and reminds and escalates when it is late. Nothing is deleted."
         actions={<Button variant="primary" icon={Plus} onClick={() => setReporting(true)}>Report incident</Button>} />
       <div className="tabs" role="tablist">
         {[["open", "Open"], ["mine", `Assigned to me${counts.mine ? ` (${counts.mine})` : ""}`], ["overdue", `Overdue${counts.overdue ? ` (${counts.overdue})` : ""}`], ["closed", "Closed"], ["all", "All"]]
@@ -613,7 +613,7 @@ export function RiskRegister({ me }: { me: User }) {
   const initial = (list.data ?? []).filter((r) => r.origin === "initial").length;
   return (
     <>
-      <PageHeader title="Risk register" subtitle={<>What can go wrong, where (the component) and of which kind (A.R.I.S.E. category), how likely and how bad, the controls that reduce it, the owner and when it is looked at again. Risks come from the initial assessment, from people, and from <strong>risk signals</strong> that sensors raise while the system runs. The categories, scales and bands are the risk framework {fw ? `(version ${fw.version})` : ""}. Lowering a score or accepting a risk needs a second risk owner.</>}
+      <PageHeader title="Risk register" subtitle="What can go wrong, how likely and how bad, and who owns each risk" how={<>What can go wrong, where (the component) and of which kind (A.R.I.S.E. category), how likely and how bad, the controls that reduce it, the owner and when it is looked at again. Risks come from the initial assessment, from people, and from <strong>risk signals</strong> that sensors raise while the system runs. The categories, scales and bands are the risk framework {fw ? `(version ${fw.version})` : ""}. Lowering a score or accepting a risk needs a second risk owner.</>}
         actions={mayEdit ? <Button variant="primary" icon={Plus} onClick={() => { setError(null); setNf(EMPTY_RISK); setAdding(true); }}>Add risk</Button> : undefined} />
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       <Loading l={list} />
@@ -621,7 +621,7 @@ export function RiskRegister({ me }: { me: User }) {
         ? `All ${initial} risks come from the initial risk assessment loaded at installation. New ones are added here by a risk owner, proposed from a risk signal (Signals page), or proposed by the system from incidents.`
         : `${initial} of ${(list.data ?? []).length} risks come from the initial risk assessment loaded at installation; ${(list.data ?? []).length - initial} were added in the application.`}</p>}
       {(props.data ?? []).length > 0 && (
-        <Card title={`Proposals waiting for a risk owner (${props.data!.length})`} subtitle="Raised from risk signals, by the system from linked incidents, or by an agent. Nothing changes in the register until a risk owner accepts.">
+        <Card title={`Proposals waiting for a risk owner (${props.data!.length})`} subtitle="Waiting for a risk owner; nothing changes until one accepts">
           <table className="data compact"><thead><tr><th>#</th><th>Proposal</th><th>Evidence</th><th>From</th><th className="end" /></tr></thead>
             <tbody>{props.data!.map((x) => (
               <tr key={x.id}><td className="mono-sm">{x.id}</td>
@@ -632,7 +632,7 @@ export function RiskRegister({ me }: { me: User }) {
                   <Button size="sm" onClick={() => { setNote(""); setError(null); setDecide({ p: x, accept: false }); }}>Reject</Button></div>}</td></tr>))}</tbody></table>
         </Card>
       )}
-      <Card title="Risk matrix" subtitle="Where each open risk sits: how likely it is (across) and how bad it would be (up). Score = likelihood × severity. Click a cell to list only those risks.">
+      <Card title="Risk matrix" subtitle="Likelihood across, severity up; click a cell to list its risks">
         <div className="matrix-wrap">
           <div className="matrix" role="grid" aria-label="Risk matrix">
             <div className="matrix-ylabel">Severity: how bad if it happens</div>
@@ -753,7 +753,7 @@ export function DataRegisterView() {
   const r = d.data;
   return (
     <>
-      <PageHeader title="Data register" subtitle="Every dataset and every uploaded image: where it came from, under which licence, who confirmed the right to use it, its quality, and when it is deleted." />
+      <PageHeader title="Data register" subtitle="Where the data came from, whether we may use it, and when it is deleted" how="Every dataset and every uploaded image: where it came from, under which licence, who confirmed the right to use it, its quality, and when it is deleted." />
       <Loading l={d} />
       {r && (
         <>
@@ -795,7 +795,7 @@ export function DecisionLog() {
   const n = (o: string) => (d.data ?? []).filter((x) => x.origin === o).length;
   return (
     <>
-      <PageHeader title="Decision log" subtitle="Nobody types into this log. An entry is written automatically when a second person approves a change (model, threshold, role, agent, risk score), with both names and the reason. The first entries are the historical record kept before the application. Entries cannot be changed or deleted." />
+      <PageHeader title="Decision log" subtitle="Every approved change: who asked, who approved and why" how="Nobody types into this log. An entry is written automatically when a second person approves a change (model, threshold, role, agent, risk score), with both names and the reason. The first entries are the historical record kept before the application. Entries cannot be changed or deleted." />
       <div className="tabs" role="tablist">
         {[["all", "All"], ["app", `Decided in the application (${n("app")})`], ["historical", `Historical record (${n("historical")})`]].map(([k, l]) =>
           <button key={k} role="tab" aria-selected={show === k} onClick={() => setShow(k as typeof show)}>{l}</button>)}
@@ -828,7 +828,7 @@ export function AccessReview({ me }: { me: User }) {
   const due = (list.data ?? []).filter((r) => r.due).length;
   return (
     <>
-      <PageHeader title="Access review" subtitle="Every 3 months an administrator confirms that each active account is still needed. Nobody reviews their own account. Disabling ends the account's sessions at once." />
+      <PageHeader title="Access review" subtitle="Every 3 months, confirm that each account is still needed" how="Every 3 months an administrator confirms that each active account is still needed. Nobody reviews their own account. Disabling ends the account's sessions at once." />
       {error && !dis && <Notice tone="error" onClose={() => setError(null)}>{error}</Notice>}
       {due > 0 && <Notice tone="warning">{due} account{due === 1 ? "" : "s"} due for review.</Notice>}
       <Loading l={list} />

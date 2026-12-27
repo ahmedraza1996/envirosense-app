@@ -75,7 +75,7 @@ export function Users({ me }: { me: User }) {
 
   return (
     <>
-      <PageHeader title="Users" subtitle="People who can sign in, the role each holds and the unit they belong to."
+      <PageHeader title="Users" subtitle="Add people, change their role or unit, reset a password or disable an account" how="People who can sign in, the role each holds and the unit they belong to."
         actions={<Button variant="primary" icon={UserPlus} onClick={openAdd}>Add user</Button>} />
       {error && !adding && !editing && !resetting && <Notice tone="error" onClose={() => setError(null)}>{error}</Notice>}
       <Card flush>
@@ -112,7 +112,7 @@ export function Users({ me }: { me: User }) {
         </div>
       </Card>
 
-      <Modal open={adding} title="Add a user" subtitle="They receive a temporary password and must choose their own at first sign-in." onClose={() => setAdding(false)}
+      <Modal open={adding} title="Add a user" subtitle="They receive a temporary password and must choose their own at first sign-in" onClose={() => setAdding(false)}
         footer={<><Button onClick={() => setAdding(false)}>Cancel</Button><Button variant="primary" icon={UserPlus} disabled={!form.username || !form.name} onClick={() => void create()}>Create user</Button></>}>
         {error && <Notice tone="error">{error}</Notice>}
         <div className="form-grid">
@@ -167,7 +167,7 @@ export function Units() {
   };
   return (
     <>
-      <PageHeader title="Units" subtitle="The organisation tree. A user sees and acts on the work of their own unit and the units below it, never a sibling. Benchmark tiles are shared."
+      <PageHeader title="Units" subtitle="Your organisation's teams: people see the work of their own unit and the units below it" how="The organisation tree. A user sees and acts on the work of their own unit and the units below it, never a sibling. Benchmark tiles are shared."
         actions={<Button variant="primary" icon={Plus} onClick={() => open({ mode: "add" })}>Add unit</Button>} />
       {error && !dialog && <Notice tone="error" onClose={() => setError(null)}>{error}</Notice>}
       <Card flush>
@@ -264,7 +264,7 @@ export function Roles() {
   };
   return (
     <>
-      <PageHeader title="Roles" subtitle="A role is a set of permissions. The four built-in roles are fixed; to change what someone may do, create a role and assign it under Users."
+      <PageHeader title="Roles" subtitle="What each role may do; create a role to give someone different rights" how="A role is a set of permissions. The four built-in roles are fixed; to change what someone may do, create a role and assign it under Users."
         actions={<Button variant="primary" icon={Plus} onClick={() => { setError(null); setForm({ key: "", label: "", description: "", based_on: "", permissions: [] }); setCreating(true); }}>Create role</Button>} />
       {note && <Notice tone="success" onClose={() => setNote(null)}>{note}</Notice>}
       {error && !creating && !editing && <Notice tone="error" onClose={() => setError(null)}>{error}</Notice>}
@@ -291,7 +291,7 @@ export function Roles() {
         ))}
       </div>
 
-      <Modal open={creating} title="Create a role" subtitle="Start from an existing role or from nothing, then choose what it may do." width={620} onClose={() => setCreating(false)}
+      <Modal open={creating} title="Create a role" subtitle="Start from an existing role or from nothing, then choose what it may do" width={620} onClose={() => setCreating(false)}
         footer={<><Button onClick={() => setCreating(false)}>Cancel</Button><Button variant="primary" icon={Plus} disabled={!form.key || !form.label || clash(form.permissions)} onClick={() => void create()}>Create role</Button></>}>
         {error && <Notice tone="error">{error}</Notice>}
         <div className="form-grid">
@@ -305,7 +305,7 @@ export function Roles() {
         <PermissionPicker catalogue={catalogue} held={form.permissions} onChange={(permissions) => setForm({ ...form, permissions })} />
       </Modal>
 
-      <Modal open={!!editing} title={editing ? `Edit ${editing.label}` : ""} subtitle="The change needs a second administrator's approval unless you are the only one." width={620} onClose={() => setEditing(null)}
+      <Modal open={!!editing} title={editing ? `Edit ${editing.label}` : ""} subtitle="The change needs a second administrator's approval unless you are the only one" width={620} onClose={() => setEditing(null)}
         footer={<><Button onClick={() => setEditing(null)}>Cancel</Button><Button variant="primary" disabled={reason.trim().length < 10 || clash(held)} onClick={() => void saveEdit()}>Submit change</Button></>}>
         {error && <Notice tone="error">{error}</Notice>}
         <PermissionPicker catalogue={catalogue} held={held} onChange={setHeld} />
@@ -372,7 +372,7 @@ export function Approvals({ me, onChange }: { me: User; onChange: () => void }) 
   const decide = async (r: ApprovalRequest, approve: boolean) => { if (await run(() => accounts.decideApproval(r.id, approve, note))) { setRejecting(null); setApproving(null); setNote(""); } };
   return (
     <>
-      <PageHeader title="Approvals" subtitle="A sensitive change takes effect only when someone other than the person who asked approves it: the default model, a threshold, a custom role's permissions, an agent release, lowering or accepting a risk, a sensor, or the risk framework." />
+      <PageHeader title="Approvals" subtitle="Approve or reject the changes other people asked for" how="A sensitive change takes effect only when someone other than the person who asked approves it: the default model, a threshold, a custom role's permissions, an agent release, lowering or accepting a risk, a sensor, or the risk framework." />
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === "waiting"} onClick={() => setTab("waiting")}>Waiting <span className="count">{waiting.length}</span></button>
         <button role="tab" aria-selected={tab === "decided"} onClick={() => setTab("decided")}>Decided <span className="count">{decided.length}</span></button>
@@ -465,7 +465,7 @@ export function AuditView() {
   const check = () => accounts.auditVerify().then(setVerify).catch((e) => setError(msg(e)));
   return (
     <>
-      <PageHeader title="Audit log" subtitle="Every action that changes or releases something, with the account that did it. Entries are chained by hash: an edited or removed entry breaks the chain."
+      <PageHeader title="Audit log" subtitle="Every change and release with the account that made it; verify that no entry was altered" how="Every action that changes or releases something, with the account that did it. Entries are chained by hash: an edited or removed entry breaks the chain."
         actions={<><Button icon={RefreshCw} onClick={load}>Refresh</Button><Button variant="primary" icon={ShieldCheck} onClick={() => void check()}>Verify chain</Button></>} />
       {verify && (verify.ok
         ? <Notice tone="success"><strong>Chain intact.</strong> {verify.entries} entries verified from the first to the last.</Notice>

@@ -89,7 +89,7 @@ export function EmailSettings({ user, onClose, onUser }: { user: User; onClose: 
     }).catch((e) => setNote({ tone: "error", text: msg(e) })).finally(() => setBusy(false));
   };
   return (
-    <Modal open title="Email for notifications" subtitle="Alerts, incidents and approvals that need you are sent here as well as to your inbox in the app." onClose={onClose}
+    <Modal open title="Email for notifications" subtitle="Where your alerts, incidents and approvals are emailed" onClose={onClose}
       footer={<><Button icon={Send} onClick={test} disabled={busy}>Send a test</Button><Button variant="primary" onClick={save} disabled={busy}>Save</Button></>}>
       <Field label="Email address" hint="Leave empty to use the organisation's default address.">
         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.org" autoComplete="email" />
@@ -110,7 +110,7 @@ export function NotificationsView() {
   const t = d?.transport;
   return (
     <>
-      <PageHeader title="Notifications" subtitle="Every email the system sent: who was told what, when, and whether it arrived. Who is told is fixed by the rules below; changing them needs a migration, not a screen."
+      <PageHeader title="Notifications" subtitle="Every email the system sent, and whether it arrived" how="Every email the system sent: who was told what, when, and whether it arrived. Who is told is fixed by the rules below; changing them needs a migration, not a screen."
         actions={<><Button icon={Play} onClick={runNow} disabled={busy}>Run checks now</Button><Button icon={RefreshCw} onClick={load}>Refresh</Button></>} />
       {err && <Notice tone="error">{err}</Notice>}
       {d && t && (
@@ -145,13 +145,13 @@ export function NotificationsView() {
             )}
           </Card>
           <div className="two-col">
-            <Card title="Who is told what" subtitle="gov.notify_rules: read-only for the application.">
+            <Card title="Who is told what" subtitle="gov.notify_rules: read-only for the application">
               <table className="data compact">
                 <thead><tr><th>Event</th><th>Audience</th><th>Channel</th><th>From</th></tr></thead>
                 <tbody>{d.rules.map((r, i) => <tr key={i} title={r.note}><td>{EVENT_LABEL[r.event] ?? r.event}</td><td>{r.audience === "permission" ? `holders of “${r.target}”` : r.audience === "list" ? `${r.target} list` : r.audience === "person" ? r.target : "approvers"}</td><td>{r.channel}</td><td>{r.min_severity}</td></tr>)}</tbody>
               </table>
             </Card>
-            <Card title="Distribution lists" subtitle="Responders and the supervisor sit outside the application. The nearest list up the unit tree is used; an empty list uses the default address.">
+            <Card title="Distribution lists" subtitle="Email addresses for people outside the application, per unit">
               {d.lists.length === 0 ? <Empty icon={Inbox} title="No lists" /> : (
                 <table className="data compact">
                   <thead><tr><th>Unit</th><th>List</th><th className="num">Addresses</th></tr></thead>

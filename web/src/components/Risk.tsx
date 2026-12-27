@@ -99,7 +99,7 @@ export function Signals({ me }: { me: User }) {
   const c = list.data?.counts;
   return (
     <>
-      <PageHeader title="Risk signals" subtitle={<>What the sensors noticed while the system runs, with the evidence behind it. A signal is not yet a risk: a risk owner either <strong>turns it into a risk proposal</strong> (a new risk, or a new score for an existing one) or <strong>dismisses it</strong> with a reason. Which sensors exist and what trips them is configuration, on the Sensors page.</>}
+      <PageHeader title="Risk signals" subtitle="What the sensors noticed: turn each into a risk proposal, or close it as not a risk" how={<>What the sensors noticed while the system runs, with the evidence behind it. A signal is not yet a risk: a risk owner either <strong>turns it into a risk proposal</strong> (a new risk, or a new score for an existing one) or <strong>dismisses it</strong> with a reason. Which sensors exist and what trips them is configuration, on the Sensors page.</>}
         actions={mayAct ? <Button icon={RefreshCw} disabled={busy} onClick={() => void run()}>{busy ? "Running…" : "Run sensors now"}</Button> : undefined} />
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       {error && !dismiss && !propose && <Notice tone="error">{error}</Notice>}
@@ -155,7 +155,7 @@ export function Signals({ me }: { me: User }) {
           <input type="text" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       </Modal>
 
-      <Modal open={!!propose} width={680} title={propose ? `Propose a risk from signal #${propose.id}` : ""} subtitle="The proposal waits for a risk owner on the Risk register page; nothing enters the register until then."
+      <Modal open={!!propose} width={680} title={propose ? `Propose a risk from signal #${propose.id}` : ""} subtitle="A risk owner decides it next"
         onClose={() => setPropose(null)}
         footer={<><Button onClick={() => setPropose(null)}>Cancel</Button><Button variant="primary"
           disabled={mode === "new" ? pf.risk.trim().length < 5 || !pf.owner.trim() : !pf.risk_id} onClick={() => void doPropose()}>File the proposal</Button></>}>
@@ -229,7 +229,7 @@ export function Sensors({ me }: { me: User }) {
   const tripped = sensors.filter((s) => s.enabled && s.ok === false).length;
   return (
     <>
-      <PageHeader title="Sensors" subtitle={<>What EnviroSense watches for risk, in every component. A sensor is a rule over something the platform measures, or over the audit log that every component writes; when it trips it records a <strong>risk signal</strong> with its evidence (and, if set, opens an incident). Adding, changing or switching off a sensor is a request a <strong>second risk owner</strong> approves. Only <em>how</em> something is measured is code (the catalogue below); <em>what counts as a risk</em> is set here.</>}
+      <PageHeader title="Sensors" subtitle="What the system watches for risk, and what makes each sensor trip" how={<>What EnviroSense watches for risk, in every component. A sensor is a rule over something the platform measures, or over the audit log that every component writes; when it trips it records a <strong>risk signal</strong> with its evidence (and, if set, opens an incident). Adding, changing or switching off a sensor is a request a <strong>second risk owner</strong> approves. Only <em>how</em> something is measured is code (the catalogue below); <em>what counts as a risk</em> is set here.</>}
         actions={mayEdit ? <Button variant="primary" icon={Plus} onClick={() => { setError(null); setEdit({ def: { ...NEW_SENSOR, rule: { match: [], count: 1 } }, isNew: true }); }}>Add sensor</Button> : undefined} />
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       <Loading l={list} />
@@ -267,7 +267,7 @@ export function Sensors({ me }: { me: User }) {
           </table></div>
         </Card>
       ))}
-      {cat && <Card title="The catalogue: what the platform can measure and read" subtitle="Each component publishes these. A new kind of measurement is a code change; a new sensor over them is not.">
+      {cat && <Card title="The catalogue: what the platform can measure and read" subtitle="What the components measure; sensors are rules over these">
         <div className="two-col">
           <div><h3 className="section-label">Measures</h3><table className="data compact"><tbody>{cat.measures.map((m) => <tr key={m.key}><td><strong>{m.label}</strong><div className="mono-sm">{m.key}</div></td>
             <td className="sub">{m.what}{m.segments.length ? ` · per ${m.segments.join(", ")}` : ""}{m.baseline ? " · has a previous period" : ""}</td></tr>)}</tbody></table></div>
@@ -336,7 +336,7 @@ function SensorEditor({ start, isNew, cat, fw, existing, onClose, onDone }: { st
   };
   const sub = fw.categories.find((c) => c.id === d.category);
   return (
-    <Modal open width={760} title={isNew ? "Add a sensor" : `Change sensor ${d.id}`} subtitle="A second risk owner approves it before it runs. Test it first: the test records nothing."
+    <Modal open width={760} title={isNew ? "Add a sensor" : `Change sensor ${d.id}`} subtitle="Test it first; a second risk owner approves it before it runs"
       onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button icon={FlaskConical} disabled={!ready || busy} onClick={() => void runTest()}>Test this rule</Button>
         <Button variant="primary" disabled={!ready || reason.trim().length < 5 || busy} onClick={() => void submit()}>Request approval</Button></>}>
       {error && <Notice tone="error">{error}</Notice>}
@@ -437,14 +437,14 @@ export function RiskFrameworkView({ me }: { me: User }) {
   };
   return (
     <>
-      <PageHeader title="Risk framework" subtitle={<>How EnviroSense classifies and scores risk: the <strong>A.R.I.S.E.</strong> kinds of risk (Algorithm, Regulatory, Infrastructure, Security, Ethical) and their sub-categories, the components a risk can live in, the 1 to 5 scales and the risk appetite. It lists no risks: the sensors find them and people decide. Every sensor and every risk points at it. A change is a request a second risk owner approves, and every version is kept.</>}
+      <PageHeader title="Risk framework" subtitle="The risk categories, scales and appetite every risk is scored against" how={<>How EnviroSense classifies and scores risk: the <strong>A.R.I.S.E.</strong> kinds of risk (Algorithm, Regulatory, Infrastructure, Security, Ethical) and their sub-categories, the components a risk can live in, the 1 to 5 scales and the risk appetite. It lists no risks: the sensors find them and people decide. Every sensor and every risk points at it. A change is a request a second risk owner approves, and every version is kept.</>}
         actions={mayEdit && fw && !l.data?.pending ? <Button variant="primary" onClick={start}>Propose a change</Button> : undefined} />
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       <Loading l={l} />
       {l.data?.pending && <Notice tone="warning">A change by {l.data.pending.requested_by} waits for a second risk owner (request {l.data.pending.id}): {l.data.pending.reason}</Notice>}
       {fw && <>
         <p className="hint">Version {fw.version}, {fw.set_by === "migration" ? "from the initial setup" : `proposed by ${fw.set_by}, ${fw.decision_ref}`} ({fw.set_utc} UTC).</p>
-        <Card title="Kinds of risk (A.R.I.S.E.)" subtitle="From the AI Risk lectures. Over-reliance, the hidden risk, sits under both Algorithm and Ethical so it is never missed.">
+        <Card title="Kinds of risk (A.R.I.S.E.)" subtitle="The A.R.I.S.E. categories every risk belongs to">
           <div className="arise-grid">{fw.categories.map((c) => { const u = used("category", c.id); return (
             <div key={c.id} className="arise-card"><h4>{c.name}</h4><p className="sub">{c.question}</p>
               <div className="chips">{c.subcategories.map((x) => <Badge key={x.id}>{x.name}</Badge>)}</div>
@@ -457,7 +457,7 @@ export function RiskFrameworkView({ me }: { me: User }) {
           {(["likelihood", "severity"] as const).map((k) => <Card key={k} title={k === "likelihood" ? "Likelihood: how often" : "Severity: how bad"}>
             <table className="data compact"><tbody>{fw[k].map((x) => <tr key={x.level}><td className="num"><strong>{x.level}</strong></td><td><strong>{x.name}</strong></td><td className="sub">{x.meaning}</td></tr>)}</tbody></table></Card>)}
         </div>
-        <Card title="Risk appetite: what each score requires" subtitle="Score = likelihood × severity. The application enforces it: a risk in a band that may not be accepted cannot be accepted.">
+        <Card title="Risk appetite: what each score requires" subtitle="What each score band requires; the application enforces it">
           <table className="data compact"><thead><tr><th>Band</th><th>Score</th><th>Required</th><th>May be accepted</th></tr></thead>
             <tbody>{[...fw.appetite].sort((a, b) => b.min - a.min).map((b) => <tr key={b.band}><td><Badge tone={BAND_TONE[bandOf(fw, b.min).level]}>{b.name}</Badge></td><td>{b.min} to {b.max}</td>
               <td>{b.requires}{b.act_within_days ? <span className="sub"> (within {b.act_within_days} days)</span> : null}</td><td>{b.may_accept ? "yes, with a second risk owner" : "no"}</td></tr>)}</tbody></table>
@@ -566,7 +566,7 @@ export function Triage({ me }: { me: User }) {
   const regRisks = risks.data ?? [];
   return (
     <>
-      <PageHeader title="Risk triage" subtitle={<>Every proposed risk waits here as a <strong>qualification card</strong>: the same questions every time, so two owners judge alike. Proposals come from the <strong>risk identifier agent</strong> (from signals, a component scan or an approved change), from signals a person turned into a proposal, and from the system. A risk owner chooses one of four outcomes or sends it back; nothing enters the register otherwise.</>} />
+      <PageHeader title="Risk triage" subtitle="Decide each proposed risk, with the same questions every time" how={<>Every proposed risk waits here as a <strong>qualification card</strong>: the same questions every time, so two owners judge alike. Proposals come from the <strong>risk identifier agent</strong> (from signals, a component scan or an approved change), from signals a person turned into a proposal, and from the system. A risk owner chooses one of four outcomes or sends it back; nothing enters the register otherwise.</>} />
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       {error && !d && <Notice tone="error">{error}</Notice>}
       <div className="kpis">
@@ -575,7 +575,7 @@ export function Triage({ me }: { me: User }) {
         <Kpi label="Decided" value={String(q.data?.decided.length ?? 0)} sub="most recent 30" />
       </div>
       <Gains />
-      {mayAct && <Card title="Ask the risk identifier" subtitle="It also starts by itself on new signals and after approved changes, as its configuration on the Agents page says. Only its approved version runs.">
+      {mayAct && <Card title="Ask the risk identifier" subtitle="It also runs by itself on new signals and after approved changes">
         <div className="row gap wrap">
           <Button icon={Activity} disabled={busy} onClick={() => void start("identify")}>Find risks in the open signals</Button>
           <span className="sub">or scan one component against every A.R.I.S.E. kind:</span>
@@ -620,7 +620,7 @@ export function Triage({ me }: { me: User }) {
             <td>{x.result_risk ?? x.risk_id ?? "–"}</td><td>{SOURCE_TEXT[x.source] ?? x.source}</td><td>{x.decided_by}</td><td className="nowrap">{x.decided_utc}</td><td>{x.note ?? ""}</td></tr>)}</tbody></table>
       </Card>}
       <Modal open={!!d} onClose={() => setD(null)} width={720} title={d ? `Decide proposal #${d.id}` : ""}
-        subtitle="Choose what this is. The register changes only through this decision; lowering a score or accepting a risk still needs a second risk owner."
+        subtitle="Your decision is the only way this enters the register"
         footer={<><Button onClick={() => setD(null)}>Cancel</Button><Button onClick={() => void decide(false)} disabled={note.trim().length < 5}>Send back</Button>
           <Button variant="primary" onClick={() => void decide(true)}>Decide</Button></>}>
         {error && <Notice tone="error">{error}</Notice>}
@@ -716,7 +716,7 @@ export function Policies({ me }: { me: User }) {
   const b = ed?.body;
   return (
     <>
-      <PageHeader title="Policies" subtitle={<>What EnviroSense does when a live risk (or an agent's trust score, or an approver's behaviour) matches, at each decision point, from approvals and exports to any page or action and any agent tool: <strong>block</strong> the action, let it through with a <strong>warning</strong> that travels with it, ask for an independent <strong>co-signature</strong>, or <strong>notify</strong> the people who should know. Policies are versioned settings, not code: a change needs a second risk owner, and every time a policy acts it is recorded below and in the audit log.</>}
+      <PageHeader title="Policies" subtitle="What the system does by itself when a risk is high: block, warn, ask for a co-signer or notify" how={<>What EnviroSense does when a live risk (or an agent's trust score, or an approver's behaviour) matches, at each decision point, from approvals and exports to any page or action and any agent tool: <strong>block</strong> the action, let it through with a <strong>warning</strong> that travels with it, ask for an independent <strong>co-signature</strong>, or <strong>notify</strong> the people who should know. Policies are versioned settings, not code: a change needs a second risk owner, and every time a policy acts it is recorded below and in the audit log.</>}
         actions={mayAct ? <Button variant="primary" icon={Plus} onClick={() => open(null)}>Add policy</Button> : undefined} />
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       {error && !ed && <Notice tone="error">{error}</Notice>}
@@ -737,7 +737,7 @@ export function Policies({ me }: { me: User }) {
             <p className="sub">{MODE_HELP[p.mode]} Message template: “{p.message}”</p>
             <p className="sub">Acted {p.hits_30d} time(s) in the last 30 days.</p>
           </Card>))}
-        <Card title="Agent trust scores" subtitle="0.6 × share of runs that passed every check + 0.4 × share of outputs people kept, minus 0.1 per refused tool call, over each agent's last 30 runs in real use. Used by the agent-autonomy policy.">
+        <Card title="Agent trust scores" subtitle="From each agent's last 30 runs: checks passed, outputs kept, tools refused">
           <table className="data compact"><thead><tr><th>Agent</th><th>Score</th><th>Runs</th><th>Passed checks</th><th>Kept by people</th><th>Refused calls</th></tr></thead>
             <tbody>{d.trust.map((t) => <tr key={t.agent}><td>{t.agent.replace(/_/g, " ")}</td><td>{t.score == null ? "–" : t.score.toFixed(2)}</td><td>{t.runs}</td>
               <td>{t.passed == null ? "–" : `${Math.round(t.passed * 100)}%`}</td><td>{t.accepted == null ? "–" : `${Math.round(t.accepted * 100)}%`}</td><td>{t.refused}</td></tr>)}</tbody></table>
@@ -751,7 +751,7 @@ export function Policies({ me }: { me: User }) {
         </Card>
       </>}
       <Modal open={!!ed} onClose={() => setEd(null)} width={720} title={ed?.id ? "Change policy" : "Add a policy"}
-        subtitle="The policy takes effect when a second risk owner approves the request."
+        subtitle="The policy takes effect when a second risk owner approves the request"
         footer={<><Button onClick={() => setEd(null)}>Cancel</Button><Button onClick={() => void test()}>What would it act on now?</Button>
           <Button variant="primary" disabled={reason.trim().length < 10} onClick={() => void save()}>Request approval</Button></>}>
         {error && <Notice tone="error">{error}</Notice>}

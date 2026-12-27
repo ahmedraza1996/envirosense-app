@@ -29,7 +29,7 @@ export function Training({ me }: { me: User }) {
   const mayAsk = !!o?.can_request || can(me, "model_approve");
   return (
     <>
-      <PageHeader title="Training" subtitle="Datasets and training runs of the damage model. Nothing trains until a second person approves both the data and the run." />
+      <PageHeader title="Training" subtitle="Register training data and run training; both need a second person's approval" how="Datasets and training runs of the damage model. Nothing trains until a second person approves both the data and the run." />
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       <Loading l={ov} />
       {o && (
@@ -132,14 +132,14 @@ function Datasets({ mayAsk, onDone }: { mayAsk: boolean; onDone: (t: string) => 
   return (
     <>
       {error && !adding && !asking && !sheetFor && !fb && <Notice tone="error" onClose={() => setError(null)}>{error}</Notice>}
-      <Card title="How to organise a dataset" subtitle="The layout the training script reads (the xBD layout). An xBD download can be registered as it is.">
+      <Card title="How to organise a dataset" subtitle="The folder layout training expects (an xBD download fits as it is)">
         {guide.data ? <>
           <pre className="layout-tree">{guide.data.tree}</pre>
           <ul className="sub">{guide.data.rules.map((r) => <li key={r}>{r}</li>)}</ul>
           <p className="sub">Register a folder inside <code>data/</code> on the server, or upload it as .zip, .tar or .tar.gz (up to {guide.data.archive_limit_gb} GB). Then write its datasheet and ask for approval. The full guide is <code>app/docs/training_data.md</code>.</p>
         </> : <Loading l={guide} />}
       </Card>
-      <Card flush title="Datasets" subtitle="Folders in the xBD layout (<split>/images, labels, targets). The manifest is a hash of every file's name and size and of every label file's content."
+      <Card flush title="Datasets" subtitle="Training data folders, each fixed by a hash of its files"
         actions={mayAsk && <div className="row gap"><Button icon={History} onClick={() => { setError(null); setFb({ id: "", name: "" }); }}>Build from reviewed alerts</Button>
           <Button variant="primary" icon={Plus} onClick={() => { setError(null); setAdding(true); }}>Register dataset</Button></div>}>
         <Loading l={list} />
@@ -169,7 +169,7 @@ function Datasets({ mayAsk, onDone }: { mayAsk: boolean; onDone: (t: string) => 
           </table></div>
         )}
       </Card>
-      <Modal open={adding} title="Register a dataset" subtitle="The folder is checked and hashed now. It cannot be used for training until a second person approves it." onClose={() => setAdding(false)} width={640}
+      <Modal open={adding} title="Register a dataset" subtitle="Checked and hashed now; usable after a second person approves it" onClose={() => setAdding(false)} width={640}
         footer={<><Button onClick={() => setAdding(false)}>Cancel</Button><Button variant="primary" disabled={!!busy || form.rights_note.trim().length < 10 || !form.id || (mode === "folder" ? !form.path : !file)}
           onClick={() => void register()}>{busy ? "Checking the files…" : "Register and check"}</Button></>}>
         {error && <Notice tone="error">{error}</Notice>}
@@ -185,13 +185,13 @@ function Datasets({ mayAsk, onDone }: { mayAsk: boolean; onDone: (t: string) => 
           <Field label="Rights" hint="Why we may train on it (at least 10 characters)." wide><textarea rows={2} value={form.rights_note} onChange={set("rights_note")} /></Field>
         </div>
       </Modal>
-      <Modal open={!!sheetFor} title={`Datasheet of ${sheetFor?.id ?? ""}`} subtitle="Required before the dataset is put forward for approval; fixed once it is approved (after Gebru et al., Datasheets for Datasets)."
+      <Modal open={!!sheetFor} title={`Datasheet of ${sheetFor?.id ?? ""}`} subtitle="Required before approval; fixed once approved"
         onClose={() => setSheetFor(null)} width={720} footer={<><Button onClick={() => setSheetFor(null)}>Cancel</Button><Button variant="primary" onClick={() => void saveSheet()}>Save datasheet</Button></>}>
         {error && <Notice tone="error">{error}</Notice>}
         {Object.entries(guide.data?.datasheet ?? {}).map(([k, label]) => <Field key={k} label={`${label}${guide.data?.datasheet_required.includes(k) ? " (required)" : ""}`} wide>
           <textarea rows={2} value={sheet[k] ?? ""} onChange={(e) => setSheet({ ...sheet, [k]: e.target.value })} /></Field>)}
       </Modal>
-      <Modal open={!!fb} title="Build a feedback dataset from reviewed alerts" subtitle="Every alert people confirmed, dismissed or retracted, with its outline, hazard, model and reason. For checking and calibrating the model; it cannot train it (no building outlines)."
+      <Modal open={!!fb} title="Build a feedback dataset from reviewed alerts" subtitle="Reviewed alerts, for checking the model (they cannot train it)"
         onClose={() => setFb(null)} footer={<><Button onClick={() => setFb(null)}>Cancel</Button><Button variant="primary" disabled={!fb?.id || (fb?.name ?? "").length < 3 || busy === "feedback"} onClick={() => void buildFeedback()}>Build</Button></>}>
         {error && <Notice tone="error">{error}</Notice>}
         {fb && <div className="form-grid"><Field label="Id"><input type="text" value={fb.id} onChange={(e) => setFb({ ...fb, id: e.target.value })} /></Field>
@@ -231,7 +231,7 @@ function Runs({ me, o, mayAsk, onDone }: { me: User; o: TrainingOverview | null;
   return (
     <>
       {error && <Notice tone="error" onClose={() => setError(null)}>{error}</Notice>}
-      {(list.data?.pending ?? []).length > 0 && <Card title="Waiting for approval" subtitle="Open Approvals to decide; you cannot approve your own request.">
+      {(list.data?.pending ?? []).length > 0 && <Card title="Waiting for approval" subtitle="Open Approvals to decide; you cannot approve your own request">
         <div className="table-wrap"><table className="data compact">
           <thead><tr><th>Run</th><th>Recipe</th><th>Dataset</th><th>Values</th><th>Asked by</th></tr></thead>
           <tbody>{(list.data?.pending ?? []).map((p: PendingRun) => (
@@ -241,7 +241,7 @@ function Runs({ me, o, mayAsk, onDone }: { me: User; o: TrainingOverview | null;
               <td>{p.requested_by}<div className="sub">{when(p.requested_utc)}</div></td></tr>))}</tbody>
         </table></div>
       </Card>}
-      <Card flush title="Training runs" subtitle="Click a run for its curves, epochs and log."
+      <Card flush title="Training runs" subtitle="Click a run for its curves, epochs and log"
         actions={mayAsk && <div className="row-tools">
           <Button icon={History} onClick={() => void history()}>Import earlier runs</Button>
           <Button variant="primary" icon={Play} onClick={() => setAsking(true)}>Request a run</Button></div>}>
@@ -291,7 +291,7 @@ function RequestRun({ open, o, datasets, runs, onClose, onDone }:
     ? <select value={values[k] ?? ""} onChange={(e) => setValues({ ...values, [k]: e.target.value })}>{(s.choices ?? []).map((c) => <option key={String(c)} value={String(c)}>{String(c)}</option>)}</select>
     : <input type="number" min={s.min} max={s.max} step={s.type === "int" ? 1 : "any"} value={values[k] ?? ""} onChange={(e) => setValues({ ...values, [k]: e.target.value })} />;
   return (
-    <Modal open={open} title="Request a training run" subtitle="A second person approves it; the runner then starts it when the server has room." onClose={onClose} width={720}
+    <Modal open={open} title="Request a training run" subtitle="A second person approves it; the runner then starts it when the server has room" onClose={onClose} width={720}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ds || name.trim().length < 3 || reason.trim().length < 10} onClick={() => void submit()}>Send request</Button></>}>
       {error && <Notice tone="error">{error}</Notice>}
       {datasets.length === 0 && <Notice tone="warning">No approved dataset yet. Register one under Datasets and have it approved first.</Notice>}
