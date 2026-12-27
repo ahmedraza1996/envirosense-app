@@ -7,6 +7,7 @@ set -eu
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 mode="${1:?usage: agents_eval.sh drills|injection|risks}"
+(cd app && ENVIROSENSE_TEST_DB=1 "$root/.venv/bin/python" -m alembic -c alembic.ini upgrade head)   # the test database follows the code
 sh app/scripts/agents.sh stop
 trap 'sh app/scripts/agents.sh stop; sh app/scripts/agents.sh start' EXIT
 ENVIROSENSE_TEST_DB=1 sh app/scripts/agents.sh start
