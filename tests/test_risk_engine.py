@@ -143,3 +143,11 @@ def test_the_framework_is_configuration_a_second_owner_approves_and_drives_the_r
     broken["appetite"][-1]["may_accept"] = True
     with pytest.raises(risk_framework.FrameworkError, match="cannot allow accepting"):
         risk_framework.validate(broken)
+
+
+def test_the_measured_gains_are_read_from_the_engines_own_records():
+    from app.api import risk_gains
+    g = risk_gains.gains()
+    assert g["register"]["initial"] == 20 and set(g) >= {"register", "signals", "proposals", "speed", "policies", "agents"}
+    assert g["proposals"]["share_accepted"] is None or 0 <= g["proposals"]["share_accepted"] <= 1
+    assert g["agents"]["tokens_per_accepted_proposal"] is None or g["agents"]["tokens_per_accepted_proposal"] >= 0

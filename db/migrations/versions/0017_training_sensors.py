@@ -1,4 +1,4 @@
-"""Sensors on training, and datasheets for training data
+"""Sensors on training, datasheets for training data, and the measured gains of the risk engine
 
   gov.sensors       three sensors on the training pipeline, added like any other sensor (a risk owner can tune or switch them off with a second
                     person): a training run that failed, a run whose best validation score fell against its base run (or the run before), and a
@@ -37,7 +37,8 @@ SENSORS = [
 ROUTES = [("POST", "/api/training/datasets/[^/]+/datasheet", "model_approve"),
           ("POST", "/api/training/datasets/feedback", "model_approve"),
           ("POST", "/api/training/datasets/upload", "model_approve"),
-          ("GET", "/api/training/layout", "audit")]
+          ("GET", "/api/training/layout", "audit"),
+          ("GET", "/api/gov/risk-gains", "audit")]
 
 
 def upgrade():

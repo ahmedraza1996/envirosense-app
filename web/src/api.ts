@@ -462,6 +462,7 @@ export const gov = {
   policies: () => fetch("/api/gov/policies").then(json<PoliciesInfo>),
   proposePolicy: (id: string | null, policy: PolicyBody, reason: string) => send("POST", "/api/gov/policies", { id, policy, reason }).then(json<{ status: string; id: number }>),
   checkPolicy: (policy: PolicyBody) => send("POST", "/api/gov/policies/check", policy).then(json<{ summary: string; risks?: Risk[]; agents?: AgentTrust[] }>),
+  riskGains: () => fetch("/api/gov/risk-gains").then(json<RiskGains>),
   triage: () => fetch("/api/gov/risk-triage").then(json<{ pending: TriageItem[]; decided: RiskProposal[] }>),
   triageDecide: (id: number, b: { accept: boolean; outcome?: ProposalKind; note: string; fields?: Record<string, unknown> }) =>
     send("POST", `/api/gov/risk-proposals/${id}/decide`, b).then(json<{ proposal: number; state: string; outcome: ProposalKind | null; risk: Risk | null }>),
@@ -552,3 +553,14 @@ export const agents = {
 export const openAgentRun = (id: number) => window.dispatchEvent(new CustomEvent("open-agent-run", { detail: id }));
 
 export const NO_XBD = "The benchmark tiles come from the xBD dataset, which is not installed here. Uploads work without it; to add it, see the README (Train and evaluate).";
+
+export interface RiskGains {
+  register: { initial: number; added: number; by_origin: Record<string, number>; new_from_evidence: number; existing_changed_by_evidence: number };
+  signals: { total: number; by_state: Record<string, number>; by_category: Record<string, number>; share_proposed: number | null; share_dismissed: number | null };
+  proposals: { filed: number; decided: number; pending: number; accepted: number; share_accepted: number | null;
+    by_source: Record<string, { filed: number; decided: number; accepted: number }>; outcomes: Record<string, number> };
+  speed: { median_hours_signal_to_decision: number | null; median_hours_proposal_to_decision: number | null; median_hours_to_dismiss_a_signal: number | null; n_signal_decisions: number };
+  policies: { hits: number; by_outcome: Record<string, number>; by_policy: { policy_id: string; outcome: string; n: number }[] };
+  agents: { runs: number; completed: number; tokens: number; accepted_proposals: number; tokens_per_accepted_proposal: number | null; by_agent: Record<string, Record<string, number>> };
+  about: string;
+}

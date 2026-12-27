@@ -5,7 +5,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 from ..db import semantic
-from . import agent_trust, approvals, audit, auth, compliance, decisions, incident_register, model_registry, monitoring, policies, risks
+from . import agent_trust, approvals, audit, auth, compliance, decisions, incident_register, model_registry, monitoring, policies, risk_gains, risks
 
 router = APIRouter()
 
@@ -299,3 +299,9 @@ def propose_policy(body: PolicyBody):
 def check_policy(body: dict):
     """What a draft policy would act on now."""
     return _call(policies.check, body)
+
+
+@router.get("/api/gov/risk-gains")
+def get_risk_gains():
+    """Measured gains of the risk engine, read live from its own records."""
+    return risk_gains.gains()

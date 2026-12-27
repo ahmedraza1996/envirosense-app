@@ -572,6 +572,7 @@ export function Triage({ me }: { me: User }) {
         <Kpi label="From the risk identifier" value={String(pend.filter((p) => p.source === "agent").length)} sub="AI-drafted, numbers checked" />
         <Kpi label="Decided" value={String(q.data?.decided.length ?? 0)} sub="most recent 30" />
       </div>
+      <Gains />
       {mayAct && <Card title="Ask the risk identifier" subtitle="It also starts by itself on new signals and after approved changes, as its configuration on the Agents page says. Only its approved version runs.">
         <div className="row gap wrap">
           <Button icon={Activity} disabled={busy} onClick={() => void start("identify")}>Find risks in the open signals</Button>
@@ -763,5 +764,38 @@ export function Policies({ me }: { me: User }) {
         </>}
       </Modal>
     </>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------- Measured gains */
+const pct = (x: number | null) => (x == null ? "–" : `${Math.round(x * 100)}%`);
+const hrs = (h: number | null) => (h == null ? "–" : h < 48 ? `${h} h` : `${Math.round(h / 24)} days`);
+
+function Gains() {
+  const g = useLoad(gov.riskGains);
+  const d = g.data;
+  return (
+    <Card title="Measured gains of the risk engine" subtitle={d?.about ?? "Read live from the engine's own records."}>
+      <Loading l={g} />
+      {d && <>
+        <div className="kpis">
+          <Kpi label="Risks beyond the first assessment" value={String(d.register.added)} sub={`${d.register.initial} hand-written at the start; ${d.register.new_from_evidence} of the new ones came from evidence`} tone={d.register.new_from_evidence ? "green" : "neutral"} />
+          <Kpi label="Existing risks changed by evidence" value={String(d.register.existing_changed_by_evidence)} sub="re-scored, or given a new cause" />
+          <Kpi label="Signals from sensors" value={String(d.signals.total)} sub={`${pct(d.signals.share_proposed)} became proposals, ${pct(d.signals.share_dismissed)} dismissed as noise`} />
+          <Kpi label="Proposals accepted" value={pct(d.proposals.share_accepted)} sub={`${d.proposals.accepted} of ${d.proposals.decided} decided; ${d.proposals.pending} waiting`} />
+        </div>
+        <div className="kpis">
+          <Kpi label="Signal to decision" value={hrs(d.speed.median_hours_signal_to_decision)} sub={`median, ${d.speed.n_signal_decisions} decisions`} />
+          <Kpi label="Proposal to decision" value={hrs(d.speed.median_hours_proposal_to_decision)} sub="median" />
+          <Kpi label="Times a policy acted" value={String(d.policies.hits)} sub={Object.entries(d.policies.by_outcome).map(([k, v]) => `${v} ${k.replace("_", " ")}`).join(", ") || "none yet"} />
+          <Kpi label="Tokens per accepted agent proposal" value={d.agents.tokens_per_accepted_proposal == null ? "–" : d.agents.tokens_per_accepted_proposal.toLocaleString()}
+            sub={`${d.agents.runs} risk agent runs, ${d.agents.completed} passed their checks`} />
+        </div>
+        {Object.keys(d.proposals.by_source).length > 0 && <div className="table-wrap"><table className="data">
+          <thead><tr><th>Proposals from</th><th className="num">Filed</th><th className="num">Decided</th><th className="num">Accepted</th></tr></thead>
+          <tbody>{Object.entries(d.proposals.by_source).map(([k, v]) => <tr key={k}><td>{({ agent: "Risk identifier agent", signal: "A signal a person proposed", person: "A person", process: "The system" } as Record<string, string>)[k] ?? k}</td>
+            <td className="num">{v.filed}</td><td className="num">{v.decided}</td><td className="num">{v.accepted}</td></tr>)}</tbody></table></div>}
+      </>}
+    </Card>
   );
 }
