@@ -552,10 +552,12 @@ export function Triage({ me }: { me: User }) {
       setD(null); q.reload(); risks.reload();
     } catch (e) { setError(msg(e)); }
   };
-  const start = async (what: "identify" | "scan") => {
+  const review = useLoad(() => agents.registerReview("initial"));
+  const start = async (what: "identify" | "scan" | "review") => {
     setBusy(true); setError(null);
     try {
-      const r = what === "identify" ? await agents.identify() : await agents.scan(comp);
+      const r = what === "identify" ? await agents.identify() : what === "review" ? await agents.reviewRegister("initial") : await agents.scan(comp);
+      if (what === "review") review.reload();
       setDone(`The risk identifier started (agent run ${r.id}). Its proposals appear here when its checks pass.`);
       openAgentRun(r.id);
     } catch (e) { setError(msg(e)); } finally { setBusy(false); }
@@ -581,6 +583,12 @@ export function Triage({ me }: { me: User }) {
             {(fw?.components ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           <Button disabled={busy || !comp} onClick={() => void start("scan")}>Scan</Button>
         </div>
+        {review.data && <div className="row gap wrap" style={{ marginTop: 10 }}>
+          <Button icon={RefreshCw} disabled={busy || !review.data.next.length} onClick={() => void start("review")}>
+            {review.data.next.length ? `Review the initial risks against the evidence (${review.data.next.join(", ")})` : "Every initial risk was reviewed"}</Button>
+          <span className="sub">{Object.keys(review.data.reviewed).length} of the {review.data.total} hand-written initial risks reviewed against the evidence in the last {review.data.days} days.
+            A risk that holds gets nothing; one the evidence no longer supports gets a re-score proposal here.</span>
+        </div>}
       </Card>}
       {q.loading ? <Loading l={q} /> : !pend.length ? <Card><Empty icon={ListChecks} title="Nothing to triage">Proposals appear here when the risk identifier drafts them, or when someone turns signals into a proposal.</Empty></Card>
         : pend.map((p) => {

@@ -549,7 +549,10 @@ export const agents = {
   proposeConfig: (key: string, config: AgentConfigBody, reason: string) => send("POST", `/api/agents/${key}/config`, { config, reason }).then(json<ApprovalOutcome>),
   scan: (component: string) => send("POST", "/api/agents/risk-scans", { component }).then(json<{ id: number }>),
   identify: () => send("POST", "/api/agents/risk-scans", { skill: "identify_from_signals" }).then(json<{ id: number }>),
+  reviewRegister: (origin = "initial") => send("POST", "/api/agents/risk-scans", { skill: "review_register", origin }).then(json<{ id: number }>),
+  registerReview: (origin = "initial") => fetch(`/api/agents/register-review?origin=${origin}`).then(json<RegisterReview>),
 };
+export interface RegisterReview { origin: string; total: number; reviewed: Record<string, { run: number; at: string }>; left: string[]; next: string[]; days: number }
 
 /** Ask the shell to open the Agent runs page at one run (used by the in-context agent buttons). */
 export const openAgentRun = (id: number) => window.dispatchEvent(new CustomEvent("open-agent-run", { detail: id }));

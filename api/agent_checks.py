@@ -309,6 +309,15 @@ def rules_risk_identifier(output: dict, steps: list, request: dict) -> list:
         inv = _tool_outputs(steps, "component_inventory")
         if not any(o.get("component") == subj.get("component") for o in inv):
             errs.append(f"the inventory of {subj.get('component')} was never read (component_inventory)")
+    if skill == "review_register":
+        batch = [str(x) for x in subj.get("risk_ids") or []]
+        read = {o.get("risk_id") for o in _tool_outputs(steps, "get_risk")}
+        unread = [r for r in batch if r not in read]
+        if unread:
+            errs.append(f"risks to review that were never read (get_risk): {', '.join(unread)}")
+        for i, p in enumerate(props, 1):
+            if p.get("outcome") != "rescore" or (p.get("risk_id") or "") not in batch:
+                errs.append(f"proposal P{i}: a register review only re-scores one of {', '.join(batch)}")
     if skill == "review_change":
         ch = _tool_outputs(steps, "get_change")
         if not any(str(o.get("approval_id")) == str(subj.get("approval_id")) for o in ch):

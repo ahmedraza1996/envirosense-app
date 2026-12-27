@@ -20,7 +20,9 @@ owner proposes a change, a second risk owner approves it, and every version is k
    (risk_rescore_trips in 30 days), and a risk whose sensors have been quiet for risk_quiet_days, with nobody changing it, gets a proposal to
    lower it. A risk's sensors are those behind the proposals people accepted for it. Proposals only: a risk owner decides each in triage.
 
-The twenty risks of item 1 are the only hand-written ones. They were the team's design-time assessment, loaded once at installation and marked
+The twenty risks of item 1 are the only hand-written ones. The risk identifier's **review_register** skill re-checks them against the evidence,
+six at a time (Risk triage → *Review the initial risks against the evidence*): a risk the evidence still supports gets nothing, one it no longer
+supports gets a re-score proposal a risk owner decides. They were the team's design-time assessment, loaded once at installation and marked
 **initial**; everything added since carries its origin (person, agent or system) and, when it came from a signal or an agent, the evidence.
 
 **Training** is watched like every other component: a training run that failed, a run that validates more than 5 points below its base run,

@@ -95,6 +95,7 @@ def post_decision(run_id: int, body: Decision):
 class RiskScan(BaseModel):
     component: str = ""
     skill: str = "scan_component"
+    origin: str = "initial"
 
 
 class ConfigChange(BaseModel):
@@ -106,9 +107,17 @@ class ConfigChange(BaseModel):
 def post_risk_scan(body: RiskScan):
     if body.skill == "identify_from_signals":
         r = _call(agent_gateway.start, "risk_identifier", {"skill": "identify_from_signals"}, auth.current())
+    elif body.skill == "review_register":
+        r = _call(agent_gateway.review_register, body.origin, auth.current())
     else:
         r = _call(agent_gateway.scan_component, body.component, auth.current())
     return JSONResponse(status_code=202, content={"id": r["id"], "agent_key": r["agent_key"], "state": r["state"]})
+
+
+@router.get("/api/agents/register-review")
+def get_register_review(origin: str = "initial"):
+    """Which risks the risk identifier reviewed against the evidence in the last 30 days, and the next batch."""
+    return agent_gateway.register_review(origin)
 
 
 @router.get("/api/agents/{key}/config")

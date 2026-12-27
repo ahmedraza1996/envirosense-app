@@ -4,9 +4,11 @@ The model and the A2A transport are replaced by a stand-in that calls the real t
 an answer; everything else is real: the gateway, the delegation to the risk assessor, the tool server's allow-list, the ledger, the checks, the
 triage queue, the register, approvals and the audit log.
 """
+import json
 import time
 
 import pytest
+import sqlalchemy as sa
 
 from app.agents.common import llm
 from app.agents.tools import server as tool_server
@@ -182,8 +184,8 @@ def test_the_registry_configuration_switches_skills_and_limits_with_a_second_adm
     assert not agent_config.skill_on("risk_identifier", "scan_component") and agent_config.config("risk_identifier")["limits"] == {"max_tool_calls": 8}
     with pytest.raises(agent_gateway.AgentError, match="switched off"):
         agent_gateway.scan_component("model_release", a1)
-    assert agent_config.history("risk_identifier")[0]["version"] == 2
-    assert any(d["kind"] == "agent" and "configuration version 2" in d["decision"] for d in __import__("app.api.decisions", fromlist=["x"]).list_decisions(20))
+    assert agent_config.history("risk_identifier")[0]["version"] == 3                    # version 2 switched review_register on (0020)
+    assert any(d["kind"] == "agent" and "configuration version 3" in d["decision"] for d in __import__("app.api.decisions", fromlist=["x"]).list_decisions(20))
 
 
 def test_new_signals_and_approved_changes_wake_the_identifier(monkeypatch):
@@ -242,3 +244,32 @@ def test_the_identifier_must_ask_the_assessor_when_it_proposes_risks():
     assert any("never asked" in e for e in rules_risk_identifier(out, [], req))
     assert not any("never asked" in e for e in rules_risk_identifier(out, [], {**req, "_delegated": True}))
     assert not any("never asked" in e for e in rules_risk_identifier(out, [], {**req, "delegations": {}}))   # no assessor offered
+
+
+def test_a_register_review_reads_every_risk_in_its_batch_and_only_rescores_them():
+    from app.api.agent_checks import rules_risk_identifier
+    req = {"subject": {"skill": "review_register", "risk_ids": ["R01", "R02"]}}
+    steps = [{"id": 1, "kind": "tool_call", "source": "tool_server", "ok": True, "name": "get_risk", "output": {"risk_id": "R01"}}]
+    out = {"proposals": [{"outcome": "rescore", "risk_id": "R01", "category": "algorithm", "component": "prediction", "likelihood": 3, "severity": 4}]}
+    errs = rules_risk_identifier(out, steps, req)
+    assert any("never read (get_risk): R02" in e for e in errs)
+    steps.append({"id": 2, "kind": "tool_call", "source": "tool_server", "ok": True, "name": "get_risk", "output": {"risk_id": "R02"}})
+    assert not any("register review" in e or "never read" in e for e in rules_risk_identifier(out, steps, {**req, "_delegated": True}))
+    out["proposals"].append({"outcome": "new_risk", "risk_id": "", "category": "algorithm", "component": "prediction", "likelihood": 2, "severity": 2})
+    assert any("only re-scores one of R01, R02" in e for e in rules_risk_identifier(out, steps, {**req, "_delegated": True}))
+
+
+def test_the_register_review_walks_the_initial_risks_in_batches():
+    from app.api import agent_gateway
+    st = agent_gateway.register_review("initial")
+    assert st["total"] == 20 and st["next"] == ["R01", "R02", "R03", "R04", "R05", "R06"] and not st["reviewed"]
+    _release("risk_identifier", "risk_assessor")
+    with dbe.engine("owner").begin() as c:
+        vid = c.execute(sa.text("SELECT id FROM agt.agent_versions WHERE agent_key = 'risk_identifier' ORDER BY id DESC LIMIT 1")).scalar()
+        if vid is None:
+            pytest.skip("no registered version of the risk identifier in this database")
+        c.execute(sa.text("INSERT INTO agt.runs (task_id, context_id, agent_key, version_id, purpose, trigger, requested_by, subject, state, finished_at) "
+                          "VALUES ('t-review', 'c-review', 'risk_identifier', :v, 'use', 'person', 'tester', CAST(:s AS jsonb), 'completed', now())"),
+                  dict(v=vid, s=json.dumps({"skill": "review_register", "risk_ids": ["R01", "R02", "R03", "R04", "R05", "R06"]})))
+    st = agent_gateway.register_review("initial")
+    assert set(st["reviewed"]) == {"R01", "R02", "R03", "R04", "R05", "R06"} and st["next"][0] == "R07"
