@@ -226,3 +226,8 @@ def test_the_risk_tools_answer_within_the_allow_list(monkeypatch):
     assert h["result"]["signals_7d"] == 1
     assert "may not call component_inventory" in tool_server._call(Ctx(tok), "component_inventory", component="data")["error"]   # the assessor scores; it does not scan
     assert all(s["kind"] == "tool_call" for s in agent_ledger.steps(r["id"]))
+
+
+def test_scores_arrive_as_json_numbers():
+    from app.api.agent_checks import _whole
+    assert [_whole(x) for x in (3, 3.0, 5.0, 2.5, "3", True, None)] == [3, 3, 5, None, None, None, None]

@@ -270,6 +270,13 @@ def rules_audit(output: dict, steps: list, request: dict) -> list:
     return errs
 
 
+def _whole(v):
+    """A score as a whole number: JSON gives 3 or 3.0 alike (the model's JSON numbers arrive as floats); 3.5, text or booleans are not scores."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or float(v) != int(v):
+        return None
+    return int(v)
+
+
 def _seen_risks(steps: list) -> set:
     ids = set()
     for o in _tool_outputs(steps, "list_risks"):
@@ -325,7 +332,8 @@ def rules_risk_identifier(output: dict, steps: list, request: dict) -> list:
         if skill == "scan_component" and p.get("component") != subj.get("component"):
             errs.append(f"{tag}: a scan of {subj.get('component')} proposed a risk in {p.get('component')}")
         for k in ("likelihood", "severity"):
-            if not isinstance(p.get(k), int) or not 1 <= p[k] <= 5:
+            p[k] = _whole(p.get(k))
+            if p[k] is None or not 1 <= p[k] <= 5:
                 errs.append(f"{tag}: {k} must be 1 to 5")
         text = (p.get("statement") or {}).get("text") or ""
         if out in ("new_risk", "new_cause") and (len(text) < 40 or "because" not in text.lower()):
@@ -358,7 +366,8 @@ def rules_risk_assessor(output: dict, steps: list, request: dict) -> list:
     for sc in output.get("scores") or []:
         got[str(sc.get("ref"))] = got.get(str(sc.get("ref")), 0) + 1
         for k in ("likelihood", "severity"):
-            if not isinstance(sc.get(k), int) or not 1 <= sc[k] <= 5:
+            sc[k] = _whole(sc.get(k))
+            if sc[k] is None or not 1 <= sc[k] <= 5:
                 errs.append(f"{sc.get('ref')}: {k} must be 1 to 5")
     if "score_risk" in skills and asked:
         missing = [r for r in asked if r not in got]
