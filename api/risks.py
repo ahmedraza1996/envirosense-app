@@ -3,7 +3,9 @@ and the date it must be looked at again; where it came from (the initial assessm
 
   raise a score, edit text      one person with risk_manage, with a reason (audit log: old and new values)
   lower a score, accept a risk  a second risk owner approves it (approval kind risk_change); the change is applied when approved
-  proposals                     a process proposes a higher likelihood when a risk keeps getting incidents (risk_rescore_incidents in 90 days);
+  proposals                     a process proposes a higher likelihood when a risk keeps getting incidents (risk_rescore_incidents in 90 days)
+                                or its sensors keep tripping (risk_rescore_trips in 30 days), and a lower one when its sensors stay quiet
+                                (risk_quiet_days);
                                 agents may propose new risks. Nothing enters the register until a person accepts the proposal.
 """
 import json
@@ -164,6 +166,54 @@ def propose_rescores() -> list:
         p = propose("rescore", h["id"], {"likelihood": h["likelihood"] + 1},
                     f"{h['n']} incidents linked to {h['id']} in the last 90 days (threshold {n}); its likelihood of {h['likelihood']} looks too low.",
                     PROPOSER, dedup=f"rescore:{h['id']}:{h['likelihood']}")
+        if p:
+            out.append(p["id"])
+    return out
+
+
+def risk_sensors(c) -> dict:
+    """The sensors tied to each risk: those whose signals stood behind a proposal a risk owner accepted for it (a new risk, a new cause or a
+    re-score). Nothing is linked by hand: the link is the decision people already took in triage."""
+    out: dict = {}
+    for r in rows(c, "SELECT COALESCE(p.result_risk, p.risk_id) AS risk, s.sensor_id FROM gov.risk_proposals p JOIN gov.risk_signals s "
+                     "ON s.id = ANY(p.signal_ids) WHERE p.state = 'accepted' AND COALESCE(p.outcome, '') <> 'not_a_risk' "
+                     "AND COALESCE(p.result_risk, p.risk_id) IS NOT NULL"):
+        out.setdefault(r["risk"], set()).add(r["sensor_id"])
+    return out
+
+
+def propose_from_sensors() -> list:
+    """Key risk indicators: a risk whose sensors keep tripping gets a proposal for a higher likelihood (risk_rescore_trips trips in 30 days); a
+    risk whose sensors have been quiet for risk_quiet_days, and that nobody changed in that time, gets a proposal for a lower one. Proposals only:
+    a risk owner decides each in triage."""
+    trips_n, quiet = int(semantic.threshold("risk_rescore_trips")), int(semantic.threshold("risk_quiet_days"))
+    with tx() as c:
+        linked = risk_sensors(c)
+        if not linked:
+            return []
+        risks = {r["id"]: r for r in rows(c, "SELECT id, likelihood, extract(epoch FROM now() - updated_at) / 86400 AS idle_days FROM gov.risks "
+                                             "WHERE id = ANY(:i) AND status <> 'closed'", i=list(linked))}
+        stats = {r["sensor_id"]: r for r in rows(c, "SELECT sensor_id, COALESCE(sum(occurrences) FILTER (WHERE last_seen > now() - interval '30 days'), 0) AS n30, "
+                                                    "extract(epoch FROM now() - max(last_seen)) / 86400 AS days_since FROM gov.risk_signals "
+                                                    "WHERE sensor_id = ANY(:s) GROUP BY sensor_id", s=sorted(set().union(*linked.values())))}
+    out = []
+    for rid, sens in sorted(linked.items()):
+        r = risks.get(rid)
+        if not r:
+            continue
+        names = ", ".join(sorted(sens))
+        n30 = sum(int(stats[s]["n30"]) for s in sens if s in stats)
+        since = min((float(stats[s]["days_since"]) for s in sens if s in stats), default=None)
+        if n30 >= trips_n and r["likelihood"] < 5:
+            p = propose("rescore", rid, {"likelihood": r["likelihood"] + 1},
+                        f"The sensors behind {rid} ({names}) tripped {n30} times in the last 30 days (threshold {trips_n}); its likelihood of "
+                        f"{r['likelihood']} looks too low.", PROPOSER, dedup=f"rescore-trips:{rid}:{r['likelihood']}")
+        elif r["likelihood"] > 1 and since is not None and since >= quiet and float(r["idle_days"]) >= quiet:
+            p = propose("rescore", rid, {"likelihood": r["likelihood"] - 1},
+                        f"None of the sensors behind {rid} ({names}) has tripped for {int(since)} days (threshold {quiet}) and nobody changed the risk "
+                        f"in that time; its likelihood of {r['likelihood']} may now be too high.", PROPOSER, dedup=f"rescore-quiet:{rid}:{r['likelihood']}")
+        else:
+            continue
         if p:
             out.append(p["id"])
     return out

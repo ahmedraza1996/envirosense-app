@@ -16,7 +16,9 @@ owner proposes a change, a second risk owner approves it, and every version is k
    skills are on and their limits are configuration in the agent registry, changed with a second administrator. They read only; every number
    they write is checked against the records before a person sees it.
 4. **People**: a risk owner turns one or more signals into a proposal (a new risk, or a new score), or adds a risk directly.
-5. **Processes**: a risk that keeps getting incidents gets a proposal to raise its likelihood.
+5. **Processes**: a risk that keeps getting incidents gets a proposal to raise its likelihood; so does a risk whose sensors keep tripping
+   (risk_rescore_trips in 30 days), and a risk whose sensors have been quiet for risk_quiet_days, with nobody changing it, gets a proposal to
+   lower it. A risk's sensors are those behind the proposals people accepted for it. Proposals only: a risk owner decides each in triage.
 
 The twenty risks of item 1 are the only hand-written ones. They were the team's design-time assessment, loaded once at installation and marked
 **initial**; everything added since carries its origin (person, agent or system) and, when it came from a signal or an agent, the evidence.

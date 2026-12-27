@@ -460,7 +460,7 @@ def _assign_unassigned() -> list:
 
 def _risk_proposals() -> list:
     from . import risks
-    return risks.propose_rescores()
+    return risks.propose_rescores() + risks.propose_from_sensors()
 
 
 def _idle_accounts() -> list:
