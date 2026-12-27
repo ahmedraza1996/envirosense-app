@@ -65,6 +65,11 @@ def items(user: dict) -> dict:
             add("thresholds", "Settings still at their initial value",
                 _n(c, "SELECT 1 FROM sem.threshold_meta m WHERE m.reviewed_by IS NULL AND NOT EXISTS (SELECT 1 FROM sem.thresholds t "
                       "WHERE t.key = m.key AND t.set_by <> 'migration')"), "thresholds", "Review settings", "Confirm each value or propose a change", "neutral")
+    if "users" in perms:                         # administrators act for the control owners inside the application
+        from . import compliance
+        own = [c for c in compliance.register()["controls"] if c["owner"] in ("Administrators", "Principal investigator") and c["status"] in ("not met", "partly met")]
+        add("controls", "Controls you own that are not met", len(own), "compliance", "Open compliance",
+            "Each shows what is wrong and the next action", "amber")
     reqs = approvals.list_requests(user, "pending")
     add("approvals", "Requests waiting for your approval", sum(1 for r in reqs if r.get("can_decide")), "approvals", "Open approvals",
         "Someone else filed each; read what changes, then approve or reject", "red")

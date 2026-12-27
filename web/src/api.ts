@@ -330,9 +330,10 @@ export interface Threshold { version: number; key: string; value: number; effect
   used_by: string | null; reviewed_by: string | null; reviewed_utc: string | null; review_note: string | null; needs_review: boolean; versions: number }
 export interface ThresholdVersion { value: number; effective_utc: string; set_by: string; decision_ref: string | null; note: string | null }
 export type EvidenceStatus = "ok" | "fail" | "not measured";
-export interface Evidence { type: "test" | "live" | "file" | "file_contains" | "record"; ref?: string; check?: string; status: EvidenceStatus; detail: string }
+export interface Evidence { type: "test" | "live" | "file" | "file_contains" | "record"; ref?: string; check?: string; status: EvidenceStatus; detail: string; how: string }
 export type ControlStatus = "met" | "partly met" | "not met" | "not measured";
-export interface Control { id: string; stage: string; name: string; rule: string; owner: string; evidence: Evidence[]; frameworks: Record<string, string[]>; status: ControlStatus }
+export interface Control { id: string; stage: string; name: string; rule: string; owner: string; evidence: Evidence[]; frameworks: Record<string, string[]>; status: ControlStatus;
+  weak: boolean; problem: string | null; next_action: string | null }
 export interface Requirement { id: string; title: string; controls: string[]; status: "met" | "partly met" | "not met" }
 export interface Framework { key: string; name: string; role: string; how: string; requirements: Requirement[]; met: number; partly: number; total: number; score: number | null }
 export interface Followups { incidents_overdue: number; incidents_unassigned: number; thresholds_unreviewed: number; risks_overdue: number; proposals_pending: number;

@@ -231,3 +231,22 @@ def test_incident_report_lists_retractions_denied_actions_and_failed_sign_ins():
     assert c["failed_by_user"] == {"kim": 2} and c["chain"]["ok"] and len(c["model_approvals"]) == 1
     text = incidents.markdown(c)
     assert "asm1 / AL-1: field visit found no damage" in text and "kim: 2" in text and "export.csv" in text
+
+
+def test_compliance_says_in_words_what_is_wrong_and_what_to_do():
+    from app.api import compliance
+    reg = compliance.register()
+    for c in reg["controls"]:
+        assert all(e["how"] for e in c["evidence"])
+        if c["status"] == "met":
+            assert c["problem"] is None and c["next_action"] is None
+        else:
+            assert c["problem"] and c["next_action"]
+    assert any(c["weak"] for c in reg["controls"])
+
+
+def test_a_skipped_test_reads_not_run_not_failed(monkeypatch, tmp_path):
+    from app.api import compliance
+    ev = {"type": "test", "ref": "tests/test_governance.py::test_a_skipped_test_reads_not_run_not_failed"}
+    out = compliance._check(ev, {"finished_utc": "2026-12-27 10:00:00", "tests": {"test_a_skipped_test_reads_not_run_not_failed": "skipped"}})
+    assert out["status"] == compliance.UNKNOWN and "not run" in out["detail"]

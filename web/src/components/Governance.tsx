@@ -4,7 +4,7 @@ import {
   ShieldCheck, SlidersHorizontal, UserCheck, UserX, XCircle,
 } from "lucide-react";
 import {
-  AccessRow, accounts, can, CheckStatus, ControlRegister, Criterion, DataRegister, Decision, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
+  AccessRow, accounts, can, CheckStatus, Control, ControlRegister, Criterion, DataRegister, Decision, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
   RiskFramework, RiskProposal, Scorecard, Threshold, ThresholdVersion, titleCase, User,
 } from "../api";
 import { Avatar, Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, when } from "../ui";
@@ -42,6 +42,31 @@ export function Loading({ l }: { l: { loading: boolean; error: string | null } }
 
 /* ---------------------------------------------------------------------------------------------- Compliance */
 
+function ControlRows({ list, open, setOpen, action }: { list: Control[]; open: string | null; setOpen: (id: string | null) => void; action?: boolean }) {
+  return (
+    <div className="table-wrap"><table className="data compact rows-link">
+      <thead><tr><th>Control</th>{action ? <><th>What is wrong</th><th>Next action</th></> : <th>How we know</th>}<th>Owner</th><th>Status</th></tr></thead>
+      <tbody>{list.map((c) => (
+        <Fragment key={c.id}>
+          <tr onClick={() => setOpen(open === c.id ? null : c.id)} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") setOpen(open === c.id ? null : c.id); }}>
+            <td><strong>{c.id}</strong> {c.name}<div className="sub">{c.stage}</div></td>
+            {action ? <><td>{c.problem}</td><td>{c.next_action}</td></> : <td className="sub">{c.evidence[0]?.how}{c.evidence.length > 1 ? ` (+${c.evidence.length - 1} more)` : ""}{c.weak ? " · document only" : ""}</td>}
+            <td className="nowrap">{c.owner}</td><td><Status s={c.status} /></td>
+          </tr>
+          {open === c.id && (
+            <tr className="detail-row"><td colSpan={action ? 5 : 4}>
+              <p className="sub">{c.rule}</p>
+              <ul className="evidence">{c.evidence.map((e, i) => <li key={i}><Status s={e.status} /><span>{e.how}</span></li>)}</ul>
+              <div className="chips">{Object.entries(c.frameworks).flatMap(([k, v]) => v.map((x) => <span key={k + x} className="chip">{k.toUpperCase()} {x}</span>))}</div>
+              <details className="how"><summary>Where the evidence lives</summary><p>{c.evidence.map((e) => e.ref ?? e.check).join(" · ")}</p></details>
+            </td></tr>
+          )}
+        </Fragment>
+      ))}</tbody>
+    </table></div>
+  );
+}
+
 export function Compliance({ me }: { me: User }) {
   const reg = useLoad<ControlRegister>(gov.controls);
   const [fw, setFw] = useState<string | null>(null);
@@ -52,7 +77,15 @@ export function Compliance({ me }: { me: User }) {
   const r = reg.data;
   const f = r?.frameworks.find((x) => x.key === fw) ?? null;
   const inFw = f ? new Set(f.requirements.flatMap((x) => x.controls)) : null;
-  const list = (r?.controls ?? []).filter((c) => (!stage || c.stage === stage) && (!status || c.status === status) && (!inFw || inFw.has(c.id)));
+  const [showAll, setShowAll] = useState(false);
+  const [q, setQ] = useState("");
+  const list = (r?.controls ?? []).filter((c) => (!stage || c.stage === stage) && (!status || (status === "weak" ? c.weak : c.status === status)) && (!inFw || inFw.has(c.id))
+    && (!q || `${c.id} ${c.name} ${c.rule} ${c.owner}`.toLowerCase().includes(q.toLowerCase())));
+  const ORDER: Record<string, number> = { "not met": 0, "partly met": 1, "not measured": 2 };
+  const waiting = (c: Control) => (c.next_action ?? "").startsWith("Nothing to do yet");
+  const attention = (r?.controls ?? []).filter((c) => c.status !== "met" && !waiting(c)).sort((x, y) => ORDER[x.status] - ORDER[y.status]);
+  const idle = (r?.controls ?? []).filter((c) => c.status !== "met" && waiting(c));
+  const weak = (r?.controls ?? []).filter((c) => c.weak && c.status === "met").length;
   const run = async () => { const x = await gov.runChecks(); setNote(x.raised.length ? `${x.raised.length} incident(s) raised or updated by the checks.` : "Checks run: nothing to raise."); reg.reload(); };
   return (
     <>
@@ -76,6 +109,12 @@ export function Compliance({ me }: { me: User }) {
             {r.followups && <span>Waiting on people: <strong>{r.followups.incidents_overdue}</strong> overdue incidents, <strong>{r.followups.approvals_pending}</strong> approvals,
               {" "}<strong>{r.followups.proposals_pending}</strong> risk proposals, <strong>{r.followups.risks_overdue}</strong> risks past review, <strong>{r.followups.thresholds_unreviewed}</strong> settings to confirm</span>}
           </p>
+          <Card flush title="Needs attention" subtitle={attention.length ? `${attention.length} controls, each with what is wrong and the next action` : undefined}>
+            {attention.length === 0 ? <p className="todo-empty"><CheckCircle2 size={18} aria-hidden /> Every control is met</p>
+              : <ControlRows list={attention} open={open} setOpen={setOpen} action />}
+          </Card>
+          {idle.length > 0 && <p className="hint">{idle.length} more wait for real use before they can be judged: {idle.map((c) => `${c.id} ${c.name.toLowerCase()}`).join(", ")}.</p>}
+          {weak > 0 && <p className="hint"><button className="link" onClick={() => { setShowAll(true); setStatus("weak"); }}>{weak} met controls are proven only by a document</button>: weaker than a live check or a test.</p>}
           <Card flush title="Frameworks" subtitle="Scored from the controls; alignment targets, not certificates. Click one to see its requirements">
             <div className="table-wrap"><table className="data rows-link">
               <thead><tr><th>Framework</th><th className="num">Score</th><th className="fw-col">Controls</th></tr></thead>
@@ -102,30 +141,17 @@ export function Compliance({ me }: { me: User }) {
               </table></div>
             </Card>
           )}
-          <h2 className="section-label">Controls{f ? ` in ${f.name}` : ""}</h2>
-          <Card flush>
-            <div className="toolbar">
-              <select value={stage} onChange={(e) => setStage(e.target.value)} aria-label="Stage"><option value="">All stages</option>{r.stages.map((s) => <option key={s}>{s}</option>)}</select>
-              <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status"><option value="">Any status</option>{["met", "partly met", "not met", "not measured"].map((s) => <option key={s}>{s}</option>)}</select>
-              <span className="toolbar-count">{list.length} of {r.controls.length}</span>
-            </div>
-            <div className="table-wrap"><table className="data compact clickable">
-              <thead><tr><th>Control</th><th>Stage</th><th>Owner</th><th>Status</th></tr></thead>
-              <tbody>{list.map((c) => (
-                <Fragment key={c.id}>
-                  <tr onClick={() => setOpen(open === c.id ? null : c.id)} tabIndex={0}>
-                    <td><strong>{c.id}</strong> {c.name}<div className="sub">{c.rule}</div></td><td className="nowrap">{c.stage}</td><td className="nowrap">{c.owner}</td><td><Status s={c.status} /></td>
-                  </tr>
-                  {open === c.id && (
-                    <tr className="detail-row"><td colSpan={4}>
-                      <ul className="evidence">{c.evidence.map((e, i) => (
-                        <li key={i}><Status s={e.status} /><span className="ev-type">{e.type}</span><code>{e.ref ?? e.check}</code><span>{e.detail}</span></li>))}</ul>
-                      <div className="chips">{Object.entries(c.frameworks).flatMap(([k, v]) => v.map((x) => <span key={k + x} className="chip">{k.toUpperCase()} {x}</span>))}</div>
-                    </td></tr>
-                  )}
-                </Fragment>
-              ))}</tbody>
-            </table></div>
+          <Card flush title={f ? `All controls in ${f.name}` : "All controls"} subtitle="Our rules, each proven by evidence the system checks"
+            actions={<Button size="sm" onClick={() => setShowAll(!showAll)}>{showAll ? "Hide" : `Show all ${r.controls.length}`}</Button>}>
+            {(showAll || f) && <>
+              <div className="toolbar">
+                <input type="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search controls" />
+                <select value={stage} onChange={(e) => setStage(e.target.value)} aria-label="Stage"><option value="">All stages</option>{r.stages.map((s) => <option key={s}>{s}</option>)}</select>
+                <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status"><option value="">Any status</option>{["met", "partly met", "not met", "not measured", "weak"].map((s) => <option key={s} value={s}>{s === "weak" ? "proven only by a document" : s}</option>)}</select>
+                <span className="toolbar-count">{list.length} of {r.controls.length}</span>
+              </div>
+              <ControlRows list={list} open={open} setOpen={setOpen} />
+            </>}
           </Card>
         </>
       )}

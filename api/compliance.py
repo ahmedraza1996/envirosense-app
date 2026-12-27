@@ -305,6 +305,8 @@ def _check(ev: dict, results: dict) -> dict:
             r = (results.get("tests") or {}).get(name)
             if r is None:
                 return {**ev, "status": UNKNOWN, "detail": "exists; no recorded run"}
+            if r == "skipped":                       # a test that did not run proves nothing either way
+                return {**ev, "status": UNKNOWN, "detail": f"not run on {results.get('finished_utc', '?')} UTC (skipped: it needs data this machine does not hold)"}
             return {**ev, "status": OK if r == "passed" else FAIL, "detail": f"{r} on {results.get('finished_utc', '?')} UTC"}
         if kind == "live":
             st, detail = LIVE[ev["check"]]()
@@ -338,13 +340,80 @@ def _status(states: list) -> str:
     return "not met"
 
 
+def _plain(ev: dict) -> str:
+    """How we know, in words: what the evidence is and what it showed."""
+    k, d = ev["type"], ev.get("detail", "")
+    if k == "test":
+        name = ev["ref"].partition("::")[2].removeprefix("test_").replace("_", " ")
+        return f"Automated test: {name[:1].upper()}{name[1:]} ({d})"
+    if k == "live":
+        return f"Checked now: {d}"
+    if k == "record":
+        return f"Recurring record: {d}"
+    return f"Written in {Path(ev['ref']).name} ({d})"
+
+
+# The step that makes a failing live check or a missing record hold again, in words; a check not listed falls back to a general step.
+ACTIONS = {
+    "licence_recorded": "Confirm the xBD licence terms and fill in section 6 of the datasheet",
+    "approved_run_record": "Record the hash of the data splits in the approved model's run record",
+    "seeds_measured": "Repeat the final training with two more seeds and record the spread",
+    "approved_model_gate": "Measure the missing criteria, or keep the release exception on record",
+    "unseen_measured": "Score the model on disasters left out of training",
+    "retention_set": "Set the retention period on Oversight → Settings; a second administrator approves",
+    "access_review_current": "Review the accounts on People → Access review",
+    "two_step_coverage": "Turn on two-step sign-in for every administrator and officer (account menu)",
+    "demo_accounts_off": "Switch the demo accounts off before real use (ENVIROSENSE_DEMO_ACCOUNTS=0)",
+    "agents_approved": "Release the agents that meet their pass marks (Agents)",
+    "audit_chain": "Stop and investigate: the audit log no longer matches its chain",
+    "approved_model_hash": "Stop and investigate: the model file is not the one that was approved",
+    "internal_audit": "Run the quarterly internal audit (the audit assistant drafts it) and file the signed record",
+    "oversight_test": "Run the reviewer test with planted false alerts and file the result",
+    "incident_drill": "Run an incident drill and file its record",
+}
+
+
+def _problem(ev: dict) -> str:
+    k, d = ev["type"], ev.get("detail", "")
+    if k == "test":
+        return "Its test did not run here (it needs the xBD data)" if "skipped" in d else "Its test does not exist" if "does not exist" in d else f"Its test {d.split(' on ')[0]}"
+    if k == "record":
+        return "Never done" if d == "never done" else f"Overdue: {d}"
+    if k == "live":
+        return d if "_" in d.split(" ")[0] else d[:1].upper() + d[1:]
+    return f"{Path(ev['ref']).name} is missing"
+
+
+def _next_action(ev: dict) -> str:
+    """What someone does to make this piece of evidence hold again."""
+    k, st, d = ev["type"], ev["status"], ev.get("detail", "")
+    key = ev.get("check") if k == "live" else Path(ev.get("ref", "")).name.split("_*")[0] if k == "record" else None
+    if key in ACTIONS and (k == "record" or st == FAIL):
+        return ACTIONS[key]
+    if k == "test":
+        if "does not exist" in d:
+            return "Restore or replace the test that proves this rule"
+        if st == UNKNOWN:
+            return "Run the test suite where the data it needs is (the VM)" if "skipped" in d else "Run the test suite"
+        return "Fix the code until this test passes"
+    if k == "live":
+        return "Fix the cause; the check turns green by itself" if st == FAIL else "Nothing to do yet: it needs more real use"
+    if k == "record":
+        return "Carry out this duty and file its record"
+    return f"Write {Path(ev['ref']).name}"
+
+
 def register() -> dict:
-    """Every control with its evidence checked now, and each framework requirement scored."""
+    """Every control with its evidence checked now, and each framework requirement scored. Each control also says, in words, how we know,
+    what is wrong and the next action; a control proven only by documents is marked weak."""
     results = _test_results()
     cs = []
     for c in controls()["controls"]:
-        ev = [_check(e, results) for e in c["evidence"]]
-        cs.append({**c, "evidence": ev, "status": _status([e["status"] for e in ev])})
+        ev = [{**x, "how": _plain(x)} for x in (_check(e, results) for e in c["evidence"])]
+        bad = [x for x in ev if x["status"] != OK]
+        cs.append({**c, "evidence": ev, "status": _status([e["status"] for e in ev]),
+                   "weak": all(x["type"] in ("file", "file_contains") for x in ev),
+                   "problem": _problem(bad[0]) if bad else None, "next_action": _next_action(bad[0]) if bad else None})
     by_id = {c["id"]: c for c in cs}
     fws = []
     for f in frameworks()["frameworks"]:
