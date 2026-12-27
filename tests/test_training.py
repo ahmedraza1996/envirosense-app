@@ -56,9 +56,14 @@ def fake_xbd(root, splits=(("train", 3), ("test", 1), ("hold", 1))):
     return root
 
 
+SHEET = {"composition": "Five tiny fake pairs made by the test", "collection": "Written by the test fixture itself", "uses": "Only the tests of the training module",
+         "limits": "Not real imagery: no model can learn anything from it"}
+
+
 def approved_dataset(tmp_path, a1, a2, did="flood_small"):
     fake_xbd(tmp_path / "data" / did)
     training.register_dataset(did, "Small flood set", str(tmp_path / "data" / did), "made for the test", "CC BY 4.0", "test data made by the test itself", a1)
+    training.set_datasheet(did, SHEET, a1)
     req = training.request_dataset_approval(did, "the test needs an approved dataset", a1)
     approvals.decide(req["id"], a2, True, "checked the counts")
     return training.get_dataset(did)
@@ -110,6 +115,7 @@ def test_a_dataset_is_usable_only_after_a_second_person_approves_it(tmp_path):
     fake_xbd(tmp_path / "data" / "flood_small")
     training.register_dataset("flood_small", "Small flood set", str(tmp_path / "data" / "flood_small"), "made for the test", "CC BY 4.0",
                               "test data made by the test itself", a1)
+    training.set_datasheet("flood_small", SHEET, a1)
     req = training.request_dataset_approval("flood_small", "the test needs an approved dataset", a1)
     assert req["status"] == "pending" and training.get_dataset("flood_small")["pending_approval"]["id"] == req["id"]
     with pytest.raises(training.TrainingError, match="not approved"):                                    # not usable while it waits
@@ -125,6 +131,7 @@ def test_a_dataset_is_usable_only_after_a_second_person_approves_it(tmp_path):
     # the person who registered a dataset cannot be the one who approves it
     fake_xbd(tmp_path / "data" / "flood_two")
     training.register_dataset("flood_two", "Second set", str(tmp_path / "data" / "flood_two"), "made for the test", "CC BY 4.0", "test data made by the test itself", a1)
+    training.set_datasheet("flood_two", SHEET, a1)
     req2 = training.request_dataset_approval("flood_two", "filed by someone else this time", a2)
     with pytest.raises(approvals.ApprovalError, match="registered a dataset cannot approve"):
         approvals.decide(req2["id"], a1, True)
@@ -343,6 +350,8 @@ def test_routes_need_their_permission(tmp_path, login_as):
     ov = cl.get("/api/training/overview", headers=adm).json()
     assert ov["can_request"] and "smoke_test" in ov["recipes"] and ov["caps"]["gpu_mem_frac"] == 0.6 and not ov["runner"]["active"]
     assert cl.get("/api/training/overview", headers=aud).json()["can_request"] is False
+    assert cl.post("/api/training/datasets/via_api/request-approval", json={"reason": "approve it for the route test"}, headers=adm).status_code == 409   # no datasheet yet
+    assert cl.post("/api/training/datasets/via_api/datasheet", json={"datasheet": SHEET}, headers=adm).status_code == 200
     a = cl.post("/api/training/datasets/via_api/request-approval", json={"reason": "approve it for the route test"}, headers=adm).json()["approval"]
     assert a["status"] == "pending"
     assert adm2 and approvals.decide(a["id"], {"username": "train_adm2", **auth.get_user("train_adm2")}, True, "ok")["state"] == "approved"
@@ -355,3 +364,84 @@ def test_routes_need_their_permission(tmp_path, login_as):
     assert cl.get("/api/training/runs", headers=aud).json()["pending"][0]["name"] == "api_run"
     assert cl.get("/api/training/runs/nope", headers=aud).status_code == 404
     assert cl.post("/api/training/import-history", headers=adm).status_code == 200
+
+
+# ---- datasheets, uploaded archives, feedback datasets, training sensors ---------------------------------------------------
+
+def test_a_dataset_needs_its_datasheet_before_approval_and_it_is_fixed_after(tmp_path):
+    a1, a2 = _user("sheet_one"), _user("sheet_two")
+    fake_xbd(tmp_path / "data" / "sheet_set")
+    training.register_dataset("sheet_set", "Sheet set", str(tmp_path / "data" / "sheet_set"), "made for the test", "CC BY 4.0", "test data made by the test itself", a1)
+    with pytest.raises(training.TrainingError, match="datasheet first"):
+        training.request_dataset_approval("sheet_set", "the test needs an approved dataset", a1)
+    with pytest.raises(training.TrainingError, match="at least a sentence"):
+        training.set_datasheet("sheet_set", {"composition": "short"}, a1)
+    training.set_datasheet("sheet_set", SHEET, a1)
+    req = training.request_dataset_approval("sheet_set", "the test needs an approved dataset", a1)
+    assert approvals.get(req["id"])["payload"]["datasheet"]["limits"] == SHEET["limits"]
+    approvals.decide(req["id"], a2, True, "read the datasheet")
+    with pytest.raises(training.TrainingError, match="fixed"):
+        training.set_datasheet("sheet_set", SHEET, a1)
+
+
+def test_an_uploaded_archive_is_unpacked_safely_and_registered(tmp_path, monkeypatch):
+    import tarfile
+    import zipfile
+    monkeypatch.setattr(training, "UPLOADS", tmp_path / "data" / "uploads")
+    a1 = _user("upload_one")
+    src = fake_xbd(tmp_path / "src" / "flood_zip")
+    z = tmp_path / "flood.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        for f in src.rglob("*"):
+            if f.is_file():
+                zf.write(f, f.relative_to(src.parent).as_posix())
+    d = training.register_upload("flood_zip", "Zipped flood set", z, "flood.zip", "made for the test", "CC BY 4.0", "test data made by the test itself", a1)
+    assert d["state"] == "ready" and d["path"].endswith("uploads/flood_zip/flood_zip") and d["counts"]["train"]["pairs"] == 3
+    evil = tmp_path / "evil.tar.gz"
+    with tarfile.open(evil, "w:gz") as t:
+        info = tarfile.TarInfo("../outside.txt"); data = b"x"; info.size = 1
+        import io
+        t.addfile(info, io.BytesIO(data))
+    with pytest.raises(training.TrainingError, match="unsafe path"):
+        training.register_upload("evil_set", "Evil", evil, "evil.tar.gz", "made for the test", "CC BY 4.0", "test data made by the test itself", a1)
+    assert not (tmp_path / "data" / "outside.txt").exists() and not (tmp_path / "data" / "uploads" / "evil_set").exists()
+    with pytest.raises(training.TrainingError, match=".zip, .tar"):
+        training.register_upload("rar_set", "Rar", z, "flood.rar", "made for the test", "CC BY 4.0", "test data made by the test itself", a1)
+
+
+def test_a_feedback_dataset_needs_reviews_and_cannot_train(tmp_path, monkeypatch):
+    monkeypatch.setattr(training, "FEEDBACK", tmp_path / "data" / "feedback")
+    a1 = _user("feedback_one")
+    with pytest.raises(training.TrainingError, match="no alert has been"):
+        training.build_feedback_dataset("fb_none", "No reviews yet", a1)
+    root = tmp_path / "data" / "feedback" / "fb_hand"
+    root.mkdir(parents=True)
+    (root / "labels.csv").write_text("assessment_id,alert_id,outcome\na1,A1,confirmed\na1,A2,dismissed\na2,A1,confirmed\n")
+    (root / "alerts.geojson").write_text('{"type": "FeatureCollection", "features": []}')
+    res = training.scan_feedback(root)
+    assert res["ok"] and res["counts"]["feedback"] == {"confirmed": 2, "dismissed": 1} and res["manifest_sha256"]
+    with dbe.engine("owner").begin() as c:
+        c.exec_driver_sql(f"INSERT INTO train.datasets (id, name, path, layout, source, licence, rights_note, registered_by, state, manifest_sha256, files, checked_at) VALUES "
+                          f"('fb_hand', 'Feedback', '{root}', 'feedback', 'reviews', 'internal', 'derived from reviews made in the test', 'feedback_one', 'ready', "
+                          f"'{res['manifest_sha256']}', 2, now())")
+    with pytest.raises(training.TrainingError, match="not for training"):
+        training.request_run("smoke_test", "fb_hand", None, {}, "fb_run", "training on feedback must be refused", a1)
+
+
+def test_training_sensors_flag_a_validation_drop_and_a_weak_candidate(tmp_path, monkeypatch):
+    from app.api import sensors, service
+    from app.db import semantic
+    with dbe.engine("owner").begin() as c:
+        c.exec_driver_sql(f"INSERT INTO train.runs (name, recipe, params, reason, requested_by, state, val_best, test_score, run_dir) VALUES "
+                          f"('base_run', 'unet_paired_finetune', '{{}}', 'the base of the sensor test', 'x', 'historical', 0.62, 0.64, '{tmp_path}')")
+    assert sensors._training_runs() == []                                          # a historical run is not one the application trained
+    assert sensors._training_val_change({}, {})["value"] is None
+    monkeypatch.setattr(sensors, "_training_runs", lambda: [{"id": 9, "name": "new_run", "recipe": "unet_paired_finetune", "base_run": "base_run",
+                                                            "val_best": 0.55, "test_score": 0.60}])
+    v = sensors._training_val_change({}, {})
+    assert round(v["value"], 3) == -0.07 and v["evidence"]["compared_with"] == "base_run"
+    monkeypatch.setattr(semantic, "approved_id", lambda: "m")
+    monkeypatch.setattr(service, "models", lambda: {"m": {"test_score": 0.625}})
+    assert round(sensors._candidate_vs_approved({}, {})["value"], 3) == -0.025
+    ids = {x["id"] for x in sensors.current()}
+    assert {"training_failed", "training_val_drop", "weak_candidate"} <= ids

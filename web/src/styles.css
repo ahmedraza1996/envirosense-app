@@ -805,3 +805,5 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent, #256
 .row.wrap { flex-wrap: wrap; }
 .chip-picks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 10px; }
 .pick.inline { display: inline-flex; align-items: center; gap: 6px; }
+
+pre.layout-tree { font-size: 12px; line-height: 1.45; overflow-x: auto; background: var(--surface-2, #f6f7f9); padding: 12px 14px; border-radius: 8px; margin: 0 0 10px; }

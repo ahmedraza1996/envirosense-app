@@ -20,7 +20,7 @@ export interface Dataset {
   id: string; name: string; path: string; layout: string; source: string; licence: string; rights_note: string; splits_file: string | null;
   registered_by: string; registered_utc: string; state: DatasetState; counts: Record<string, SplitCounts | SplitsInfo>; notes: string[]; files: number | null;
   manifest_sha256: string | null; checked_utc: string | null; error: string | null; approved_by: string | null; approved_utc: string | null;
-  approval_ref: string | null; approved_manifest: string | null; self_approved: boolean; usable: boolean;
+  approval_ref: string | null; approved_manifest: string | null; self_approved: boolean; usable: boolean; datasheet?: Record<string, string>;
   pending_approval: { id: number; requested_by: string; requested_utc: string } | null;
 }
 export type RunState = "historical" | "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -41,6 +41,7 @@ export interface PendingRun {
 }
 export interface TrainingApproval { status: "pending" | "applied"; id: number; approvers: number }
 export interface NewDataset { id: string; name: string; path: string; source: string; licence: string; rights_note: string }
+export interface LayoutGuide { tree: string; rules: string[]; datasheet: Record<string, string>; datasheet_required: string[]; archive_limit_gb: number }
 export interface NewRun { recipe: string; dataset_id: string; name: string; reason: string; base_run?: string | null; params: Record<string, string | number> }
 
 async function json<T>(r: Response): Promise<T> {
@@ -64,6 +65,15 @@ export const training = {
   datasets: () => fetch("/api/training/datasets").then(json<Dataset[]>),
   dataset: (id: string) => fetch(`/api/training/datasets/${enc(id)}`).then(json<Dataset>),
   registerDataset: (d: NewDataset) => send("POST", "/api/training/datasets", d).then(json<Dataset>),
+  layout: () => fetch("/api/training/layout").then(json<LayoutGuide>),
+  setDatasheet: (id: string, datasheet: Record<string, string>) => send("POST", `/api/training/datasets/${enc(id)}/datasheet`, { datasheet }).then(json<Dataset>),
+  feedbackDataset: (id: string, name: string) => send("POST", "/api/training/datasets/feedback", { id, name }).then(json<Dataset>),
+  uploadDataset: (d: Omit<NewDataset, "path">, file: File) => {
+    const f = new FormData();
+    Object.entries(d).forEach(([k, v]) => f.append(k, v));
+    f.append("file", file);
+    return fetch("/api/training/datasets/upload", { method: "POST", body: f }).then(json<Dataset>);
+  },
   checkDataset: (id: string) => send("POST", `/api/training/datasets/${enc(id)}/check`).then(json<Dataset>),
   requestDatasetApproval: (id: string, reason: string) =>
     send("POST", `/api/training/datasets/${enc(id)}/request-approval`, { reason }).then(json<{ approval: TrainingApproval }>),
