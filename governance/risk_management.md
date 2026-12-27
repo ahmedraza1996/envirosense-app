@@ -57,6 +57,13 @@ it is a row in the policy history and an audit entry. Agents carry a **trust sco
 outputs people kept, refused tool calls); the initial agent-autonomy policy stops an agent starting by itself while its score is below 0.6 over
 at least five runs. People can still start it.
 
+
+**Since migration 0018** policies also: **notify** (the action goes ahead and the holders of a named permission are told, inbox and email);
+act on the **person deciding** an approval (a behaviour condition: most of their recent approvals decided within seconds of being filed needs
+an auditor's co-signature first, policy fast_approver_cosign); act on any **route** of the application by method and path pattern (sign-in,
+approvals, governance, notifications and health can never be closed, so no policy can lock the governors out); and act on an **agent tool**
+by tool-name pattern, checked by the tool server before the tool runs.
+
 ## Kinds of risk (A.R.I.S.E.)
 
 Algorithm, Regulatory, Infrastructure, Security, Ethical, each with its sub-categories (the AI Risk lectures). Over-reliance sits under both

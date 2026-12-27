@@ -151,3 +151,67 @@ def test_trust_score_from_the_ledger():
                                  "VALUES (:t, :t, 'report_drafter', :v, 'use', 'person', :s, 'x', now())"), {"t": f"trust-{i}", "v": vid, "s": state})
     t = agent_trust.trust("report_drafter")
     assert t["runs"] == 4 and t["passed"] == 0.75 and t["score"] == 0.75 and t["accepted"] is None
+
+
+# ---- notify mode, behaviour conditions, route and agent-tool points --------------------------------------------------
+
+def _policy(pid, body):
+    with dbe.engine("owner").begin() as conn:
+        policies.apply(pid, {"enabled": True, **body}, "policy_test", "policy_test_2", "test", "a policy made by the test", conn)
+    policies.invalidate()
+
+
+def test_a_notify_policy_lets_the_action_through_and_tells_the_holders(people, risk):
+    risk("R92", "security", "export", 4, 4, "Because exports are not watermarked, a report may circulate without its limits")
+    _policy("export_notify_test", {"name": "Tell auditors about exports", "point": "export", "mode": "notify", "notify_permission": "audit",
+                                   "condition": {"risk": {"category": "security", "component": "export", "min_band": "high", "names_subject": False,
+                                                          "statuses": ["open"]}}, "message": "An export of {subject} while {risks} is live"})
+    res = policies.enforce("export", "a_test", "adm_a")
+    assert [h["policy"] for h in res["notices"]] == ["export_notify_test"]
+    assert any(h["policy_id"] == "export_notify_test" and h["outcome"] == "notified" for h in policies.hits())
+    with dbe.engine("owner").begin() as conn:
+        told = [r[0] for r in conn.execute(sa.text("SELECT recipient_username FROM gov.notifications WHERE event = 'policy_notice' AND channel = 'inbox'"))]
+    assert "aud_c" in told and "adm_a" not in told                       # the holders of audit, not the actor
+    with pytest.raises(policies.PolicyError, match="permission whose holders are told"):
+        policies.validate({"name": "No one to tell", "point": "export", "mode": "notify", "message": "nobody would hear of it",
+                           "condition": {"risk": {"min_band": "high"}}})
+
+
+def test_an_approver_who_approves_within_seconds_needs_a_cosignature(people):
+    me = {"username": "adm_b", **auth.get_user("adm_b")}
+    with dbe.engine("owner").begin() as conn:                             # five earlier approvals, all decided within seconds of being filed
+        for i in range(5):
+            conn.execute(sa.text("INSERT INTO wf.approval_requests (kind, subject, payload, requested_by, requested_unit, expires_at, state, decided_by, "
+                                 "decided_at, requested_at) VALUES ('threshold_change', :s, '{}', 'adm_a', :u, now() + interval '7 days', 'approved', "
+                                 "'adm_b', now() - interval '1 hour' + interval '5 seconds', now() - interval '1 hour')"),
+                         dict(s=f"t{i}", u=me["unit"]))
+    assert policies.fast_approvals("adm_b", 30, 30) == {"n": 5, "fast": 5, "share": 1.0}
+    req = approvals.submit("threshold_change", "drift_ratio", {"value": 2.5, "reason": "a tighter drift limit after the field test"},
+                           {"username": "adm_a", **auth.get_user("adm_a")})
+    with pytest.raises(approvals.ApprovalError, match="co-signature"):
+        approvals.decide(req["id"], me, True, "ok")
+    r = approvals.get(req["id"])
+    assert r["state"] == "pending" and r["approvers_needed"] == 2 and r["endorse_permission"] == "audit"
+    assert any(h["policy_id"] == "fast_approver_cosign" and h["outcome"] == "cosign_required" for h in policies.hits())
+    approvals.endorse(req["id"], {"username": "aud_c", **auth.get_user("aud_c")}, "read it")
+    assert approvals.decide(req["id"], me, True, "now with a co-signature")["state"] == "approved"
+
+
+def test_a_route_policy_closes_an_action_but_never_sign_in_or_governance(people, risk):
+    risk("R93", "infrastructure", "image_intake", 4, 4, "Because the upload disk is nearly full, uploads may fail half-written")
+    top = next(iter(auth.units()))
+    auth.create_user("ana_d", "ana_d", "analyst", top, "Passw0rd-long-1", "t", must_change=False)
+    r = c.post("/api/uploads", headers={"Authorization": f"Bearer {auth.make_token('ana_d')}"}, files={"post": ("a.png", b"x")})
+    assert r.status_code == 409 and "No new uploads while a high Infrastructure risk on image intake is live" in r.json()["detail"] and "R93" in r.json()["detail"]
+    assert c.get("/api/auth/me", headers=people["adm_a"]).status_code == 200
+    with pytest.raises(policies.PolicyError, match="never be blocked"):
+        policies.validate({"name": "Lock everyone out", "point": "route", "mode": "block", "match": {"method": "*", "path": "^/api"},
+                           "message": "nothing works while the risk is live", "condition": {"risk": {"min_band": "low"}}})
+
+
+def test_an_agent_tool_policy_closes_tools_that_read_peoples_decisions(risk):
+    assert policies.enforce_tool("audit_assistant", "review_behaviour", "agent.audit_assistant") == []
+    risk("R94", "security", "agents", 4, 4, "Because an agent was steered by a planted note, it may read and repeat people's decisions")
+    with pytest.raises(policies.PolicyBlocked, match="closed to agents"):
+        policies.enforce_tool("audit_assistant", "review_behaviour", "agent.audit_assistant")
+    assert policies.enforce_tool("audit_assistant", "list_controls", "agent.audit_assistant") == []     # other tools stay open
