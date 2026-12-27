@@ -419,6 +419,9 @@ def rules_compliance_analyst(output: dict, steps: list, request: dict) -> list:
         for c in o.get("controls") or []:
             for k, ids in (c.get("articles") or {}).items():
                 articles.setdefault(k, set()).update(ids)
+    for o in _tool_outputs(steps, "get_control_evidence"):               # a control's own links count as read
+        for k, ids in (o.get("frameworks") or {}).items():
+            articles.setdefault(k, set()).update(ids)
     owners = {c.get("owner") for o in _tool_outputs(steps, "list_control_links") for c in o.get("controls") or []} | \
              {o.get("owner") for o in _tool_outputs(steps, "get_control_evidence")}
     if len(finds) > 6:

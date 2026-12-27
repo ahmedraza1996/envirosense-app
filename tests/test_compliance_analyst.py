@@ -52,6 +52,9 @@ def test_explaining_a_gap_needs_the_control_read_and_a_corrective_action():
                          "output": {"id": "T1", "owner": "Principal investigator"}}]
     out["findings"][0].update(kind="corrective_action", action="Record the hash of the data splits in the run record", owner="Principal investigator")
     assert rules_compliance_analyst(out, steps, req) == []
+    out["findings"][0].update(framework="eu", article="Art. 12")                    # its own links count as read
+    steps[-1]["output"]["frameworks"] = {"eu": ["Art. 11", "Art. 12"]}
+    assert rules_compliance_analyst(out, steps[2:], req) == []
 
 
 def test_a_passed_run_files_findings_that_change_nothing_by_themselves():
