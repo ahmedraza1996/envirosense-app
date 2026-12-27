@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from ..db import semantic
 from . import (accounts, agent_routes, audit, auth, catalogue_routes, context, engines, events, examples, geocal, geoimage, gov_routes, incident_register, risk_routes, input_quality,
-               monitoring, notify, report, reviews, seed, service, uploads)
+               monitoring, notify, report, reviews, seed, service, training_routes, uploads)
 from .scenes import catalogue, dataset_present, image_jpeg, scene
 
 
@@ -48,6 +48,7 @@ app.include_router(catalogue_routes.router)
 app.include_router(gov_routes.router)
 app.include_router(risk_routes.router)
 app.include_router(agent_routes.router)
+app.include_router(training_routes.router)
 WEB = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 

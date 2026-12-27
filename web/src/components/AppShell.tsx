@@ -10,7 +10,7 @@ import { NotificationBell } from "./Notifications";
 /** One frame for every role: the same navigation, top bar and account menu. Each role sees only the sections it may use;
  *  the server still decides what each request may do. */
 
-export type Section = "assessments" | "events" | "benchmark" | "compliance" | "registry" | "thresholds" | "monitoring" | "incidents" | "risks" | "triage" | "signals" | "policies" | "sensors" | "framework" | "data"
+export type Section = "assessments" | "events" | "benchmark" | "compliance" | "registry" | "thresholds" | "monitoring" | "incidents" | "risks" | "training" | "triage" | "signals" | "policies" | "sensors" | "framework" | "data"
   | "decisions" | "approvals" | "notifications" | "audit" | "agents" | "agent-runs" | "users" | "units" | "roles" | "access";
 
 interface NavItem { id: Section; label: string; icon: LucideIcon; group: string; show: (u: User) => boolean; full?: boolean }
@@ -23,6 +23,7 @@ export const NAV: NavItem[] = [
   { id: "benchmark", label: "Model check", icon: FlaskConical, group: "Damage assessment", show: (u) => can(u, "view"), full: true },
   { id: "compliance", label: "Compliance", icon: ShieldCheck, group: "Governance", show: (u) => can(u, "audit") },
   { id: "registry", label: "Model registry", icon: Cpu, group: "Governance", show: oversee },
+  { id: "training", label: "Training", icon: FlaskConical, group: "Governance", show: oversee },
   { id: "thresholds", label: "Thresholds", icon: SlidersHorizontal, group: "Governance", show: oversee },
   { id: "monitoring", label: "Monitoring", icon: Activity, group: "Governance", show: (u) => oversee(u) || can(u, "approve") },
   { id: "incidents", label: "Incidents", icon: ShieldAlert, group: "Governance", show: () => true },

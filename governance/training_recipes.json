@@ -1,0 +1,59 @@
+{
+  "about": "The only training jobs the application starts. A request names a recipe and values for its parameters; anything else is refused. The runner builds the command as a list of arguments from this file (never a shell string). Changing this file is a code change, reviewed like any other.",
+  "caps": {
+    "gpu_mem_frac": 0.6,
+    "min_free_ram_gb": 2.0,
+    "min_free_gpu_frac": 0.6,
+    "one_run_at_a_time": true,
+    "automatic_retry": false
+  },
+  "recipes": {
+    "unet_paired_finetune": {
+      "label": "Siamese U-Net, before and after images",
+      "about": "Trains the damage model of the application (src/seg_benchmark.py, paired mode) on an approved xBD-layout dataset, then scores it on the test and hold splits. With a base run it continues from that run's last checkpoint. Needs a GPU.",
+      "script": "src/seg_benchmark.py",
+      "fixed_args": ["--mode", "paired", "--eval-test", "--gpu-mem-frac", "0.6", "--min-free-ram-gb", "2.0"],
+      "data_args": {"root": "--data-root", "splits": "--splits"},
+      "gpu_arg": "--gpu",
+      "needs_gpu": true,
+      "needs_splits": ["train", "test", "hold"],
+      "needs_targets": true,
+      "needs_split_file": true,
+      "base_run": {"allowed": true, "arg": "--resume", "file": "last.pt", "config_must_match": {"mode": "paired"}},
+      "outputs": ["best.pt", "test_metrics.json"],
+      "max_hours": 48,
+      "params": {
+        "epochs": {"type": "int", "min": 1, "max": 60, "default": 10, "arg": "--epochs", "label": "Epochs", "hint": "With a base run: the additional epochs."},
+        "lr": {"type": "float", "min": 1e-6, "max": 5e-4, "default": 1e-4, "arg": "--lr", "label": "Learning rate"},
+        "bs": {"type": "int", "min": 1, "max": 8, "default": 4, "arg": "--bs", "label": "Batch size"},
+        "crop": {"type": "choice", "choices": [256, 384, 512], "default": 512, "arg": "--crop", "label": "Crop (pixels)"},
+        "misalign_p": {"type": "float", "min": 0.0, "max": 0.8, "default": 0.0, "arg": "--misalign-p", "label": "Misalignment share", "hint": "Share of training pairs whose before image is shifted, turned or zoomed."},
+        "aug": {"type": "choice", "choices": ["none", "robust", "colour"], "default": "none", "arg": "--aug", "label": "Augmentation"},
+        "eval_every": {"type": "int", "min": 1, "max": 10, "default": 2, "arg": "--eval-every", "label": "Validate every n epochs"},
+        "seed": {"type": "int", "min": 0, "max": 1000, "default": 0, "arg": "--seed", "label": "Seed"},
+        "workers": {"type": "int", "min": 0, "max": 4, "default": 2, "arg": "--workers", "label": "Data loader workers"}
+      }
+    },
+    "smoke_test": {
+      "label": "Smoke test (trains nothing)",
+      "about": "Checks the training pipeline end to end in seconds, on any computer: it writes a few epochs of made-up numbers, a tiny placeholder checkpoint and a test score, exactly where a real run writes them. It does not train or produce a usable model.",
+      "smoke": true,
+      "script": "app/training/smoke_train.py",
+      "fixed_args": [],
+      "data_args": {"root": "--data-root", "splits": "--splits"},
+      "runs_dir_arg": "--runs-dir",
+      "needs_gpu": false,
+      "needs_splits": ["train"],
+      "needs_targets": false,
+      "needs_split_file": false,
+      "base_run": {"allowed": false},
+      "outputs": ["best.pt", "test_metrics.json"],
+      "max_hours": 0.25,
+      "params": {
+        "epochs": {"type": "int", "min": 1, "max": 10, "default": 3, "arg": "--epochs", "label": "Epochs"},
+        "seconds_per_epoch": {"type": "float", "min": 0.0, "max": 10.0, "default": 1.0, "arg": "--seconds-per-epoch", "label": "Seconds per epoch"},
+        "fail_at_epoch": {"type": "int", "min": -1, "max": 10, "default": -1, "arg": "--fail-at-epoch", "label": "Fail at epoch", "hint": "-1: finish normally. Otherwise stop with an error at that epoch, to see a failed run."}
+      }
+    }
+  }
+}

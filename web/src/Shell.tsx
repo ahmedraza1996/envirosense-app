@@ -7,6 +7,7 @@ import { AccessReview, Compliance, DataRegisterView, DecisionLog, Incidents, Mod
 import { AgentRuns, AgentsPage } from "./components/Agents";
 import { NotificationsView } from "./components/Notifications";
 import { Policies, RiskFrameworkView, Sensors, Signals, Triage } from "./components/Risk";
+import { Training } from "./components/Training";
 import { Workspace } from "./App";
 
 /** Signed-out, first-sign-in and the one application frame for every role. The server decides what each role may do; this only
@@ -57,6 +58,7 @@ export default function Shell() {
       {current === "triage" && <Triage me={user} />}
       {current === "signals" && <Signals me={user} />}
       {current === "policies" && <Policies me={user} />}
+      {current === "training" && <Training me={user} />}
       {current === "sensors" && <Sensors me={user} />}
       {current === "framework" && <RiskFrameworkView me={user} />}
       {current === "data" && <DataRegisterView />}

@@ -252,6 +252,13 @@ def discover_models() -> dict:
             if (d / "test_metrics.json").exists():  # official xView2 score on the test split, used to pick the default
                 score = json.loads((d / "test_metrics.json").read_text()).get("test", {}).get("score")
             found[mid] = {"id": mid, "label": label, "kind": kind, "run_dir": d, "test_score": score}
+    try:                                    # models trained in the application (api/training.py): candidates once their run completed with test scores
+        from . import training
+        for m in training.candidates():
+            if not m.get("smoke_test") and m["id"] not in found:
+                found[m["id"]] = {k: m[k] for k in ("id", "label", "kind", "run_dir", "test_score")}
+    except Exception:  # noqa: BLE001  no training schema yet (an older database) or the database is unreachable at start-up
+        pass
     return found
 
 
