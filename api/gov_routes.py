@@ -58,6 +58,41 @@ def get_compliance_findings(state: str = "open"):
     return {"findings": compliance.findings(None if state == "all" else state)}
 
 
+class FindingDecision(BaseModel):
+    decision: str
+    note: str = ""
+    due_days: int | None = None
+
+
+@router.post("/api/gov/compliance/findings/{fid}/decide")
+def decide_compliance_finding(fid: int, body: FindingDecision):
+    try:
+        return compliance.decide_finding(fid, auth.current(), body.decision, body.note, body.due_days)
+    except compliance.ControlError as e:
+        raise HTTPException(400, str(e))
+    except approvals.ApprovalError as e:
+        raise HTTPException(e.status, str(e))
+    except KeyError as e:
+        raise HTTPException(404, f"not found: {e}")
+
+
+@router.get("/api/gov/compliance/actions")
+def get_corrective_actions(state: str = "open"):
+    return {"actions": compliance.actions(None if state == "all" else state)}
+
+
+class CloseAction(BaseModel):
+    note: str
+
+
+@router.post("/api/gov/compliance/actions/{aid}/close")
+def post_close_action(aid: int, body: CloseAction):
+    try:
+        return compliance.close_action(aid, auth.current(), body.note)
+    except compliance.ControlError as e:
+        raise HTTPException(400, str(e))
+
+
 class AskAnalyst(BaseModel):
     skill: str
     control_id: str | None = None

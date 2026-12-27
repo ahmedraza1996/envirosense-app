@@ -246,7 +246,29 @@ def _candidate_vs_approved(p: dict, ctx: dict) -> dict:
             "text": f"candidate trained_{new['name']} scores {float(new['test_score']):.3f} on the test split, the approved {mid} {float(base):.3f} ({d:+.3f})"}
 
 
+def _controls_stopped_met(p: dict, ctx: dict) -> dict:
+    from . import compliance
+    with tx() as c:
+        prev = one(c, "SELECT day, controls FROM gov.compliance_history WHERE day < current_date ORDER BY day DESC LIMIT 1")
+    if not prev:
+        return {"value": None, "n": 0, "evidence": {}, "text": "no earlier daily snapshot to compare with"}
+    now = {x["id"]: x for x in compliance.register()["controls"]}
+    gone = sorted(cid for cid, st in prev["controls"].items() if st == "met" and cid in now and now[cid]["status"] != "met")
+    return {"value": float(len(gone)), "n": 1, "evidence": {"since": str(prev["day"]), "controls": [{"id": g, "status": now[g]["status"], "problem": now[g]["problem"]} for g in gone]},
+            "text": f"{len(gone)} control(s) met on {prev['day']} and not met now" + (f": {', '.join(gone)}" if gone else "")}
+
+
+def _actions_overdue(p: dict, ctx: dict) -> dict:
+    with tx() as c:
+        late = rows(c, "SELECT id, control_id, owner, due_at FROM gov.corrective_actions WHERE state = 'open' AND due_at < now() ORDER BY due_at")
+    return {"value": float(len(late)), "n": 1, "evidence": {"actions": [{"id": r["id"], "control": r["control_id"], "owner": r["owner"], "due": str(r["due_at"])[:10]} for r in late]},
+            "text": f"{len(late)} corrective action(s) past their due date" + (f": {', '.join(r['control_id'] for r in late)}" if late else "")}
+
+
 MEASURES: dict[str, Measure] = {
+    "controls_stopped_met": Measure("Controls that stopped being met", "audit", "count", "Compliance controls met in the last daily snapshot and not "
+                                    "met now", _controls_stopped_met),
+    "corrective_actions_overdue": Measure("Corrective actions overdue", "audit", "count", "Open corrective actions past their due date", _actions_overdue),
     "live_precision": Measure("Live precision", "prediction", "share", "Share of the most recently decided alerts that people confirmed (a retracted alert "
                               "counts as wrong); per hazard type and model", _live_precision, ("hazard", "model"), window=True, incident_kind="model_quality"),
     "unusual_upload_share": Measure("Uploads unlike the training images", "image_intake", "share", "Share of uploads in the last 30 days flagged as unlike "

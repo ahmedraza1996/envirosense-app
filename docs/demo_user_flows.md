@@ -425,6 +425,15 @@ Nothing to press: every 5 minutes the scheduler checks each risk's sensors (the 
 
 **Governance shown:** AI keeps the mapping current and finds gaps; it never decides compliance and never changes the rulebook. It is released, like every agent, only by two administrators against pass marks written first (CA-1 to CA-3).
 
+### Flow 6.24: Findings become decisions and corrective actions
+
+1. Under **Analyst findings**, decide each one: **Open action** (a corrective action on its control, with owner and due date), **Accept** (a mapping becomes a control change that a second owner approves), or **Reject** with a reason.
+2. **Corrective actions** lists what is open, its owner and its due date; **My work** shows them to compliance owners, red when overdue.
+3. An action closes **by itself** when its control is met again (the evidence is the proof), or a person marks it done with a note.
+4. Two sensors watch compliance: **a control stopped being met** and **a corrective action is overdue**. Each raises a risk signal on **Risk → Signals**, so compliance gaps also reach the risk register.
+
+**Governance shown:** compliance gaps are owned, dated and closed by evidence; a lapse in compliance is also a risk.
+
 ---
 
 ## 7. `nda.admin`: System administrator, National (the second administrator)

@@ -826,3 +826,113 @@ def findings(state: str | None = "open", limit: int = 100) -> list:
         return [{**r, "created_at": str(r["created_at"])[:19], "decided_at": str(r["decided_at"])[:19] if r["decided_at"] else None}
                 for r in rows(c, "SELECT * FROM gov.compliance_findings WHERE (CAST(:s AS text) IS NULL OR state = :s) ORDER BY id DESC LIMIT :n",
                               s=state, n=limit)]
+
+
+# ---- deciding findings and corrective actions ---------------------------------------------------------------------
+
+DUE_DAYS = {"Administrators": 14, "Principal investigator": 30, "Supervisor": 30, "Officers": 14, "Analysts": 14}
+
+
+def _open_action(c, control_id: str, action: str, owner: str, by: str, due_days: int, finding_id: int | None = None, assigned_to: str | None = None) -> int:
+    ex = one(c, "SELECT id FROM gov.corrective_actions WHERE control_id = :c AND state = 'open'", c=control_id)
+    if ex:
+        raise ControlError(f"control {control_id} already has an open corrective action (#{ex['id']})")
+    return one(c, "INSERT INTO gov.corrective_actions (control_id, finding_id, action, owner, assigned_to, due_at, created_by) "
+                  "VALUES (:c, :f, :a, :o, :t, now() + make_interval(days => :d), :b) RETURNING id",
+               c=control_id, f=finding_id, a=action.strip(), o=owner, t=assigned_to, d=int(due_days), b=by)["id"]
+
+
+def decide_finding(fid: int, user: dict, decision: str, note: str = "", due_days: int | None = None) -> dict:
+    """A compliance owner decides an analyst finding: accept (a mapping becomes a control change for a second owner), reject (with a reason),
+    or open a corrective action on its control."""
+    me = user["username"]
+    with tx() as c:
+        f = one(c, "SELECT * FROM gov.compliance_findings WHERE id = :i FOR UPDATE", i=fid)
+        if not f:
+            raise KeyError(f"finding {fid}")
+        if f["state"] != "open":
+            raise ControlError(f"finding {fid} is already {f['state']}")
+        out: dict = {"finding": fid, "decision": decision}
+        if decision == "reject":
+            if len((note or "").strip()) < 5:
+                raise ControlError("give the reason for rejecting (at least 5 characters)")
+            state = "rejected"
+        elif decision == "action":
+            if not f["control_ids"]:
+                raise ControlError("this finding names no control to act on")
+            cid = f["control_ids"][0]
+            ctl = next((x for x in controls()["controls"] if x["id"] == cid), None)
+            if not ctl:
+                raise ControlError(f"control {cid} is no longer in the rulebook")
+            owner = f["owner"] or ctl["owner"]
+            out["action"] = _open_action(c, cid, f["action"] or f["statement"], owner, me, due_days or DUE_DAYS.get(owner, 14), fid)
+            state = "action"
+        elif decision == "accept":
+            state = "accepted"
+        else:
+            raise ControlError("the decision is accept, reject or action")
+        run(c, "UPDATE gov.compliance_findings SET state = :s, decided_by = :b, decided_at = now(), note = NULLIF(:n, '') WHERE id = :i",
+            s=state, b=me, n=(note or "").strip(), i=fid)
+    if decision == "accept" and f["kind"] == "mapping" and f["framework"] and f["article"]:
+        reqs = []
+        for cid in f["control_ids"]:
+            ctl = next((x for x in controls()["controls"] if x["id"] == cid), None)
+            if not ctl or f["article"] in (ctl["frameworks"].get(f["framework"]) or []):
+                continue
+            links = {**ctl["frameworks"], f["framework"]: sorted(set(ctl["frameworks"].get(f["framework"]) or []) | {f["article"]})}
+            reqs.append(propose_control(cid, {**ctl, "frameworks": links},
+                                        f"Link {cid} to {f['framework'].upper()} {f['article']}, from the compliance analyst's finding {fid}: {f['quote'] or ''}"[:500], user)["id"])
+        out["control_change_requests"] = reqs
+    audit.log("compliance_finding_decided", me, finding=fid, decision=decision, note=(note or "").strip() or None, action_id=out.get("action"),
+              control_change_requests=out.get("control_change_requests"))
+    return out
+
+
+def open_action(control_id: str, action: str, user: dict, due_days: int | None = None) -> dict:
+    ctl = next((x for x in controls()["controls"] if x["id"] == control_id), None)
+    if not ctl:
+        raise ControlError(f"there is no control {control_id}")
+    if len((action or "").strip()) < 10:
+        raise ControlError("say what must be done (at least 10 characters)")
+    with tx() as c:
+        aid = _open_action(c, control_id, action, ctl["owner"], user["username"], due_days or DUE_DAYS.get(ctl["owner"], 14))
+    audit.log("corrective_action_opened", user["username"], action_id=aid, control=control_id)
+    return {"action": aid}
+
+
+def actions(state: str | None = "open") -> list:
+    status = {x["id"]: x["status"] for x in register()["controls"]}
+    with tx() as c:
+        rs = rows(c, "SELECT *, due_at < now() AS overdue FROM gov.corrective_actions WHERE (CAST(:s AS text) IS NULL OR state = :s) ORDER BY state, due_at", s=state)
+    return [{**r, "due_at": str(r["due_at"])[:10], "created_at": str(r["created_at"])[:19], "closed_at": str(r["closed_at"])[:19] if r["closed_at"] else None,
+             "control_status": status.get(r["control_id"])} for r in rs]
+
+
+def close_action(aid: int, user: dict, note: str) -> dict:
+    if len((note or "").strip()) < 10:
+        raise ControlError("say what was done (at least 10 characters)")
+    with tx() as c:
+        n = run(c, "UPDATE gov.corrective_actions SET state = 'done', closed_by = :b, closed_at = now(), note = :n WHERE id = :i AND state = 'open'",
+                b=user["username"], n=note.strip(), i=aid).rowcount
+    if not n:
+        raise ControlError(f"corrective action {aid} is not open")
+    audit.log("corrective_action_closed", user["username"], action_id=aid, by="person", note=note.strip())
+    return {"action": aid, "state": "done"}
+
+
+def close_actions_by_evidence() -> list:
+    """Every scheduler pass: an open corrective action whose control is met again closes itself; the evidence is the proof."""
+    with tx() as c:
+        open_ = rows(c, "SELECT id, control_id FROM gov.corrective_actions WHERE state = 'open'")
+    if not open_:
+        return []
+    status = {x["id"]: x["status"] for x in register()["controls"]}
+    done = []
+    for a in open_:
+        if status.get(a["control_id"]) == "met":
+            with tx() as c:
+                if run(c, "UPDATE gov.corrective_actions SET state = 'done', closed_by = 'system (evidence)', closed_at = now(), "
+                          "note = 'The control is met again: its evidence holds' WHERE id = :i AND state = 'open'", i=a["id"]).rowcount:
+                    done.append(a["id"])
+            audit.log("corrective_action_closed", "system (evidence)", action_id=a["id"], control=a["control_id"], by="evidence")
+    return done

@@ -65,6 +65,14 @@ def items(user: dict) -> dict:
             add("thresholds", "Settings still at their initial value",
                 _n(c, "SELECT 1 FROM sem.threshold_meta m WHERE m.reviewed_by IS NULL AND NOT EXISTS (SELECT 1 FROM sem.thresholds t "
                       "WHERE t.key = m.key AND t.set_by <> 'migration')"), "thresholds", "Review settings", "Confirm each value or propose a change", "neutral")
+    if "risk_manage" in perms:                   # compliance owners: analyst findings to decide, corrective actions to finish
+        with tx() as c:
+            nf = one(c, "SELECT count(*) AS n FROM gov.compliance_findings WHERE state = 'open'")["n"]
+            na = one(c, "SELECT count(*) FILTER (WHERE due_at < now()) AS late, count(*) AS n FROM gov.corrective_actions WHERE state = 'open' "
+                        "AND (assigned_to IS NULL OR assigned_to = :u)", u=user["username"])
+        add("findings", "Compliance findings to decide", nf, "compliance", "Open compliance", "Drafted by the compliance analyst", "amber")
+        add("actions_late", "Corrective actions overdue", na["late"], "compliance", "Open compliance", "Past their due date", "red")
+        add("actions", "Corrective actions open", na["n"] - na["late"], "compliance", "Open compliance", "Each closes by itself when its control is met", "neutral")
     if "users" in perms:                         # administrators act for the control owners inside the application
         from . import compliance
         own = [c for c in compliance.register()["controls"] if c["owner"] in ("Administrators", "Principal investigator") and c["status"] in ("not met", "partly met")]

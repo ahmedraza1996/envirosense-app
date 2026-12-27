@@ -4,7 +4,7 @@ import {
   ShieldCheck, SlidersHorizontal, UserCheck, UserX, XCircle,
 } from "lucide-react";
 import {
-  AccessRow, accounts, can, CheckStatus, ComplianceFinding, ComplianceHistory, Control, ControlRegister, Evidence, Criterion, DataRegister, Decision, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
+  AccessRow, accounts, can, CheckStatus, ComplianceFinding, CorrectiveAction, ComplianceHistory, Control, ControlRegister, Evidence, Criterion, DataRegister, Decision, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
   RiskFramework, RiskProposal, Scorecard, Threshold, ThresholdVersion, titleCase, User,
 } from "../api";
 import { Avatar, Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, when } from "../ui";
@@ -112,18 +112,59 @@ function MapClause({ frameworks, onClose }: { frameworks: { key: string; name: s
   );
 }
 
-function Findings({ list }: { list: ComplianceFinding[] }) {
+function Findings({ list, canDecide, onDone }: { list: ComplianceFinding[]; canDecide: boolean; onDone: (msg: string) => void }) {
+  const [err, setErr] = useState<string | null>(null);
   if (!list.length) return null;
+  const decide = async (f: ComplianceFinding, d: string) => {
+    setErr(null);
+    const note = d === "reject" ? window.prompt("Why is this finding wrong? (at least 5 characters)") ?? "" : "";
+    if (d === "reject" && note.trim().length < 5) return;
+    try {
+      const r = await gov.decideFinding(f.id, d, note);
+      onDone(d === "action" ? `Corrective action #${r.action} opened on ${f.control_ids[0]}.`
+        : d === "accept" && r.control_change_requests?.length ? `Accepted: ${r.control_change_requests.length} control change(s) sent to a second compliance owner.`
+          : d === "accept" ? "Accepted." : "Rejected, with your reason.");
+    } catch (e) { setErr(String((e as Error).message ?? e)); }
+  };
   return (
     <Card flush title="Analyst findings" subtitle={`${list.length} waiting for a compliance owner; the analyst proposes, it never changes the rulebook`}>
+      {err && <Notice tone="error">{err}</Notice>}
       <div className="table-wrap"><table className="data compact">
-        <thead><tr><th>Finding</th><th>Controls</th><th>What it says</th><th>Action</th></tr></thead>
+        <thead><tr><th>Finding</th><th>Controls</th><th>What it says</th><th>Action</th>{canDecide && <th></th>}</tr></thead>
         <tbody>{list.map((f) => (
           <tr key={f.id}>
             <td className="nowrap">{FKIND[f.kind] ?? f.kind}{f.framework && <div className="sub">{f.framework.toUpperCase()} {f.article}</div>}</td>
             <td className="nowrap">{f.control_ids.join(", ") || "–"}</td>
             <td>{f.statement}{f.quote && <div className="sub">“{f.quote}”</div>}</td>
             <td>{f.action ?? "–"}{f.owner && <div className="sub">{f.owner}</div>}</td>
+            {canDecide && <td className="nowrap">
+              {["corrective_action", "coverage_gap"].includes(f.kind) && f.control_ids.length > 0 && <Button size="sm" variant="primary" onClick={() => void decide(f, "action")}>Open action</Button>}
+              <Button size="sm" onClick={() => void decide(f, "accept")}>{f.kind === "mapping" ? "Accept link" : "Accept"}</Button>
+              <Button size="sm" variant="ghost" onClick={() => void decide(f, "reject")}>Reject</Button>
+            </td>}
+          </tr>))}</tbody>
+      </table></div>
+    </Card>
+  );
+}
+
+function Actions({ list, canClose, onDone }: { list: CorrectiveAction[]; canClose: boolean; onDone: (msg: string) => void }) {
+  if (!list.length) return null;
+  const close = async (a: CorrectiveAction) => {
+    const note = window.prompt("What was done? (at least 10 characters). It also closes by itself once the control is met.") ?? "";
+    if (note.trim().length < 10) return;
+    await gov.closeAction(a.id, note); onDone(`Corrective action #${a.id} closed.`);
+  };
+  return (
+    <Card flush title="Corrective actions" subtitle="Each closes by itself when its control is met again">
+      <div className="table-wrap"><table className="data compact">
+        <thead><tr><th>Control</th><th>Action</th><th>Owner</th><th>Due</th>{canClose && <th></th>}</tr></thead>
+        <tbody>{list.map((a) => (
+          <tr key={a.id}>
+            <td className="nowrap"><strong>{a.control_id}</strong><div className="sub">{a.control_status}</div></td>
+            <td>{a.action}</td><td className="nowrap">{a.owner}</td>
+            <td className="nowrap">{a.overdue ? <Badge tone="red">overdue {a.due_at}</Badge> : a.due_at}</td>
+            {canClose && <td><Button size="sm" onClick={() => void close(a)}>Mark done</Button></td>}
           </tr>))}</tbody>
       </table></div>
     </Card>
@@ -186,6 +227,8 @@ export function Compliance({ me }: { me: User }) {
   const [showAll, setShowAll] = useState(false);
   const hist = useLoad<ComplianceHistory>(gov.complianceHistory);
   const finds = useLoad<{ findings: ComplianceFinding[] }>(() => gov.complianceFindings());
+  const acts = useLoad<{ actions: CorrectiveAction[] }>(() => gov.correctiveActions());
+  const refresh = (m: string) => { setNote(m); finds.reload(); acts.reload(); reg.reload(); };
   const [mapping, setMapping] = useState(false);
   const [editing, setEditing] = useState<Control | null | undefined>(undefined);
   const edit = can(me, "risk_manage") ? (c: Control | null) => setEditing(c) : undefined;
@@ -228,7 +271,8 @@ export function Compliance({ me }: { me: User }) {
             {attention.length === 0 ? <p className="todo-empty"><CheckCircle2 size={18} aria-hidden /> Every control is met</p>
               : <ControlRows list={attention} open={open} setOpen={setOpen} action onEdit={edit} />}
           </Card>
-          <Findings list={finds.data?.findings ?? []} />
+          <Findings list={finds.data?.findings ?? []} canDecide={can(me, "risk_manage")} onDone={refresh} />
+          <Actions list={acts.data?.actions ?? []} canClose={can(me, "risk_manage")} onDone={refresh} />
           {idle.length > 0 && <p className="hint">{idle.length} more wait for real use before they can be judged: {idle.map((c) => `${c.id} ${c.name.toLowerCase()}`).join(", ")}.</p>}
           {weak > 0 && <p className="hint"><button className="link" onClick={() => { setShowAll(true); setStatus("weak"); }}>{weak} met controls are proven only by a document</button>: weaker than a live check or a test.</p>}
           <Card flush title="Frameworks" subtitle="Scored from the controls; alignment targets, not certificates. Click one to see its requirements">

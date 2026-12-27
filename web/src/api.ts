@@ -343,6 +343,9 @@ export interface ComplianceHistory { days: { day: string; counts: Record<Control
   rulebook: { part: string; version: number; set_by: string; set_at: string; decision_ref: string; reason: string }[] }
 export interface ComplianceFinding { id: number; run_id: number; skill: string; kind: string; control_ids: string[]; framework: string | null; article: string | null;
   quote: string | null; statement: string; action: string | null; owner: string | null; state: string; created_at: string; decided_by: string | null; note: string | null }
+export interface CorrectiveAction { id: number; control_id: string; finding_id: number | null; action: string; owner: string; assigned_to: string | null;
+  due_at: string; state: string; overdue: boolean; created_by: string; created_at: string; closed_by: string | null; closed_at: string | null; note: string | null;
+  control_status: string | null }
 export interface ControlRegister { checked_utc: string; tests_run_utc: string | null; stages: string[]; controls: Control[]; counts: Record<ControlStatus, number>; frameworks: Framework[];
   followups?: Followups }
 export interface Criterion { id: string; group: string; text: string; metric: string; op: string; value: number | boolean; measured: number | boolean | null; status: "pass" | "fail" | "not measured" }
@@ -442,6 +445,9 @@ export const gov = {
   controls: () => fetch("/api/gov/controls").then(json<ControlRegister>),
   complianceHistory: () => fetch("/api/gov/compliance/history").then(json<ComplianceHistory>),
   complianceFindings: (state = "open") => fetch(`/api/gov/compliance/findings?state=${state}`).then(json<{ findings: ComplianceFinding[] }>),
+  decideFinding: (id: number, decision: string, note = "") => send("POST", `/api/gov/compliance/findings/${id}/decide`, { decision, note }).then(json<{ action?: number; control_change_requests?: number[] }>),
+  correctiveActions: (state = "open") => fetch(`/api/gov/compliance/actions?state=${state}`).then(json<{ actions: CorrectiveAction[] }>),
+  closeAction: (id: number, note: string) => send("POST", `/api/gov/compliance/actions/${id}/close`, { note }).then(json<{ state: string }>),
   askAnalyst: (body: { skill: string; control_id?: string; framework?: string; article?: string; text?: string }) =>
     send("POST", "/api/gov/compliance/analyst", body).then(json<{ id: number }>),
   proposeControl: (id: string, control: Record<string, unknown> | null, reason: string) => send("POST", "/api/gov/controls", { id, control, reason }).then(json<ApprovalResult>),
