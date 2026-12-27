@@ -569,3 +569,6 @@ export interface RiskGains {
   agents: { runs: number; completed: number; tokens: number; accepted_proposals: number; tokens_per_accepted_proposal: number | null; by_agent: Record<string, Record<string, number>> };
   about: string;
 }
+
+export interface WorkItem { key: string; title: string; count: number; detail: string; section: string; action: string; tone: "red" | "amber" | "neutral" }
+export const myWork = () => fetch("/api/my-work").then(json<{ role_line: string; items: WorkItem[] }>);

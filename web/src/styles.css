@@ -871,3 +871,23 @@ table.data td code, table.data td .mono { overflow-wrap: anywhere; }
   .search, .search input { max-width: 100%; min-width: 0; width: 100%; }
   .card-actions > .search { flex: 1 1 100%; }
 }
+
+/* My work and the page tabs of a menu entry */
+.hub-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: -8px 0 24px; overflow-x: auto; }
+.hub-tabs button { flex: none; padding: 8px 12px; border: 0; background: none; font-weight: 500; color: var(--ink-3); border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
+.hub-tabs button:hover { color: var(--ink); } .hub-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.tab-count { margin-left: 6px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.my-work { display: grid; gap: 24px; max-width: 880px; }
+.my-work .page-head { margin-bottom: 0; }
+ul.todo { list-style: none; margin: 0; padding: 0; }
+ul.todo li { display: grid; grid-template-columns: 56px 1fr auto; gap: 16px; align-items: center; padding: 16px 20px; border-top: 1px solid var(--line); }
+ul.todo li:first-child { border-top: 0; }
+.todo-count { font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; color: var(--ink-2); }
+.todo-red .todo-count { color: var(--bad); }
+.todo-text { display: grid; gap: 2px; } .todo-text span { color: var(--ink-3); font-size: 13px; }
+.todo-empty { display: flex; gap: 8px; align-items: center; margin: 0; padding: 20px; color: var(--ink-2); } .todo-empty svg { color: var(--ok); }
+.jobs-title { font-size: 14px; font-weight: 500; color: var(--ink-2); margin: 0 0 12px; }
+.jobs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
+.job { display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; color: var(--ink); }
+.job:hover { background: var(--sunken); } .job > span { display: grid; gap: 2px; } .job > span > span { color: var(--ink-3); font-size: 13px; } .job svg { color: var(--ink-3); flex: none; }
+@media (max-width: 760px) { ul.todo li { grid-template-columns: 40px 1fr; } ul.todo li .button { grid-column: 2; justify-self: start; } }

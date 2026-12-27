@@ -1,7 +1,7 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import {
   Activity, AlertOctagon, BadgeCheck, Bot, ClipboardCheck, ClipboardList, Cpu, Database, FlaskConical, Gauge, Globe2, Layers, LucideIcon, Mail, Network, Radar, ScrollText, Shapes,
-  ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, UserCheck, Users as UsersIcon, ListChecks,
+  ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, UserCheck, Users as UsersIcon, ListChecks, Inbox,
 } from "lucide-react";
 import { accounts, can, User } from "../api";
 import { AccountChip } from "./Account";
@@ -10,7 +10,7 @@ import { NotificationBell } from "./Notifications";
 /** One frame for every role: the same navigation, top bar and account menu. Each role sees only the sections it may use;
  *  the server still decides what each request may do. */
 
-export type Section = "assessments" | "events" | "benchmark" | "compliance" | "registry" | "thresholds" | "monitoring" | "incidents" | "risks" | "training" | "triage" | "signals" | "policies" | "sensors" | "framework" | "data"
+export type Section = "home" | "assessments" | "events" | "benchmark" | "compliance" | "registry" | "thresholds" | "monitoring" | "incidents" | "risks" | "training" | "triage" | "signals" | "policies" | "sensors" | "framework" | "data"
   | "decisions" | "approvals" | "notifications" | "audit" | "agents" | "agent-runs" | "users" | "units" | "roles" | "access";
 
 interface NavItem { id: Section; label: string; icon: LucideIcon; group: string; show: (u: User) => boolean; full?: boolean }
@@ -18,6 +18,7 @@ interface NavItem { id: Section; label: string; icon: LucideIcon; group: string;
 const admin = (u: User) => can(u, "users");
 const oversee = (u: User) => can(u, "audit") || can(u, "model_approve");
 export const NAV: NavItem[] = [
+  { id: "home", label: "To do", icon: Inbox, group: "My work", show: () => true },
   { id: "assessments", label: "Assessments", icon: Layers, group: "Damage assessment", show: (u) => can(u, "view"), full: true },
   { id: "events", label: "Events", icon: Globe2, group: "Damage assessment", show: (u) => can(u, "view"), full: true },
   { id: "benchmark", label: "Model check", icon: FlaskConical, group: "Damage assessment", show: (u) => can(u, "view"), full: true },
@@ -29,7 +30,7 @@ export const NAV: NavItem[] = [
   { id: "incidents", label: "Incidents", icon: ShieldAlert, group: "Governance", show: () => true },
   { id: "data", label: "Data register", icon: Database, group: "Governance", show: (u) => can(u, "audit") },
   { id: "decisions", label: "Decision log", icon: ClipboardList, group: "Governance", show: (u) => can(u, "audit") },
-  { id: "approvals", label: "Approvals", icon: ClipboardCheck, group: "Governance", show: (u) => admin(u) || can(u, "model_approve") },
+  { id: "approvals", label: "Approvals", icon: ClipboardCheck, group: "Governance", show: (u) => admin(u) || can(u, "model_approve") || can(u, "audit") },
   { id: "notifications", label: "Notifications", icon: Mail, group: "Governance", show: (u) => can(u, "audit") },
   { id: "audit", label: "Audit log", icon: ScrollText, group: "Governance", show: (u) => admin(u) || can(u, "audit") },
   { id: "risks", label: "Risk register", icon: AlertOctagon, group: "Risk", show: (u) => can(u, "audit") },
@@ -48,16 +49,41 @@ export const NAV: NavItem[] = [
 
 export function sectionsFor(u: User): NavItem[] { return NAV.filter((n) => n.show(u)); }
 
+/** The menu: a few entries by job; pages that belong together are tabs of one entry. An entry with one page the role may open shows that
+ *  page's name. */
+interface Hub { id: string; label: string; icon: LucideIcon; group: "Work" | "Governance"; tabs: [Section, string][] }
+export const HUBS: Hub[] = [
+  { id: "home", label: "My work", icon: Inbox, group: "Work", tabs: [["home", "To do"], ["approvals", "Approvals"]] },
+  { id: "assessments", label: "Assessments", icon: Layers, group: "Work", tabs: [["assessments", "Assessments"]] },
+  { id: "events", label: "Events", icon: Globe2, group: "Work", tabs: [["events", "Events"]] },
+  { id: "benchmark", label: "Model check", icon: FlaskConical, group: "Work", tabs: [["benchmark", "Model check"]] },
+  { id: "incidents", label: "Incidents", icon: ShieldAlert, group: "Work", tabs: [["incidents", "Incidents"]] },
+  { id: "oversight", label: "Oversight", icon: ShieldCheck, group: "Governance", tabs: [["compliance", "Compliance"], ["monitoring", "Monitoring"], ["thresholds", "Settings"]] },
+  { id: "risk", label: "Risk", icon: AlertOctagon, group: "Governance", tabs: [["risks", "Register"], ["triage", "To decide"], ["signals", "Signals"], ["policies", "Policies"], ["sensors", "Sensors"], ["framework", "Framework"]] },
+  { id: "models", label: "Models", icon: Cpu, group: "Governance", tabs: [["registry", "Registry"], ["training", "Training"]] },
+  { id: "agents", label: "Agents", icon: Bot, group: "Governance", tabs: [["agents", "Agents"], ["agent-runs", "Runs"]] },
+  { id: "records", label: "Records", icon: ScrollText, group: "Governance", tabs: [["decisions", "Decisions"], ["audit", "Audit log"], ["data", "Data"], ["notifications", "Emails"]] },
+  { id: "people", label: "People", icon: UsersIcon, group: "Governance", tabs: [["users", "Users"], ["units", "Units"], ["roles", "Roles"], ["access", "Access review"]] },
+];
+
+export function hubsFor(u: User) {
+  const ok = new Set(sectionsFor(u).map((n) => n.id));
+  return HUBS.map((h) => ({ ...h, tabs: h.tabs.filter(([s]) => ok.has(s)) })).filter((h) => h.tabs.length)
+    .map((h) => ({ ...h, label: h.tabs.length === 1 && h.id !== "home" ? h.tabs[0][1] : h.label }));
+}
+
 export default function AppShell({ user, onUser, onSignOut, section, onSection, crumb, children }: {
   user: User; onUser: (u: User) => void; onSignOut: () => void; section: Section; onSection: (s: Section) => void;
   crumb?: ReactNode; children: ReactNode;
 }) {
   const items = sectionsFor(user);
-  const groups = [...new Set(items.map((n) => n.group))];
+  const hubs = hubsFor(user);
+  const groups = [...new Set(hubs.map((h) => h.group))];
   const current = items.find((n) => n.id === section);
+  const hub = hubs.find((h) => h.tabs.some(([s]) => s === section));
   const [waiting, setWaiting] = useState(0);
   const refresh = useCallback(() => {
-    if (items.some((n) => n.id === "approvals")) accounts.approvals("pending").then((r) => setWaiting(r.filter((x) => x.can_decide).length)).catch(() => undefined);
+    if (items.some((n) => n.id === "approvals")) accounts.approvals("pending").then((r) => setWaiting(r.filter((x) => x.can_decide || x.can_endorse).length)).catch(() => undefined);
   }, [items.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(refresh, [refresh, section]);
 
@@ -69,10 +95,10 @@ export default function AppShell({ user, onUser, onSignOut, section, onSection, 
           {groups.map((g) => (
             <div key={g} className="nav-group">
               <span className="nav-title">{g}</span>
-              {items.filter((n) => n.group === g).map((n) => (
-                <button key={n.id} className="nav-item" aria-current={section === n.id ? "page" : undefined} onClick={() => onSection(n.id)}>
-                  <n.icon size={18} aria-hidden /><span>{n.label}</span>
-                  {n.id === "approvals" && waiting > 0 && <span className="nav-badge" aria-label={`${waiting} waiting`}>{waiting}</span>}
+              {hubs.filter((h) => h.group === g).map((h) => (
+                <button key={h.id} className="nav-item" title={h.label} aria-current={hub?.id === h.id ? "page" : undefined} onClick={() => onSection(h.tabs[0][0])}>
+                  <h.icon size={18} aria-hidden /><span>{h.label}</span>
+                  {h.id === "home" && waiting > 0 && <span className="nav-badge" aria-label={`${waiting} approvals waiting`}>{waiting}</span>}
                 </button>
               ))}
             </div>
@@ -83,14 +109,20 @@ export default function AppShell({ user, onUser, onSignOut, section, onSection, 
       <div className="console-main">
         <div className="topbar">
           <nav className="crumbs" aria-label="Location">
-            <span>{current?.group}</span><span className="slash">/</span>
-            {crumb ? <><button className="crumb-link" onClick={() => onSection(section)}>{current?.label}</button><span className="slash">/</span>{crumb}</> : <span>{current?.label}</span>}
+            {crumb ? <button className="crumb-link" onClick={() => onSection(section)}>{hub?.label}</button> : <span>{hub?.label}</span>}
+            {hub && hub.tabs.length > 1 && <><span className="slash">/</span><span>{hub.tabs.find(([s]) => s === section)?.[1]}</span></>}
+            {crumb && <><span className="slash">/</span><span>{crumb}</span></>}
           </nav>
           <div className="spacer" />
           <NotificationBell onOpen={(s) => { if (items.some((n) => n.id === s)) onSection(s as Section); }} />
           <AccountChip user={user} onSignOut={onSignOut} onUser={onUser} />
         </div>
-        {current?.full ? <main className="work">{children}</main> : <main className="page"><div className="page-inner">{children}</div></main>}
+        {current?.full ? <main className="work">{children}</main> : <main className="page"><div className="page-inner">
+          {hub && hub.tabs.length > 1 && <div className="hub-tabs" role="tablist" aria-label={hub.label}>
+            {hub.tabs.map(([s, label]) => <button key={s} role="tab" aria-selected={s === section} onClick={() => onSection(s)}>{label}
+              {s === "approvals" && waiting > 0 && <span className="tab-count">{waiting}</span>}</button>)}
+          </div>}
+          {children}</div></main>}
       </div>
     </div>
   );

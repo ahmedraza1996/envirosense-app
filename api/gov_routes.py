@@ -301,6 +301,13 @@ def check_policy(body: dict):
     return _call(policies.check, body)
 
 
+@router.get("/api/my-work")
+def get_my_work():
+    """What is waiting for the signed-in person, and their role in one line (the landing page of every role)."""
+    from . import my_work
+    return my_work.items(auth.current())
+
+
 @router.get("/api/gov/risk-gains")
 def get_risk_gains():
     """Measured gains of the risk engine, read live from its own records."""

@@ -9,6 +9,7 @@ import { NotificationsView } from "./components/Notifications";
 import { Policies, RiskFrameworkView, Sensors, Signals, Triage } from "./components/Risk";
 import { Training } from "./components/Training";
 import { Workspace } from "./App";
+import { MyWork } from "./components/MyWork";
 
 /** Signed-out, first-sign-in and the one application frame for every role. The server decides what each role may do; this only
  *  chooses which sections to show. */
@@ -43,6 +44,7 @@ export default function Shell() {
   return (
     <AppShell user={user} onUser={setUser} onSignOut={signOut} section={current} onSection={go} crumb={crumb}>
       {work && <Workspace user={user} section={current} visit={visit} onSection={go} onCrumb={setCrumb} />}
+      {current === "home" && <MyWork me={user} onSection={go} />}
       {current === "users" && <Users me={user} />}
       {current === "units" && <Units />}
       {current === "roles" && <Roles />}
