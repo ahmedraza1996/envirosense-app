@@ -15,9 +15,10 @@ A second way to read the demo. For each account: the screens in its left menu, i
 | Incidents | report | report, handle | report, handle | report, read |
 | Monitoring | – | ✓ | ✓ | ✓ |
 | Agent runs | – | ✓ | ✓ | ✓ |
-| Compliance, Risk register, Data register, Decision log, Notifications, Audit log | – | – | ✓ | ✓ (read) |
-| Model registry, Thresholds, Agents | – | – | ✓ | ✓ (read) |
-| Approvals | – | – | ✓ | – |
+| Compliance, Data register, Decision log, Notifications, Audit log | – | – | ✓ | ✓ (read) |
+| Model registry, Training, Thresholds, Agents | – | – | ✓ | ✓ (read) |
+| Risk register, Risk triage, Signals, Policies, Sensors, Risk framework | – | – | ✓ | ✓ (read) |
+| Approvals | – | – | ✓ | co-sign only |
 | Users, Units, Roles, Access review | – | – | ✓ | – |
 
 ---
@@ -120,7 +121,7 @@ Everything an analyst does, plus confirms other people's proposals, retracts, ex
 
 Runs the system: people, units, roles, releases, thresholds, agents and the governance records. **No imagery or alerts** (separation of duties, F2).
 
-**Menu:** Compliance · Model registry · Thresholds · Monitoring · Incidents · Risk register · Data register · Decision log · Approvals · Notifications · Audit log · Agents · Agent runs · Users · Units · Roles · Access review
+**Menu:** Compliance · Model registry · Training · Thresholds · Monitoring · Incidents · Data register · Decision log · Approvals · Notifications · Audit log · Risk register · Risk triage · Signals · Policies · Sensors · Risk framework · Agents · Agent runs · Users · Units · Roles · Access review
 
 ### Compliance
 - **You see:** the 66 controls, each **met**, **partly met** or **not met** with its evidence; each framework's score built from its controls.
@@ -144,10 +145,37 @@ Runs the system: people, units, roles, releases, thresholds, agents and the gove
 ### Incidents
 - Same as the officer: **Assess**, **Add note**, **Close with cause**. You're also notified when one opens.
 
+### Training
+- **You see:** **Datasets** (with the folder layout the training script expects), **Training runs** with epoch curves and logs, and the runner's state.
+- **You do:** register a dataset (server folder or archive upload), write its datasheet, **Request approval**; **Request a run** (recipe, dataset, base model, epochs); **Build from reviewed alerts**.
+- **You can't:** approve your own dataset or run; train on a feedback dataset; use more than 60% of a GPU.
+- **Governance:** no data and no training without a second person; a finished run is scored and becomes a candidate, never the default (A1, A2).
+
 ### Risk register
-- **You see:** the risks: the heat map (severity by likelihood), and per risk its cause, score, controls, owner, status and next review.
-- **You do:** **Edit** a risk's likelihood, severity, owner, status or next review, with a reason.
-- **Governance:** risks are scored, owned and reviewed by date; every change is in the audit log (G2).
+- **You see:** the risk matrix (likelihood by severity, coloured by the appetite bands) and per risk its origin, A.R.I.S.E. kind, component, score, controls, owner, status, next review and linked incidents.
+- **You do:** **Add risk**; **Edit** a risk with a reason. Lowering a score, or accepting a high one, needs a second risk owner.
+- **Governance:** risks are scored on written scales, owned and reviewed by date; every change is in the audit log (G2).
+
+### Risk triage
+- **You see:** **Measured gains of the risk engine**; proposals waiting, each as a qualification card (statement, evidence, beyond normal variation, whom it reaches, risks already covering it, scores).
+- **You do:** **Find risks in the open signals**, **Scan** a component, **Review the initial risks against the evidence** (runs the risk identifier); **Decide** a proposal (new risk, new cause, re-score, not a risk) or **Send back**.
+- **You can't:** decide a proposal you filed.
+- **Governance:** agents and sensors propose, a person decides, with the same questions every time.
+
+### Signals
+- **You see:** every sensor trip, with its reading against the limit, first and last seen, and how often.
+- **You do:** **Evidence**; **Propose risk** (a new risk, or a cause or new score of an existing one) or **Not a risk** with a reason; **Run sensors now**.
+- **Governance:** risks are found from what the system measures.
+
+### Policies
+- **You see:** each policy (block, warn, co-sign, notify), its point (model release, export, any approval, an action, an agent tool), its condition and versions, and **When policies acted**.
+- **You do:** **Change** a policy, check **What would it act on now?**, **Request approval**.
+- **Governance:** a live risk, or an approver's behaviour, changes what people may do; policies change only with two people.
+
+### Sensors · Risk framework
+- **Sensors:** what each one measures, its limit, the kind of risk and component it points to; add, change or switch off one (an approval request).
+- **Risk framework:** the A.R.I.S.E. kinds and sub-categories, the components, the 1 to 5 scales and the appetite bands, versioned; a change needs a second risk owner.
+- **Governance:** how risk is found, classified and scored is configuration, not code.
 
 ### Data register
 - **You see:** every upload's source and licence, who confirmed the right to use it, whether metadata was removed, and when it will be deleted. (Not the images themselves.)
@@ -216,7 +244,7 @@ Runs the system: people, units, roles, releases, thresholds, agents and the gove
 
 Reads everything about how the system is governed. Changes nothing, sees no imagery, can't export or approve.
 
-**Menu:** Compliance · Model registry · Thresholds · Monitoring · Incidents · Risk register · Data register · Decision log · Notifications · Audit log · Agents · Agent runs
+**Menu:** Compliance · Model registry · Training · Thresholds · Monitoring · Incidents · Data register · Decision log · Approvals (co-sign only) · Notifications · Audit log · Risk register · Risk triage · Signals · Policies · Sensors · Risk framework · Agents · Agent runs
 
 ### Compliance
 - Same as the administrator: **Run checks**, controls with evidence, framework scores, **Technical file**.
@@ -231,6 +259,10 @@ Reads everything about how the system is governed. Changes nothing, sees no imag
 
 ### Risk register · Data register · Decision log
 - Read only: the risks and their scores, the data lineage, every decision with both people.
+
+### Risk triage · Signals · Policies · Sensors · Risk framework · Training
+- Read only: **Measured gains**, proposals and how they were decided, every signal, every policy and when it acted, the sensors, the framework versions, datasets and training runs.
+- **Approvals → Co-sign:** when a policy asks for an auditor's co-signature (a medium model-release risk, or an approver who decides too fast), the auditor co-signs; an administrator still makes the decision.
 
 ### Notifications
 - Every email sent and the rules; **Run checks now**.

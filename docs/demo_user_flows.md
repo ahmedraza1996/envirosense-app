@@ -346,6 +346,57 @@ The risk identifier agent reads the open signals, the register and the framework
 
 **Governance shown:** no data and no training without a second person; the data's rights and datasheet travel with the approval; a changed file takes a dataset out of use; training is capped and logged; the training sensors watch for a failed run, a validation drop or a weak candidate.
 
+### Flow 6.16: Handle the live signals (weak candidate, disk space)
+
+The VM already has real signals the sensors raised by themselves: **Weak candidate** (the 2-epoch demo model scores 0.598 against the approved model's 0.625) and **Disk low** (the server's disk is over 90% full).
+
+1. **Signals** → each open signal shows the sensor, the reading against its limit, when it was first and last seen and how often.
+2. On **Weak candidate**: **Evidence** shows the readings; **Propose risk** → a new risk (kind **Algorithm**, component **Model release**) with its statement ("Because a newly trained model can score below the approved one, it may be released by mistake, leading to worse alerts") and owner → **File the proposal**.
+3. Sign in as `nda.admin` → **Risk triage** → the proposal's qualification card → **Decide** → **Add a new risk** (or **Add a cause** to an existing model-release risk) → note → **Decide**. `admin` cannot decide it, because `admin` filed it.
+4. **Risk register** → the new risk shows origin "signal" and links back to the signal. **Disk low** can be handled the same way as an Infrastructure risk, or closed with **Not a risk** and a reason.
+
+**Governance shown:** risks come from what the system measures, not only from a list written at design time; the person who raises a risk never decides it.
+
+### Flow 6.17: Let the agents find risks, live
+
+Needs the risk identifier and risk assessor released (Flows 6.6 and 7.1, once for each agent).
+
+1. **Risk triage** → **Find risks in the open signals**. The run opens on **Agent runs**: the tools the identifier called, the risk assessor run it asked over A2A (the application always asks it, even if the model forgets), and every number checked against the records.
+2. When its checks pass, its proposals appear in triage with both agents' scores. Decide one as in Flow 6.16.
+
+**Governance shown:** AI agents look for risks and argue them with checked evidence; they cannot write to the register, and a person decides every proposal.
+
+### Flow 6.18: Review the hand-written risks against the evidence
+
+The 20 risks of the initial assessment were written by hand at design time. The risk identifier re-checks them, six at a time.
+
+1. **Risk triage** → **Review the initial risks against the evidence (R01 … R06)**. Next to it: how many of the 20 were reviewed in the last 30 days.
+2. The identifier reads each risk and the evidence that bears on it (its sensors, incidents, live precision, drift). A risk the evidence still supports gets nothing; one it no longer supports gets a **re-score** proposal in triage.
+3. Press again for the next six. A risk owner decides each proposal.
+
+**Governance shown:** the design-time list is not taken on trust; it is tested against what the system has measured since.
+
+### Flow 6.19: Risks re-scored from how often their sensors trip
+
+Nothing to press: every 5 minutes the scheduler checks each risk's sensors (the sensors behind the proposals people accepted for it).
+
+1. A risk whose sensors tripped **3 times in 30 days** gets a proposal to **raise** its likelihood; one whose sensors were quiet for **90 days**, with nobody changing it, gets a proposal to **lower** it. Both limits are on **Thresholds** (`risk_rescore_trips`, `risk_quiet_days`) and change only with a second administrator.
+2. The proposals appear in **Risk triage** from "system (risk watch)"; a risk owner accepts or rejects each.
+
+**Governance shown:** key risk indicators keep the register current; the system proposes, a person decides.
+
+### Flow 6.20: Policies that tell, close and watch behaviour
+
+1. **Policies** → the four new kinds, each with **What would it act on now?**:
+   - **Notify**: a training run requested while a medium Algorithm risk on training is open goes ahead, and the risk owners are told (bell and email).
+   - **Close an action**: uploads pause while a high Infrastructure risk on image intake is live (for example storage failing). Sign-in, approvals, governance and notifications can never be closed, so no policy can lock out the administrators.
+   - **Agent tools**: the tools that read people's decisions close for every agent while a high Security risk on the agents is live.
+   - **Approver behaviour**: an approver who decided at least 5 requests in 30 days, most of them within 30 seconds of filing, needs an auditor's co-signature on the next one.
+2. To show the last one live: as `nda.admin`, approve five quick requests (for example threshold changes `admin` files), each within 30 seconds. The sixth says it waits for a co-signature; sign in as `nda.auditor` → **Approvals** → **Co-sign**, then `nda.admin` approves.
+3. **Policies** → **When policies acted** lists every block, warning, co-signature and notice, with the risk or behaviour behind it.
+
+**Governance shown:** governance reacts to risk and to how people behave, not only to who they are; every policy is versioned and changed by two people.
+
 ---
 
 ## 7. `nda.admin`: System administrator, National (the second administrator)
@@ -398,7 +449,7 @@ The independent checker. Can read everything about how the system is governed, b
 
 ### Flow 8.3: Review the registers
 
-1. **Risk register** → the heat map (**Severity (up) by likelihood (across)**), each risk's controls, owner and next review.
+1. **Risk register** → the risk matrix (likelihood across, severity up, coloured by the appetite bands), each risk's origin (initial, signal, agent, person, system), controls, owner and next review.
 2. **Data register** → each upload's **Source and licence**, **Right confirmed by**, **Metadata removed** and **Delete after**.
 3. **Decision log** → every approval with **Decided by** and **Approved by**.
 4. **Model registry** and **Thresholds** → the approved model and every threshold version.
@@ -427,6 +478,14 @@ Needs the audit assistant released first (as in Flow 6.6 and 7.1).
 
 **Governance shown:** internal audit every 3 months; the agent drafts, a person signs (G8).
 
+### Flow 8.7: Read the risk engine and its measured gains
+
+1. **Risk triage** → **Measured gains of the risk engine**: risks found beyond the initial 20, signals and how many became proposals, share of proposals accepted, hours from a signal to a decision, how often a policy acted, tokens per accepted agent proposal. All read live from the records.
+2. **Signals**, **Sensors**, **Policies** and **Risk framework**: read only. Each sensor shows what it measures, its limit and when it last tripped; each policy its versions and every time it acted.
+3. **Approvals** → **Co-sign** a request a policy sent for an auditor's co-signature (Flow 6.20).
+
+**Governance shown:** whether the governance layer earns its cost is measured, not claimed; the auditor can co-sign but never decide alone.
+
 ---
 
 ## Suggested demo order (about 15 minutes)
@@ -439,3 +498,11 @@ Needs the audit assistant released first (as in Flow 6.6 and 7.1).
 6. `nda.admin`: approve it (Flow 7.1).
 7. `nda.officer`: **Draft with AI** (Flow 3.5).
 8. `nda.auditor`: compliance, audit log, notifications (Flows 8.1, 8.2, 8.5).
+
+**Risk engine add-on (about 8 minutes):**
+
+9. `admin`: **Signals** → turn the weak-candidate signal into a proposal (Flow 6.16).
+10. `nda.admin`: decide it in **Risk triage**; show that `admin` couldn't (Flow 6.16).
+11. `admin`: **Policies** → **What would it act on now?** on the release block and the fast-approver policy (Flows 6.14, 6.20).
+12. `admin`: **Review the initial risks against the evidence**, or **Find risks in the open signals** if the risk agents are released (Flows 6.18, 6.17).
+13. `nda.auditor`: **Measured gains** (Flow 8.7).
