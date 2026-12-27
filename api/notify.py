@@ -444,7 +444,7 @@ def run_once(actor: str = "system (scheduler)") -> dict:
             out["monitoring_error"] = f"{type(e).__name__}: {e}"
         out["reminders"] = reminders()
         for name, fn in (("assigned", _assign_unassigned), ("risk_proposals", _risk_proposals), ("idle_accounts", _idle_accounts),
-                         ("retention", _retention)):
+                         ("retention", _retention), ("compliance_history", _compliance_history)):
             try:
                 out[name] = fn()
             except Exception as e:  # noqa: BLE001  one failed step does not stop the others
@@ -462,6 +462,11 @@ def _assign_unassigned() -> list:
 def _risk_proposals() -> list:
     from . import risks
     return risks.propose_rescores() + risks.propose_from_sensors()
+
+
+def _compliance_history():
+    from . import compliance
+    return compliance.snapshot()
 
 
 def _retention() -> list:

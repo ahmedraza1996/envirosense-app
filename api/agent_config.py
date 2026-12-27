@@ -15,7 +15,7 @@ import time
 from ..db.engine import one, rows, run, tx, using
 
 SEVERITIES = ("low", "medium", "high", "serious")
-CHANGE_KINDS = ("model_approval", "threshold_change", "role_permissions", "sensor_change", "framework_change", "agent_version", "agent_config")
+CHANGE_KINDS = ("model_approval", "threshold_change", "role_permissions", "sensor_change", "framework_change", "agent_version", "agent_config", "control_change")
 WAKE = {
     "incident_investigator": {"on_incident": bool},
     "risk_identifier": {"on_signals": bool, "min_signals": int, "interval_minutes": int, "min_severity": str, "on_change": list},

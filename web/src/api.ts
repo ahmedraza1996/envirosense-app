@@ -332,12 +332,15 @@ export interface ThresholdVersion { value: number; effective_utc: string; set_by
 export type EvidenceStatus = "ok" | "fail" | "not measured";
 export interface Evidence { type: "test" | "live" | "file" | "file_contains" | "record"; ref?: string; check?: string; status: EvidenceStatus; detail: string; how: string }
 export type ControlStatus = "met" | "partly met" | "not met" | "not measured";
-export interface Control { id: string; stage: string; name: string; rule: string; owner: string; evidence: Evidence[]; frameworks: Record<string, string[]>; status: ControlStatus;
+export interface Control { id: string; stage: string; name: string; rule: string; owner: string; evidence: Evidence[]; frameworks: Record<string, string[]>; status: ControlStatus; rulebook_version?: number;
   weak: boolean; problem: string | null; next_action: string | null }
 export interface Requirement { id: string; title: string; controls: string[]; status: "met" | "partly met" | "not met" }
 export interface Framework { key: string; name: string; role: string; how: string; requirements: Requirement[]; met: number; partly: number; total: number; score: number | null }
 export interface Followups { incidents_overdue: number; incidents_unassigned: number; thresholds_unreviewed: number; risks_overdue: number; proposals_pending: number;
   approvals_pending: number }
+export interface ComplianceHistory { days: { day: string; counts: Record<ControlStatus, number>; frameworks: Record<string, number | null>; rulebook: Record<string, number> }[];
+  changes: { day: string; control: string; from: string; to: string }[];
+  rulebook: { part: string; version: number; set_by: string; set_at: string; decision_ref: string; reason: string }[] }
 export interface ControlRegister { checked_utc: string; tests_run_utc: string | null; stages: string[]; controls: Control[]; counts: Record<ControlStatus, number>; frameworks: Framework[];
   followups?: Followups }
 export interface Criterion { id: string; group: string; text: string; metric: string; op: string; value: number | boolean; measured: number | boolean | null; status: "pass" | "fail" | "not measured" }
@@ -435,6 +438,8 @@ export interface AccessRow { username: string; name: string; role: string; unit:
 
 export const gov = {
   controls: () => fetch("/api/gov/controls").then(json<ControlRegister>),
+  complianceHistory: () => fetch("/api/gov/compliance/history").then(json<ComplianceHistory>),
+  proposeControl: (id: string, control: Record<string, unknown> | null, reason: string) => send("POST", "/api/gov/controls", { id, control, reason }).then(json<ApprovalResult>),
   technicalFileUrl: "/api/gov/technical-file.md",
   runChecks: () => send("POST", "/api/gov/checks").then(json<{ raised: Incident[] }>),
   models: () => fetch("/api/gov/models").then(json<{ models: RegistryModel[]; criteria: { criteria: Criterion[]; written_utc: string } }>),

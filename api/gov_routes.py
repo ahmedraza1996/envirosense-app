@@ -36,6 +36,28 @@ def get_frameworks():
     return {"frameworks": reg["frameworks"], "checked_utc": reg["checked_utc"]}
 
 
+class ControlChange(BaseModel):
+    id: str
+    control: dict | None = None          # None retires the control
+    reason: str = ""
+
+
+@router.post("/api/gov/controls")
+def post_control(body: ControlChange):
+    """Propose adding, changing or retiring a control (its rule, owner, evidence or links to articles); a second compliance owner approves it."""
+    try:
+        return compliance.propose_control(body.id.strip().upper(), body.control, body.reason, auth.current())
+    except compliance.ControlError as e:
+        raise HTTPException(400, str(e))
+    except approvals.ApprovalError as e:
+        raise HTTPException(e.status, str(e))
+
+
+@router.get("/api/gov/compliance/history")
+def get_compliance_history(days: int = 90):
+    return compliance.history(max(1, min(days, 400)))
+
+
 @router.get("/api/gov/technical-file.md", response_class=PlainTextResponse)
 def get_technical_file():
     return PlainTextResponse(compliance.technical_file(), media_type="text/markdown",

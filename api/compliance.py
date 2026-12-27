@@ -1,4 +1,7 @@
-"""Compliance: the control register (governance/controls.json) checked against its evidence, and each framework scored from it.
+"""Compliance: the control register checked against its evidence, and each framework scored from it.
+
+The rulebook (controls, their evidence, their links to framework articles, and the frameworks) is versioned data in gov.rulebook: a change is a
+request that a second compliance owner approves (`propose_control`), and each day's result is kept in gov.compliance_history (`snapshot`).
 
 A control is a check with a rule and an owner. Its evidence is one or more of:
   test           a test in tests/ that proves the rule; its last result comes from runs/app/test_results.json (written by every test run)
@@ -6,6 +9,7 @@ A control is a check with a rule and an owner. Its evidence is one or more of:
   file           a document that must exist
   file_contains  a piece of code or text that must be present
   record         a dated record of a procedure (governance/records/<name>_YYYY-MM-DD.md) not older than its interval
+  document       a governance document that is present, dated, has no open placeholders and was reviewed within its interval
 A control is met when all its evidence holds, partly met when some does, not met when none does. A framework requirement (governance/frameworks.json)
 is met when every control tagged with it is met. The technical file is produced from the same records, so it cannot drift from them.
 """
@@ -16,7 +20,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from ..db import semantic
-from ..db.engine import one, rows, run, tx
+from ..db.engine import one, rows, run, tx, using
 from . import audit, decisions, model_registry, monitoring, risks, seed, service, uploads
 from .engines import ROOT
 
@@ -26,12 +30,31 @@ TEST_RESULTS = ROOT / "runs" / "app" / "test_results.json"
 OK, FAIL, UNKNOWN = "ok", "fail", "not measured"
 
 
+_rulebook: dict = {}
+
+
+def _part(part: str) -> dict:
+    """The version of the rulebook in force: its newest row in gov.rulebook (migration 0023). Cached until a change is approved."""
+    if part not in _rulebook:
+        with tx() as c:
+            r = one(c, "SELECT version, body, set_by, set_at, decision_ref, reason FROM gov.rulebook_current WHERE part = :p", p=part)
+        if not r:
+            raise RuntimeError(f"the rulebook has no {part}: run the database migrations")
+        _rulebook[part] = {**r["body"], "rulebook_version": r["version"], "set_by": r["set_by"], "set_at": str(r["set_at"])[:19],
+                           "decision_ref": r["decision_ref"], "reason": r["reason"]}
+    return _rulebook[part]
+
+
+def invalidate() -> None:
+    _rulebook.clear()
+
+
 def controls() -> dict:
-    return json.loads((GOV / "controls.json").read_text())
+    return _part("controls")
 
 
 def frameworks() -> dict:
-    return json.loads((GOV / "frameworks.json").read_text())
+    return _part("frameworks")
 
 
 # ---- live checks: each returns (status, what was found) --------------------------------------------------------------
@@ -270,7 +293,32 @@ def _agents_tokens():
     return (OK, f"{a['tokens_today']} tokens today (cap {a['token_cap']:g})") if a["tokens_today"] < a["token_cap"] else (FAIL, "daily token cap reached")
 
 
-LIVE = {"agents_approved": _agents_approved, "agents_ledger_complete": _agents_ledger_complete, "agents_checks_hold": _agents_checks_hold,
+def _roles_separated():
+    """Separation of duties, read from the roles in force: nobody who manages accounts also reviews or approves alerts, and every role is described in roles.md."""
+    with tx() as c:
+        roles = rows(c, "SELECT r.key, COALESCE(array_agg(rp.permission_key) FILTER (WHERE rp.permission_key IS NOT NULL), '{}') AS perms "
+                        "FROM iam.roles r LEFT JOIN iam.role_permissions rp ON rp.role_key = r.key GROUP BY r.key")
+    both = [r["key"] for r in roles if "users" in r["perms"] and ({"review", "approve"} & set(r["perms"]))]
+    text = (GOV / "roles.md").read_text().lower()
+    say = {"admin": "administrator"}
+    undocumented = [r["key"] for r in roles if say.get(r["key"], r["key"]) not in text]
+    if both:
+        return FAIL, f"roles that both manage accounts and review alerts: {', '.join(both)}"
+    if undocumented:
+        return FAIL, f"roles in use that roles.md does not describe: {', '.join(undocumented)}"
+    return OK, f"{len(roles)} roles in use, each described in roles.md; none both manages accounts and reviews alerts"
+
+
+def _agent_cards_complete():
+    with tx() as c:
+        keys = [r["key"] for r in rows(c, "SELECT key FROM agt.agents ORDER BY key")]
+    missing = [k for k in keys if not (GOV / "agents" / f"{k}.md").exists()]
+    if missing:
+        return FAIL, f"agents without a published card: {', '.join(missing)}"
+    return OK, f"all {len(keys)} registered agents have a published card"
+
+
+LIVE = {"roles_separated": _roles_separated, "agent_cards_complete": _agent_cards_complete, "agents_approved": _agents_approved, "agents_ledger_complete": _agents_ledger_complete, "agents_checks_hold": _agents_checks_hold,
         "agents_least_privilege": _agents_least_privilege, "agents_injection_suite": _agents_injection_suite, "agents_overreliance": _agents_overreliance,
         "agents_tokens": _agents_tokens, "audit_chain": _audit_chain, "approved_model_hash": _approved_model_hash, "approved_model_gate": _approved_model_gate,
         "approved_run_record": _approved_run_record, "approved_model_card": _approved_model_card, "seeds_measured": _seeds_measured,
@@ -318,6 +366,21 @@ def _check(ev: dict, results: dict) -> dict:
             f = _resolve(ev["ref"])
             ok = f.exists() and ev["text"] in f.read_text()
             return {**ev, "status": OK if ok else FAIL, "detail": "present" if ok else "not found"}
+        if kind == "document":                    # a governance document: present, dated, no open placeholders, reviewed within its period
+            f = _resolve(ev["ref"])
+            if not f.exists():
+                return {**ev, "status": FAIL, "detail": "missing"}
+            text = f.read_text()
+            holes = sorted(set(re.findall(r"\[(?:to be named|to confirm|tbd|TBD)\]", text)))
+            m = re.search(r"(\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4})", text.split("\n", 3)[0] + text[:600])
+            if not m:
+                return {**ev, "status": FAIL, "detail": "it carries no date, so nobody can tell when it was last reviewed"}
+            age = (date.today() - datetime.strptime(m.group(1), "%d %B %Y").date()).days
+            if holes:
+                return {**ev, "status": FAIL, "detail": f"dated {m.group(1)}, still has open placeholders: {', '.join(holes)}"}
+            if age > ev["max_age_days"]:
+                return {**ev, "status": FAIL, "detail": f"last dated {m.group(1)}, {age} days ago (review every {ev['max_age_days']} days)"}
+            return {**ev, "status": OK, "detail": f"dated {m.group(1)} ({age} days ago), no open placeholders"}
         if kind == "record":
             folder, pattern = _resolve(ev["ref"]).parent, Path(ev["ref"]).name
             dates = sorted(d for p in folder.glob(pattern) for d in re.findall(r"(\d{4}-\d{2}-\d{2})", p.name))
@@ -350,6 +413,8 @@ def _plain(ev: dict) -> str:
         return f"Checked now: {d}"
     if k == "record":
         return f"Recurring record: {d}"
+    if k == "document":
+        return f"Document {Path(ev['ref']).name}: {d}"
     return f"Written in {Path(ev['ref']).name} ({d})"
 
 
@@ -381,6 +446,8 @@ def _problem(ev: dict) -> str:
         return "Never done" if d == "never done" else f"Overdue: {d}"
     if k == "live":
         return d if "_" in d.split(" ")[0] else d[:1].upper() + d[1:]
+    if k == "document":
+        return f"{Path(ev['ref']).name}: {d}"
     return f"{Path(ev['ref']).name} is missing"
 
 
@@ -398,6 +465,8 @@ def _next_action(ev: dict) -> str:
         return "Fix the code until this test passes"
     if k == "live":
         return "Fix the cause; the check turns green by itself" if st == FAIL else "Nothing to do yet: it needs more real use"
+    if k == "document":
+        return f"Have {Path(ev['ref']).name} reviewed: fill the placeholders and date the review" if "placeholder" in d else f"Review {Path(ev['ref']).name} and date it"
     if k == "record":
         return "Carry out this duty and file its record"
     return f"Write {Path(ev['ref']).name}"
@@ -627,3 +696,119 @@ def technical_file() -> str:
     out += [f"| {r['id']} {r['risk']} | {r['stage']} | {r['score']} | {', '.join(r['controls'])} | {r['status']} | {r['next_review']} |" for r in risks.list_risks()]
     out += ["", "## 7. Decision log", "", decisions.markdown(), ""]
     return "\n".join(out)
+
+
+# ---- changing the rulebook ----------------------------------------------------------------------------------------
+
+class ControlError(ValueError):
+    pass
+
+
+EVIDENCE_TYPES = ("test", "live", "record", "document", "file", "file_contains")
+
+
+def validate_control(ctl: dict) -> dict:
+    """Checks one control against the rulebook in force; returns it cleaned. Raises ControlError with a plain reason."""
+    book, fws = controls(), frameworks()
+    c = {k: ctl.get(k) for k in ("id", "stage", "name", "rule", "owner", "evidence", "frameworks")}
+    if not re.fullmatch(r"[A-Z]{1,3}[0-9]{1,2}", str(c["id"] or "")):
+        raise ControlError("a control id is 1 to 3 capital letters and a number, for example F8")
+    if c["stage"] not in book["stages"]:
+        raise ControlError(f"the stage is one of: {', '.join(book['stages'])}")
+    if len(str(c["name"] or "").strip()) < 5 or len(str(c["rule"] or "").strip()) < 10:
+        raise ControlError("give the control a name (5 characters or more) and a rule (10 or more)")
+    owners = sorted({x["owner"] for x in book["controls"]})
+    if c["owner"] not in owners:
+        raise ControlError(f"the owner is one of: {', '.join(owners)}")
+    ev = c["evidence"] if isinstance(c["evidence"], list) else []
+    if not ev:
+        raise ControlError("a control needs at least one piece of evidence")
+    for e in ev:
+        t = e.get("type")
+        if t not in EVIDENCE_TYPES:
+            raise ControlError(f"evidence is one of: {', '.join(EVIDENCE_TYPES)}")
+        if t == "live" and e.get("check") not in LIVE:
+            raise ControlError(f"unknown live check {e.get('check')!r}; the checks are: {', '.join(sorted(LIVE))}")
+        if t == "test":
+            path, _, name = str(e.get("ref", "")).partition("::")
+            f = _resolve(path) if path else None
+            if not f or not f.exists() or f"def {name}(" not in f.read_text():
+                raise ControlError(f"the test {e.get('ref')!r} does not exist")
+        if t in ("record", "document") and not isinstance(e.get("max_age_days"), int):
+            raise ControlError("a record or a document needs max_age_days, the longest time between two reviews")
+        if t != "live" and not e.get("ref"):
+            raise ControlError(f"{t} evidence needs ref, the file it points at")
+    links = c["frameworks"] if isinstance(c["frameworks"], dict) else {}
+    known = {f["key"]: {r["id"] for r in f["requirements"]} for f in fws["frameworks"]}
+    for k, ids in links.items():
+        if k not in known:
+            raise ControlError(f"unknown framework {k!r}; the frameworks are: {', '.join(known)}")
+        bad = [i for i in ids if i not in known[k]]
+        if bad:
+            raise ControlError(f"{k} has no article {', '.join(bad)}")
+    c["frameworks"] = {k: list(v) for k, v in links.items() if v}
+    c["evidence"] = ev
+    return c
+
+
+def apply_control(cid: str, ctl: dict | None, by: str, decision_ref: str, reason: str, conn=None) -> dict:
+    """Writes the next version of the controls: this control added, changed, or retired when ctl is None (inside the approval's transaction)."""
+    if len((reason or "").strip()) < 5:
+        raise ControlError("give the reason for the change (at least 5 characters)")
+    book = {k: v for k, v in controls().items() if k in ("version", "note", "stages", "controls")}
+    old = next((x for x in book["controls"] if x["id"] == cid), None)
+    if ctl is None:
+        if not old:
+            raise ControlError(f"there is no control {cid}")
+        book["controls"] = [x for x in book["controls"] if x["id"] != cid]
+        what = "retired"
+    else:
+        new = validate_control({**ctl, "id": cid})
+        book["controls"] = [new if x["id"] == cid else x for x in book["controls"]] if old else book["controls"] + [new]
+        what = "changed" if old else "added"
+    with using(conn) as c:
+        v = one(c, "SELECT max(version) AS v FROM gov.rulebook WHERE part = 'controls'")["v"] + 1
+        run(c, "INSERT INTO gov.rulebook (part, version, body, set_by, decision_ref, reason) VALUES ('controls', :v, CAST(:b AS jsonb), :by, :ref, :r)",
+            v=v, b=json.dumps(book, ensure_ascii=False), by=by, ref=decision_ref, r=reason.strip())
+    invalidate()
+    changes = [] if ctl is None or not old else [k for k in ("stage", "name", "rule", "owner", "evidence", "frameworks") if old.get(k) != book["controls"][[x["id"] for x in book["controls"]].index(cid)].get(k)]
+    return {"control": cid, "version": v, "what": what, "changes": changes}
+
+
+def propose_control(cid: str, ctl: dict | None, reason: str, user: dict) -> dict:
+    from . import approvals
+    if ctl is not None:
+        validate_control({**ctl, "id": cid})
+    return approvals.submit("control_change", cid, {"control": ctl, "reason": (reason or "").strip()}, user)
+
+
+# ---- the daily history ---------------------------------------------------------------------------------------------
+
+def snapshot() -> dict | None:
+    """Keep today's status of every control and framework, once a day (the scheduler calls this)."""
+    with tx() as c:
+        if one(c, "SELECT 1 AS x FROM gov.compliance_history WHERE day = current_date"):
+            return None
+    reg = register()
+    with tx() as c:
+        run(c, "INSERT INTO gov.compliance_history (day, rulebook, counts, controls, frameworks) VALUES (current_date, CAST(:rb AS jsonb), "
+               "CAST(:n AS jsonb), CAST(:c AS jsonb), CAST(:f AS jsonb)) ON CONFLICT (day) DO NOTHING",
+            rb=json.dumps({"controls": controls()["rulebook_version"], "frameworks": frameworks()["rulebook_version"]}), n=json.dumps(reg["counts"]),
+            c=json.dumps({x["id"]: x["status"] for x in reg["controls"]}), f=json.dumps({f["key"]: f["score"] for f in reg["frameworks"]}))
+    return reg["counts"]
+
+
+def history(days: int = 90) -> dict:
+    """Each day's counts and scores, and every change of a control's status between kept days, newest first."""
+    with tx() as c:
+        hs = rows(c, "SELECT day, rulebook, counts, controls, frameworks FROM gov.compliance_history WHERE day > current_date - :d ORDER BY day", d=days)
+        book = rows(c, "SELECT part, version, set_by, set_at, decision_ref, reason FROM gov.rulebook ORDER BY set_at DESC, part LIMIT 20")
+    changes = []
+    for a, b in zip(hs, hs[1:]):
+        for cid, st in b["controls"].items():
+            was = a["controls"].get(cid)
+            if was != st:
+                changes.append({"day": str(b["day"]), "control": cid, "from": was or "new", "to": st})
+    return {"days": [{"day": str(h["day"]), "counts": h["counts"], "frameworks": h["frameworks"], "rulebook": h["rulebook"]} for h in hs],
+            "changes": changes[::-1],
+            "rulebook": [{**r, "set_at": str(r["set_at"])[:19]} for r in book]}

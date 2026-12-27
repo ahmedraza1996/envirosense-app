@@ -4,7 +4,7 @@ import {
   ShieldCheck, SlidersHorizontal, UserCheck, UserX, XCircle,
 } from "lucide-react";
 import {
-  AccessRow, accounts, can, CheckStatus, Control, ControlRegister, Criterion, DataRegister, Decision, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
+  AccessRow, accounts, can, CheckStatus, ComplianceHistory, Control, ControlRegister, Evidence, Criterion, DataRegister, Decision, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
   RiskFramework, RiskProposal, Scorecard, Threshold, ThresholdVersion, titleCase, User,
 } from "../api";
 import { Avatar, Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, when } from "../ui";
@@ -42,7 +42,66 @@ export function Loading({ l }: { l: { loading: boolean; error: string | null } }
 
 /* ---------------------------------------------------------------------------------------------- Compliance */
 
-function ControlRows({ list, open, setOpen, action }: { list: Control[]; open: string | null; setOpen: (id: string | null) => void; action?: boolean }) {
+const linksText = (f: Record<string, string[]>) => Object.entries(f).map(([k, v]) => `${k}: ${v.join(", ")}`).join("\n");
+const parseLinks = (t: string) => Object.fromEntries(t.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+  const [k, rest] = l.split(":"); return [k.trim().toLowerCase(), (rest ?? "").split(",").map((x) => x.trim()).filter(Boolean)]; }));
+
+function ControlEditor({ c, reg, onClose }: { c: Control | null; reg: ControlRegister; onClose: (msg?: string) => void }) {
+  const [id, setId] = useState(c?.id ?? "");
+  const [name, setName] = useState(c?.name ?? "");
+  const [rule, setRule] = useState(c?.rule ?? "");
+  const [stage, setStage] = useState(c?.stage ?? reg.stages[0]);
+  const [owner, setOwner] = useState(c?.owner ?? "Administrators");
+  const [links, setLinks] = useState(linksText(c?.frameworks ?? {}));
+  const [evidence, setEvidence] = useState(JSON.stringify(((c?.evidence ?? [{ type: "live", check: "" }]) as Partial<Evidence>[]).map(({ type, ref, check, ...rest }) => {
+    const r = rest as Record<string, unknown>; return { type, ...(ref ? { ref } : {}), ...(check ? { check } : {}), ...(r.max_age_days ? { max_age_days: r.max_age_days } : {}), ...(r.text ? { text: r.text } : {}) }; }), null, 1));
+  const [reason, setReason] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const owners = [...new Set(reg.controls.map((x) => x.owner))].sort();
+  const submit = async (retire: boolean) => {
+    setErr(null);
+    try {
+      const body = retire ? null : { name, rule, stage, owner, frameworks: parseLinks(links), evidence: JSON.parse(evidence) };
+      const r = await gov.proposeControl(id, body, reason);
+      onClose(r.status === "pending" ? `Sent for approval: a second compliance owner decides (request ${r.id}).` : "Applied: you are the only compliance owner.");
+    } catch (e) { setErr(e instanceof SyntaxError ? "The evidence is not valid JSON" : String((e as Error).message ?? e)); }
+  };
+  return (
+    <Modal open width={640} title={c ? `Change control ${c.id}` : "Add a control"} onClose={() => onClose()}>
+      <p className="sub">A second compliance owner approves every change; the old version stays in the rulebook's history.</p>
+      <div className="control-form">
+        {!c && <label>Id<input value={id} onChange={(e) => setId(e.target.value.toUpperCase())} placeholder="F8" /></label>}
+        <label>Name<input value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="wide">Rule<textarea rows={2} value={rule} onChange={(e) => setRule(e.target.value)} /></label>
+        <label>Stage<select value={stage} onChange={(e) => setStage(e.target.value)}>{reg.stages.map((s) => <option key={s}>{s}</option>)}</select></label>
+        <label>Owner<select value={owner} onChange={(e) => setOwner(e.target.value)}>{owners.map((s) => <option key={s}>{s}</option>)}</select></label>
+        <label className="wide">Framework articles, one framework a line<textarea rows={3} value={links} onChange={(e) => setLinks(e.target.value)} placeholder={"eu: Art. 12, Art. 14\niso: 9.2"} /></label>
+        <label className="wide">Evidence (JSON: type and ref, check or max_age_days)<textarea rows={6} className="mono-sm" value={evidence} onChange={(e) => setEvidence(e.target.value)} /></label>
+        <label className="wide">Reason<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why this change" /></label>
+      </div>
+      {err && <Notice tone="error">{err}</Notice>}
+      <div className="actions">
+        {c && <Button onClick={() => void submit(true)}>Retire this control</Button>}
+        <Button variant="primary" onClick={() => void submit(false)}>Send for approval</Button>
+      </div>
+    </Modal>
+  );
+}
+
+function HistoryLine({ h }: { h: ComplianceHistory | null }) {
+  if (!h) return null;
+  const last = h.days[h.days.length - 1], first = h.days[0], book = h.rulebook.find((x) => x.part === "controls");
+  return (
+    <p className="facts-line">
+      <span>Rulebook version <strong>{book?.version ?? 1}</strong>{book ? `, set ${when(book.set_at)} by ${book.set_by}` : ""}</span>
+      {last && first && last.day !== first.day && <span>Met since {first.day}: <strong>{first.counts.met} → {last.counts.met}</strong></span>}
+      {h.changes.length > 0 && <span>Latest change: <strong>{h.changes[0].control}</strong> {h.changes[0].from} → {h.changes[0].to} on {h.changes[0].day}</span>}
+      {h.days.length <= 1 && <span>History starts {last?.day ?? "today"}: one snapshot a day</span>}
+    </p>
+  );
+}
+
+function ControlRows({ list, open, setOpen, action, onEdit }: { list: Control[]; open: string | null; setOpen: (id: string | null) => void; action?: boolean; onEdit?: (c: Control) => void }) {
   return (
     <div className="table-wrap"><table className="data compact rows-link">
       <thead><tr><th>Control</th>{action ? <><th>What is wrong</th><th>Next action</th></> : <th>How we know</th>}<th>Owner</th><th>Status</th></tr></thead>
@@ -59,6 +118,7 @@ function ControlRows({ list, open, setOpen, action }: { list: Control[]; open: s
               <ul className="evidence">{c.evidence.map((e, i) => <li key={i}><Status s={e.status} /><span>{e.how}</span></li>)}</ul>
               <div className="chips">{Object.entries(c.frameworks).flatMap(([k, v]) => v.map((x) => <span key={k + x} className="chip">{k.toUpperCase()} {x}</span>))}</div>
               <details className="how"><summary>Where the evidence lives</summary><p>{c.evidence.map((e) => e.ref ?? e.check).join(" · ")}</p></details>
+              {onEdit && <Button size="sm" onClick={() => onEdit(c)}>Propose a change</Button>}
             </td></tr>
           )}
         </Fragment>
@@ -78,6 +138,9 @@ export function Compliance({ me }: { me: User }) {
   const f = r?.frameworks.find((x) => x.key === fw) ?? null;
   const inFw = f ? new Set(f.requirements.flatMap((x) => x.controls)) : null;
   const [showAll, setShowAll] = useState(false);
+  const hist = useLoad<ComplianceHistory>(gov.complianceHistory);
+  const [editing, setEditing] = useState<Control | null | undefined>(undefined);
+  const edit = can(me, "risk_manage") ? (c: Control | null) => setEditing(c) : undefined;
   const [q, setQ] = useState("");
   const list = (r?.controls ?? []).filter((c) => (!stage || c.stage === stage) && (!status || (status === "weak" ? c.weak : c.status === status)) && (!inFw || inFw.has(c.id))
     && (!q || `${c.id} ${c.name} ${c.rule} ${c.owner}`.toLowerCase().includes(q.toLowerCase())));
@@ -94,6 +157,7 @@ export function Compliance({ me }: { me: User }) {
           {can(me, "audit") && <AgentButton label="Prepare internal audit with AI" title="The audit assistant drafts the internal audit (control G8); you review and sign it" start={() => agents.prepareAudit(20)} />}
           <a className="button primary" href={gov.technicalFileUrl} download><Download size={16} aria-hidden />Technical file</a></>} />
       {note && <Notice tone="info" onClose={() => setNote(null)}>{note}</Notice>}
+      {editing !== undefined && r && <ControlEditor c={editing} reg={r} onClose={(m) => { setEditing(undefined); if (m) { setNote(m); reg.reload(); } }} />}
       <Loading l={reg} />
       {r && (
         <>
@@ -109,9 +173,10 @@ export function Compliance({ me }: { me: User }) {
             {r.followups && <span>Waiting on people: <strong>{r.followups.incidents_overdue}</strong> overdue incidents, <strong>{r.followups.approvals_pending}</strong> approvals,
               {" "}<strong>{r.followups.proposals_pending}</strong> risk proposals, <strong>{r.followups.risks_overdue}</strong> risks past review, <strong>{r.followups.thresholds_unreviewed}</strong> settings to confirm</span>}
           </p>
+          <HistoryLine h={hist.data} />
           <Card flush title="Needs attention" subtitle={attention.length ? `${attention.length} controls, each with what is wrong and the next action` : undefined}>
             {attention.length === 0 ? <p className="todo-empty"><CheckCircle2 size={18} aria-hidden /> Every control is met</p>
-              : <ControlRows list={attention} open={open} setOpen={setOpen} action />}
+              : <ControlRows list={attention} open={open} setOpen={setOpen} action onEdit={edit} />}
           </Card>
           {idle.length > 0 && <p className="hint">{idle.length} more wait for real use before they can be judged: {idle.map((c) => `${c.id} ${c.name.toLowerCase()}`).join(", ")}.</p>}
           {weak > 0 && <p className="hint"><button className="link" onClick={() => { setShowAll(true); setStatus("weak"); }}>{weak} met controls are proven only by a document</button>: weaker than a live check or a test.</p>}
@@ -142,7 +207,7 @@ export function Compliance({ me }: { me: User }) {
             </Card>
           )}
           <Card flush title={f ? `All controls in ${f.name}` : "All controls"} subtitle="Our rules, each proven by evidence the system checks"
-            actions={<Button size="sm" onClick={() => setShowAll(!showAll)}>{showAll ? "Hide" : `Show all ${r.controls.length}`}</Button>}>
+            actions={<>{edit && <Button size="sm" onClick={() => edit(null)}>Add a control</Button>}<Button size="sm" onClick={() => setShowAll(!showAll)}>{showAll ? "Hide" : `Show all ${r.controls.length}`}</Button></>}>
             {(showAll || f) && <>
               <div className="toolbar">
                 <input type="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search controls" />
@@ -150,7 +215,7 @@ export function Compliance({ me }: { me: User }) {
                 <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status"><option value="">Any status</option>{["met", "partly met", "not met", "not measured", "weak"].map((s) => <option key={s} value={s}>{s === "weak" ? "proven only by a document" : s}</option>)}</select>
                 <span className="toolbar-count">{list.length} of {r.controls.length}</span>
               </div>
-              <ControlRows list={list} open={open} setOpen={setOpen} />
+              <ControlRows list={list} open={open} setOpen={setOpen} onEdit={edit} />
             </>}
           </Card>
         </>

@@ -335,6 +335,7 @@ const KIND: Record<string, { icon: LucideIcon; label: string }> = {
   policy_change: { icon: ShieldCheck, label: "Policy" },
   dataset_approval: { icon: Database, label: "Training data" },
   training_run: { icon: Cpu, label: "Training run" },
+  control_change: { icon: ShieldCheck, label: "Compliance control" },
 };
 const STATE: Record<string, { tone: Tone; label: string }> = {
   pending: { tone: "amber", label: "Waiting" }, approved: { tone: "green", label: "Approved" }, rejected: { tone: "red", label: "Rejected" },
@@ -355,6 +356,9 @@ function summary(r: ApprovalRequest) {
           <div className="sub">Raise a {p.sensor.severity} {p.sensor.category} {p.sensor.action === "incident" ? "signal and incident" : "signal"} in {p.sensor.component} when {ruleText(p.sensor).charAt(0).toLowerCase() + ruleText(p.sensor).slice(1)}.</div></>
           : r.kind === "framework_change" && p.framework ? <>Change the risk framework: {p.framework.categories.length} kinds of risk, {p.framework.components.length} components,
             bands {p.framework.appetite.map((b) => `${b.name} ${b.min}-${b.max}`).join(", ")}</>
+            : r.kind === "control_change" ? (() => { const c = (r.payload as { control?: { name?: string; rule?: string; owner?: string; frameworks?: Record<string, string[]> } | null }).control;
+              return c ? <>Set control <strong>{r.subject}</strong>: {c.name}<div className="sub">{c.rule} Owner: {c.owner}. Articles: {Object.entries(c.frameworks ?? {}).map(([k, v]) => `${k.toUpperCase()} ${v.join(", ")}`).join("; ") || "none"}.</div></>
+                : <>Retire control <strong>{r.subject}</strong></>; })()
             : r.kind === "role_permissions" ? <>Set the permissions of role <strong>{r.subject}</strong> to {(p.permissions ?? []).length ? (p.permissions ?? []).map((x) => <span key={x} className="chip">{x}</span>) : "none"}</>
               : <>{r.description}: <strong>{r.subject}</strong></>;
   const gate = p.gate && !p.gate.gate_open

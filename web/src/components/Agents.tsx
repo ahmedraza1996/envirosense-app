@@ -134,7 +134,7 @@ function AgentCard({ a, me, onChange }: { a: AgentInfo; me: User; onChange: () =
 const WAKE_LABEL: Record<string, string> = { on_incident: "When an incident opens", on_signals: "When new risk signals arrive", min_signals: "At least this many signals",
   interval_minutes: "At most once every (minutes)", min_severity: "Signals of at least this severity", on_change: "After an approved change of these kinds" };
 const CHANGE_LABEL: Record<string, string> = { model_approval: "model release", threshold_change: "threshold", role_permissions: "role permissions",
-  sensor_change: "sensor", framework_change: "risk framework", agent_version: "agent release", agent_config: "agent configuration" };
+  sensor_change: "sensor", framework_change: "risk framework", agent_version: "agent release", agent_config: "agent configuration", control_change: "compliance control" };
 
 function wakeText(w: Record<string, unknown>): string {
   const bits: string[] = [];
