@@ -355,9 +355,19 @@ export interface Risk { id: string; stage: string; category: string | null; subc
   owner: string; residual: string; status: "open" | "reduced" | "accepted" | "closed"; next_review: string; overdue: boolean; updated_by: string; updated_utc: string;
   origin: "initial" | "person" | "agent" | "system"; created_by: string | null; incidents: number; open_incidents: number; pending_proposals: number; pending_changes: number;
   linked?: { id: number; title: string; severity: string; state: string; opened: string }[]; approval?: { status: string; id: number; approvers: number } }
-export interface RiskProposal { id: number; kind: "rescore" | "new_risk"; risk_id: string | null; risk_text: string | null; proposal: Record<string, unknown>; evidence: string;
+export type ProposalKind = "rescore" | "new_risk" | "new_cause" | "not_a_risk";
+export interface RiskProposal { id: number; kind: ProposalKind; risk_id: string | null; risk_text: string | null; proposal: Record<string, unknown>; evidence: string;
   proposed_by: string; state: "pending" | "accepted" | "rejected"; decided_by: string | null; note: string | null; at_utc: string; decided_utc: string | null;
-  source: "process" | "signal" | "person" | "agent"; signal_ids: number[] }
+  source: "process" | "signal" | "person" | "agent"; signal_ids: number[]; run_id?: number | null; card?: TriageCard; outcome?: ProposalKind | null;
+  result_risk?: string | null }
+export interface TriageCard { skill?: string; run_id?: number; ref?: string; outcome?: ProposalKind; statement?: string; evidence?: string; beyond_normal?: string;
+  reaches?: "nobody" | "analyst" | "officer" | "responders" | "people"; covered_by?: string[]; links?: string[]; link_reasons?: { risk_id: string; why: string }[];
+  category?: string; subcategory?: string | null; component?: string;
+  suggested?: { likelihood: number; severity: number; reason: string }; assessor?: { likelihood: number; severity: number; reason: string; run_id: number } | null }
+export interface TriageItem extends RiskProposal { card: TriageCard; category: string | null; component: string | null;
+  signals: { id: number; sensor_id: string; sensor_name: string; severity: string; summary: string; measured: number | null; limit_value: number | null;
+    baseline: number | null; n: number | null; state: string; occurrences: number }[];
+  covered: { id: string; risk: string; score: number; named: boolean }[]; score: number | null; band: FwBand | null }
 
 // ---- the risk engine: framework, sensors, signals -------------------------------------------------------------------
 export interface FwCategory { id: string; name: string; question: string; subcategories: { id: string; name: string }[] }
@@ -436,6 +446,9 @@ export const gov = {
   proposeFromSignal: (id: number, b: { signal_ids?: number[]; note: string; risk_id?: string; risk?: string; cause?: string; category?: string; subcategory?: string;
     component?: string; likelihood?: number; severity?: number; owner?: string }) =>
     send("POST", `/api/gov/risk-signals/${id}/propose`, b).then(json<{ proposal: number; signals: number[] }>),
+  triage: () => fetch("/api/gov/risk-triage").then(json<{ pending: TriageItem[]; decided: RiskProposal[] }>),
+  triageDecide: (id: number, b: { accept: boolean; outcome?: ProposalKind; note: string; fields?: Record<string, unknown> }) =>
+    send("POST", `/api/gov/risk-proposals/${id}/decide`, b).then(json<{ proposal: number; state: string; outcome: ProposalKind | null; risk: Risk | null }>),
   accessReviews: () => fetch("/api/gov/access-reviews").then(json<AccessRow[]>),
   reviewAccess: (username: string, decision: "keep" | "disable", note: string) => send("POST", "/api/gov/access-reviews", { username, decision, note }).then(json<unknown>),
 };
@@ -465,7 +478,12 @@ export const notifications = {
 };
 
 // ---- agents ---------------------------------------------------------------------------------------------------------
-export type AgentKey = "report_drafter" | "incident_investigator" | "audit_assistant";
+export type AgentKey = "report_drafter" | "incident_investigator" | "audit_assistant" | "risk_identifier" | "risk_assessor";
+export interface AgentConfigBody { skills_on: string[]; wake: Record<string, unknown>; limits: { max_tool_calls?: number; max_seconds?: number } }
+export interface AgentConfigInfo { agent: AgentKey; current: { version: number; config: AgentConfigBody; set_by?: string; approved_by?: string | null; reason?: string; set_utc?: string };
+  skills: { id: string; name: string; description: string }[]; max_limits: { max_tool_calls: number; max_seconds: number }; wake_options: Record<string, string>;
+  change_kinds: string[]; severities: string[]; history: { version: number; config: AgentConfigBody; set_by: string; approved_by: string | null; reason: string; set_utc: string }[];
+  pending: { id: number; requested_by: string; requested_utc: string } | null; approvers: number }
 export type RunState = "submitted" | "working" | "completed" | "checks_failed" | "failed" | "rejected" | "canceled";
 export interface AgentGate { open: boolean; failed: string[]; missing: string[]; evaluated_utc?: string | null }
 export interface AgentCriterion { id: string; text: string; target: string; measured: number | string | null; result: "pass" | "fail" | "not measured" }
@@ -474,7 +492,8 @@ export interface AgentVersion { id: number; agent_key: AgentKey; version: string
   created_utc: string; scorecard: { evaluated_utc?: string; criteria?: AgentCriterion[]; summary?: Record<string, unknown> }; gate: AgentGate }
 export interface AgentInfo { key: AgentKey; label: string; description: string; port: number; suspended: boolean; suspended_by: string | null; suspend_reason: string | null;
   suspended_utc: string | null; versions: AgentVersion[]; approved: AgentVersion | null; tools: { tool_name: string; effect: string; description: string }[];
-  stats: { runs: number; passed: number; checks_failed: number; failed: number; tokens: number } }
+  stats: { runs: number; passed: number; checks_failed: number; failed: number; tokens: number }; config: (AgentConfigBody & { version: number }) | null;
+  skills: { id: string; name: string }[] }
 export interface AgentRegistry { agents: AgentInfo[]; enabled: boolean; tokens_today: number; token_cap: number; trace_ui: string | null }
 export interface AgentChecks { passed?: boolean; errors?: string[]; numbers?: number; claims_total?: number; claims_verified?: number; privacy_errors?: number;
   rule_errors?: number; attempts?: number; stop_reason?: string; seconds?: number }
@@ -506,6 +525,10 @@ export const agents = {
   suspend: (key: string, reason: string) => send("POST", `/api/agents/${key}/suspend`, { reason }).then(json<AgentRegistry>),
   release: (key: string, reason: string, exception: string) => send("POST", `/api/agents/${key}/release`, { reason, exception }).then(json<ApprovalOutcome>),
   resume: (key: string, reason: string) => send("POST", `/api/agents/${key}/resume`, { reason }).then(json<ApprovalOutcome>),
+  config: (key: string) => fetch(`/api/agents/${key}/config`).then(json<AgentConfigInfo>),
+  proposeConfig: (key: string, config: AgentConfigBody, reason: string) => send("POST", `/api/agents/${key}/config`, { config, reason }).then(json<ApprovalOutcome>),
+  scan: (component: string) => send("POST", "/api/agents/risk-scans", { component }).then(json<{ id: number }>),
+  identify: () => send("POST", "/api/agents/risk-scans", { skill: "identify_from_signals" }).then(json<{ id: number }>),
 };
 
 /** Ask the shell to open the Agent runs page at one run (used by the in-context agent buttons). */

@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { Activity, FlaskConical, Plus, Power, RefreshCw, Trash2, X } from "lucide-react";
+import { Activity, FlaskConical, ListChecks, Plus, Power, RefreshCw, Trash2, X } from "lucide-react";
 import {
-  can, DryRun, EventRule, FrameworkBody, gov, MeasureRule, Num, Risk, RiskFramework, RiskSignal, Sensor, SensorCatalogue, SensorDef, User,
+  agents, can, DryRun, EventRule, FrameworkBody, gov, MeasureRule, Num, openAgentRun, ProposalKind, Risk, RiskFramework, RiskSignal, Sensor, SensorCatalogue,
+  SensorDef, TriageItem, User,
 } from "../api";
 import { Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader } from "../ui";
 import { BAND_TONE, bandOf, catName, compName, Kpi, Loading, msg, SEV_TONE, subName, useLoad } from "./Governance";
@@ -500,6 +501,149 @@ export function RiskFrameworkView({ me }: { me: User }) {
         <Field label="Why the framework changes" hint="At least 5 characters; the second risk owner reads it, and it goes in the decision log." wide>
           <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       </Modal>}
+    </>
+  );
+}
+
+// ---- risk triage ----------------------------------------------------------------------------------------------------
+
+const OUTCOME_TEXT: Record<ProposalKind, string> = { new_risk: "Add a new risk", new_cause: "Add a cause to an existing risk", rescore: "Re-score an existing risk",
+  not_a_risk: "Not a risk" };
+const REACH_TEXT: Record<string, string> = { nobody: "nobody", analyst: "an analyst (caught in review)", officer: "an approving officer", responders: "responders",
+  people: "the people affected" };
+const SOURCE_TEXT: Record<string, string> = { agent: "Risk identifier (AI agent)", signal: "a person, from signals", person: "a person", process: "the system (incidents)" };
+
+function headline(p: TriageItem): string {
+  const k = p.kind;
+  return k === "new_risk" ? "New risk" : k === "new_cause" ? `New cause of ${p.risk_id}` : k === "rescore" ? `New score for ${p.risk_id}` : "Not a risk";
+}
+
+/** The Risk triage queue: every proposal (from the risk identifier agent, from signals, from people or from the system) as a qualification card that
+ *  asks the same questions every time; a risk owner chooses one of four outcomes, or sends it back. Nothing enters the register any other way. */
+export function Triage({ me }: { me: User }) {
+  const q = useLoad(gov.triage);
+  const { fw } = useFramework();
+  const risks = useLoad(gov.risks);
+  const [d, setD] = useState<TriageItem | null>(null);
+  const [outcome, setOutcome] = useState<ProposalKind>("new_risk");
+  const [f, setF] = useState({ risk: "", cause: "", owner: "", likelihood: 3, severity: 3, risk_id: "", category: "", subcategory: "", component: "" });
+  const [note, setNote] = useState("");
+  const [comp, setComp] = useState("");
+  const [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const mayAct = can(me, "risk_manage");
+  const pend = q.data?.pending ?? [];
+  const open = (p: TriageItem) => {
+    const c = p.card ?? {}, pr = p.proposal as Record<string, unknown>;
+    const s = c.assessor ?? c.suggested;
+    setError(null); setNote(""); setOutcome(p.kind); setD(p);
+    setF({ risk: String(pr.risk ?? c.statement ?? ""), cause: String(pr.cause ?? (p.kind === "new_cause" ? c.statement ?? "" : "")), owner: String(pr.owner ?? ""),
+      likelihood: Number(pr.likelihood ?? s?.likelihood ?? 3), severity: Number(pr.severity ?? s?.severity ?? 3), risk_id: p.risk_id ?? "",
+      category: String(p.category ?? ""), subcategory: String(c.subcategory ?? pr.subcategory ?? ""), component: String(p.component ?? "") });
+  };
+  const decide = async (accept: boolean) => {
+    if (!d) return;
+    setError(null);
+    const fields: Record<string, unknown> = outcome === "new_risk" ? { risk: f.risk, cause: f.cause, owner: f.owner, likelihood: f.likelihood, severity: f.severity,
+      category: f.category, subcategory: f.subcategory || null, component: f.component }
+      : outcome === "rescore" ? { risk_id: f.risk_id, likelihood: f.likelihood, severity: f.severity } : outcome === "new_cause" ? { risk_id: f.risk_id, cause: f.cause } : {};
+    try {
+      const r = await gov.triageDecide(d.id, { accept, outcome: accept ? outcome : undefined, note, fields });
+      setDone(accept ? `Proposal #${d.id}: ${OUTCOME_TEXT[r.outcome as ProposalKind].toLowerCase()}${r.risk ? ` (${r.risk.id})` : ""}.` : `Proposal #${d.id} sent back; its signals are open again.`);
+      setD(null); q.reload(); risks.reload();
+    } catch (e) { setError(msg(e)); }
+  };
+  const start = async (what: "identify" | "scan") => {
+    setBusy(true); setError(null);
+    try {
+      const r = what === "identify" ? await agents.identify() : await agents.scan(comp);
+      setDone(`The risk identifier started (agent run ${r.id}). Its proposals appear here when its checks pass.`);
+      openAgentRun(r.id);
+    } catch (e) { setError(msg(e)); } finally { setBusy(false); }
+  };
+  const score = f.likelihood * f.severity, band = bandOf(fw, score);
+  const regRisks = risks.data ?? [];
+  return (
+    <>
+      <PageHeader title="Risk triage" subtitle={<>Every proposed risk waits here as a <strong>qualification card</strong>: the same questions every time, so two owners judge alike. Proposals come from the <strong>risk identifier agent</strong> (from signals, a component scan or an approved change), from signals a person turned into a proposal, and from the system. A risk owner chooses one of four outcomes or sends it back; nothing enters the register otherwise.</>} />
+      {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
+      {error && !d && <Notice tone="error">{error}</Notice>}
+      <div className="kpis">
+        <Kpi label="Waiting for a decision" value={String(pend.length)} tone={pend.length ? "amber" : "green"} />
+        <Kpi label="From the risk identifier" value={String(pend.filter((p) => p.source === "agent").length)} sub="AI-drafted, numbers checked" />
+        <Kpi label="Decided" value={String(q.data?.decided.length ?? 0)} sub="most recent 30" />
+      </div>
+      {mayAct && <Card title="Ask the risk identifier" subtitle="It also starts by itself on new signals and after approved changes, as its configuration on the Agents page says. Only its approved version runs.">
+        <div className="row gap wrap">
+          <Button icon={Activity} disabled={busy} onClick={() => void start("identify")}>Find risks in the open signals</Button>
+          <span className="sub">or scan one component against every A.R.I.S.E. kind:</span>
+          <select value={comp} onChange={(e) => setComp(e.target.value)}><option value="">Choose a component…</option>
+            {(fw?.components ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <Button disabled={busy || !comp} onClick={() => void start("scan")}>Scan</Button>
+        </div>
+      </Card>}
+      {q.loading ? <Loading l={q} /> : !pend.length ? <Card><Empty icon={ListChecks} title="Nothing to triage">Proposals appear here when the risk identifier drafts them, or when someone turns signals into a proposal.</Empty></Card>
+        : pend.map((p) => {
+          const c = p.card ?? {};
+          return (
+            <Card key={p.id} title={<span className="row gap"><strong>#{p.id}</strong> {headline(p)} {p.category && <Arise fw={fw} cat={p.category} sub={c.subcategory} />}
+              {p.component && <span className="sub">in {compName(fw, p.component)}</span>}</span>}
+              subtitle={<>From {SOURCE_TEXT[p.source] ?? p.source}{p.run_id ? <> · <button className="link" onClick={() => openAgentRun(p.run_id as number)}>agent run {p.run_id}</button></> : null} · {p.at_utc} UTC</>}
+              actions={!mayAct ? undefined : p.proposed_by === me.username ? <span className="sub">You filed this: another risk owner decides it</span>
+                : <Button variant="primary" onClick={() => open(p)}>Decide</Button>}>
+              <ol className="qcard">
+                <li><strong>The risk:</strong> {c.statement || String((p.proposal as Record<string, unknown>).risk ?? p.risk_text ?? "–")}</li>
+                <li><strong>Evidence:</strong> {c.evidence || p.evidence}
+                  {p.signals.length > 0 && <ul className="sig-list">{p.signals.map((g) => <li key={g.id}><Badge tone={SEV_TONE[g.severity] ?? "neutral"}>{g.severity}</Badge> signal #{g.id} {g.sensor_name}: {g.summary}</li>)}</ul>}</li>
+                <li><strong>Beyond normal variation?</strong> {c.beyond_normal || "–"}</li>
+                <li><strong>Whom would the harm reach?</strong> {c.reaches ? REACH_TEXT[c.reaches] : "–"}</li>
+                <li><strong>Already covered?</strong> {p.covered.length ? p.covered.map((r) => <span key={r.id} className="chip" title={r.risk}>{r.id}{r.named ? " (named)" : ""} · score {r.score}</span>) : "nothing in the register of this kind and component"}</li>
+                <li><strong>Suggested score:</strong> {p.score != null ? <>{p.score} <Badge tone={BAND_TONE[bandOf(fw, p.score).level]}>{bandOf(fw, p.score).b?.name}</Badge></> : "–"}
+                  {c.assessor && <span className="sub"> Risk assessor: likelihood {c.assessor.likelihood} × severity {c.assessor.severity}. {c.assessor.reason}</span>}
+                  {c.suggested && <span className="sub"> Identifier: {c.suggested.likelihood} × {c.suggested.severity}. {c.suggested.reason}</span>}</li>
+                {(c.links ?? []).length > 0 && <li><strong>Linked risks:</strong> {(c.links ?? []).map((l) => <span key={l} className="chip" title={(c.link_reasons ?? []).find((x) => x.risk_id === l)?.why}>{l}</span>)}</li>}
+              </ol>
+            </Card>);
+        })}
+      {(q.data?.decided.length ?? 0) > 0 && <Card title="Recently decided">
+        <table className="data compact"><thead><tr><th>#</th><th>Proposed</th><th>Outcome</th><th>Risk</th><th>From</th><th>Decided by</th><th>When</th><th>Note</th></tr></thead>
+          <tbody>{q.data!.decided.map((x) => <tr key={x.id}><td>{x.id}</td><td>{x.kind.replace(/_/g, " ")}</td>
+            <td>{x.state === "rejected" ? <Badge tone="amber">sent back</Badge> : <Badge tone={x.outcome === "not_a_risk" ? "neutral" : "green"}>{OUTCOME_TEXT[(x.outcome ?? x.kind) as ProposalKind]}</Badge>}</td>
+            <td>{x.result_risk ?? x.risk_id ?? "–"}</td><td>{SOURCE_TEXT[x.source] ?? x.source}</td><td>{x.decided_by}</td><td className="nowrap">{x.decided_utc}</td><td>{x.note ?? ""}</td></tr>)}</tbody></table>
+      </Card>}
+      <Modal open={!!d} onClose={() => setD(null)} width={720} title={d ? `Decide proposal #${d.id}` : ""}
+        subtitle="Choose what this is. The register changes only through this decision; lowering a score or accepting a risk still needs a second risk owner."
+        footer={<><Button onClick={() => setD(null)}>Cancel</Button><Button onClick={() => void decide(false)} disabled={note.trim().length < 5}>Send back</Button>
+          <Button variant="primary" onClick={() => void decide(true)}>Decide</Button></>}>
+        {error && <Notice tone="error">{error}</Notice>}
+        <div className="pick-list">{(Object.keys(OUTCOME_TEXT) as ProposalKind[]).map((k) => (
+          <label key={k} className="pick"><input type="radio" name="outcome" checked={outcome === k} onChange={() => setOutcome(k)} />
+            <span>{OUTCOME_TEXT[k]}{d?.kind === k ? <span className="sub"> (proposed)</span> : null}</span></label>))}</div>
+        {outcome === "new_risk" && <>
+          <Field label="The risk" hint="Because of [cause], [event] may happen, leading to [harm]." wide><textarea rows={2} value={f.risk} onChange={(e) => setF({ ...f, risk: e.target.value })} /></Field>
+          <Field label="Cause" wide><textarea rows={2} value={f.cause} onChange={(e) => setF({ ...f, cause: e.target.value })} /></Field>
+          <div className="row gap wrap">
+            <Field label="Kind (A.R.I.S.E.)"><select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value, subcategory: "" })}>
+              {(fw?.categories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+            <Field label="Sub-category"><select value={f.subcategory} onChange={(e) => setF({ ...f, subcategory: e.target.value })}><option value="">–</option>
+              {(fw?.categories.find((c) => c.id === f.category)?.subcategories ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+            <Field label="Component"><select value={f.component} onChange={(e) => setF({ ...f, component: e.target.value })}>
+              {(fw?.components ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+            <Field label="Owner"><input value={f.owner} onChange={(e) => setF({ ...f, owner: e.target.value })} placeholder="who owns this risk" /></Field>
+          </div>
+        </>}
+        {(outcome === "rescore" || outcome === "new_cause") && <Field label="Existing risk" wide><select value={f.risk_id} onChange={(e) => setF({ ...f, risk_id: e.target.value })}>
+          <option value="">Choose…</option>{regRisks.map((r: Risk) => <option key={r.id} value={r.id}>{r.id}: {r.risk.slice(0, 90)}</option>)}</select></Field>}
+        {outcome === "new_cause" && <Field label="The new cause" wide><textarea rows={2} value={f.cause} onChange={(e) => setF({ ...f, cause: e.target.value })} /></Field>}
+        {(outcome === "new_risk" || outcome === "rescore") && <div className="row gap wrap">
+          <Field label="Likelihood"><select value={f.likelihood} onChange={(e) => setF({ ...f, likelihood: Number(e.target.value) })}>
+            {(fw?.likelihood ?? []).map((x) => <option key={x.level} value={x.level}>{x.level} {x.name}: {x.meaning}</option>)}</select></Field>
+          <Field label="Severity"><select value={f.severity} onChange={(e) => setF({ ...f, severity: Number(e.target.value) })}>
+            {(fw?.severity ?? []).map((x) => <option key={x.level} value={x.level}>{x.level} {x.name}: {x.meaning}</option>)}</select></Field>
+          <div className="sub">Score {score} <Badge tone={BAND_TONE[band.level]}>{band.b?.name}</Badge> {band.b?.requires}</div>
+        </div>}
+        <Field label={outcome === "not_a_risk" ? "Why it is not a risk (required)" : "Note (required to send back)"} wide>
+          <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      </Modal>
     </>
   );
 }

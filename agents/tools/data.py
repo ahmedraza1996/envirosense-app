@@ -20,7 +20,9 @@ GOVERNANCE = Path(__file__).resolve().parents[2] / "governance"
 DOCS = {"intended_use": "intended_use.md", "ai_policy": "ai_policy.md", "impact_assessment": "impact_assessment.md", "roles": "roles.md",
         "incident_procedure": "incident_procedure.md", "acceptance_criteria": "acceptance_criteria.json", "records": "records/README.md",
         "datasheet": "datasheet_xbd.md", "agents_card_report_drafter": "agents/report_drafter.md",
-        "agents_card_incident_investigator": "agents/incident_investigator.md", "agents_card_audit_assistant": "agents/audit_assistant.md"}
+        "agents_card_incident_investigator": "agents/incident_investigator.md", "agents_card_audit_assistant": "agents/audit_assistant.md",
+        "agents_card_risk_identifier": "agents/risk_identifier.md", "agents_card_risk_assessor": "agents/risk_assessor.md",
+        "risk_management": "risk_management.md"}
 
 
 class ToolError(ValueError):
@@ -340,12 +342,164 @@ def list_agent_runs(user: dict, guard: Guard, limit: int = 30) -> dict:
     return {"runs": rs}
 
 
+# ---- risk identifier and risk assessor ----------------------------------------------------------------------------
+
+SEV_ORDER = {"low": 0, "medium": 1, "high": 2, "serious": 3}
+
+
+def _fw():
+    from ...api import risk_framework
+    return risk_framework
+
+
+def list_risk_signals(user: dict, guard: Guard, state: str = "open", min_severity: str = "low", limit: int = 25) -> dict:
+    """Open risk signals (or recent ones in another state), newest first, with what was measured and the limit it crossed."""
+    from ...api import sensors
+    if state not in ("open", "proposed", "dismissed", "all"):
+        raise ToolError("state is open, proposed, dismissed or all")
+    floor = SEV_ORDER.get(min_severity, 0)
+    out = []
+    for g in sensors.signals(None if state == "all" else state):
+        if SEV_ORDER.get(g["severity"], 0) < floor:
+            continue
+        out.append({"signal_id": g["id"], "sensor_id": g["sensor_id"], "sensor": guard.text(g["sensor_name"], "sensor name"), "severity": g["severity"],
+                    "category": g["category"], "subcategory": g["subcategory"], "component": g["component"], "segment": g["segment"],
+                    "state": g["state"], "occurrences": g["occurrences"], "measured": g["measured"], "limit": g["limit_value"],
+                    "baseline": g["baseline"], "cases": g["n"], "summary": guard.text(g["summary"], "signal summary"),
+                    "first_seen_utc": g.get("first_utc"), "last_seen_utc": g.get("last_utc"), "incident_id": g["incident_id"]})
+        if len(out) >= max(1, min(int(limit), 40)):
+            break
+    return {"state": state, "signals": out, "count": len(out)}
+
+
+def list_risks(user: dict, guard: Guard, component: str = "", category: str = "") -> dict:
+    from ...api import risks
+    rf = _fw()
+    out = []
+    for r in risks.list_risks():
+        if (component and r["component"] != component) or (category and r["category"] != category):
+            continue
+        out.append({"risk_id": r["id"], "category": r["category"], "subcategory": r["subcategory"], "component": r["component"],
+                    "risk": guard.text((r["risk"] or "")[:220], f"risk {r['id']}"), "likelihood": r["likelihood"], "severity": r["severity"],
+                    "score": r["score"], "band": rf.band(r["score"])["band"], "status": r["status"], "open_incidents": r["open_incidents"]})
+    return {"risks": out, "count": len(out)}
+
+
+def get_risk(user: dict, guard: Guard, risk_id: str) -> dict:
+    from ...api import risks
+    try:
+        r = risks.get(risk_id)
+    except KeyError:
+        raise ToolError(f"no risk {risk_id}")
+    with tx() as c:
+        links = rows(c, "SELECT linked_id, why FROM gov.risk_links WHERE risk_id = :i UNION SELECT risk_id, why FROM gov.risk_links WHERE linked_id = :i",
+                     i=risk_id)
+    return {"risk_id": r["id"], "category": r["category"], "subcategory": r["subcategory"], "component": r["component"],
+            "risk": guard.text(r["risk"], f"risk {risk_id}"), "cause": guard.text(r["cause"], f"cause of {risk_id}"),
+            "likelihood": r["likelihood"], "severity": r["severity"], "score": r["score"], "band": _fw().band(r["score"])["band"],
+            "status": r["status"], "controls": r["controls"], "planned": guard.text(r["planned"], f"plan of {risk_id}"),
+            "incidents": [{"id": i["id"], "severity": i["severity"], "state": i["state"], "opened": i["opened"]} for i in r["linked"]],
+            "links": [{"risk_id": l["linked_id"], "why": guard.text(l["why"], "risk link")} for l in links]}
+
+
+def get_risk_framework(user: dict, guard: Guard) -> dict:
+    fw = _fw().current()
+    return {"version": fw.get("version"),
+            "categories": [{"id": k["id"], "name": k["name"], "question": k.get("question"),
+                            "subcategories": [{"id": s["id"], "name": s["name"]} for s in k.get("subcategories") or []]} for k in fw["categories"]],
+            "components": [{"id": k["id"], "name": k["name"]} for k in fw["components"]],
+            "likelihood": [{"level": x["level"], "name": x["name"], "meaning": x["meaning"]} for x in fw["likelihood"]],
+            "severity": [{"level": x["level"], "name": x["name"], "meaning": x["meaning"]} for x in fw["severity"]],
+            "bands": [{"band": b["band"], "min": b["min"], "max": b["max"], "may_accept": b["may_accept"], "requires": b["requires"]} for b in fw["appetite"]]}
+
+
+def component_inventory(user: dict, guard: Guard, component: str) -> dict:
+    """What one component has: its sensors (and what they watch), its risks, its open signals, the thresholds its sensors use, and the models,
+    agents or data sources that live in it."""
+    from ...api import model_registry, sensors
+    if component not in _fw().component_ids():
+        raise ToolError(f"unknown component; known: {', '.join(sorted(_fw().component_ids()))}")
+    sens, thresholds = [], set()
+    for s in sensors.current():
+        if s["component"] != component:
+            continue
+        rule = s["rule"]
+        for v in (rule.get("limit"), rule.get("factor")):
+            if isinstance(v, dict) and v.get("threshold"):
+                thresholds.add(v["threshold"])
+        sens.append({"sensor_id": s["id"], "name": guard.text(s["name"], "sensor name"), "kind": s["kind"], "source": s["source"], "category": s["category"],
+                     "subcategory": s["subcategory"], "enabled": s["enabled"], "action": s["action"]})
+    out = {"component": component, "sensors": sens,
+           "risks": list_risks(user, guard, component=component)["risks"],
+           "open_signals": [g for g in list_risk_signals(user, guard, "open", "low", 40)["signals"] if g["component"] == component],
+           "thresholds": [{"key": k, "value": semantic.threshold(k)} for k in sorted(thresholds) if k in semantic.LIMITS]}
+    if component in ("model_release", "prediction", "evaluation", "training"):
+        out["models"] = [{"model_id": m["id"], "status": m["status"], "test_score": m["test_score"], "hold_score": m["hold_score"], "gate_open": m["gate_open"],
+                          "criteria_failed": m["failed"]} for m in model_registry.registry()][:8]
+    if component == "agents":
+        with tx() as c:
+            out["agents"] = rows(c, "SELECT a.key AS agent, a.suspended, v.version AS approved_version FROM agt.agents a "
+                                    "LEFT JOIN agt.agent_versions v ON v.agent_key = a.key AND v.status = 'approved' ORDER BY a.port")
+    if component in ("data", "image_intake"):
+        with tx() as c:
+            out["data_sources"] = rows(c, "SELECT licence, source, count(*) AS uploads, max(to_char(created_at, 'YYYY-MM-DD')) AS last_upload "
+                                          "FROM ingest.uploads GROUP BY licence, source ORDER BY uploads DESC LIMIT 10")
+        for d in out["data_sources"]:
+            d["licence"], d["source"] = guard.text(d["licence"], "upload licence"), guard.text(d["source"], "upload source")
+    return out
+
+
+def get_change(user: dict, guard: Guard, approval_id: int) -> dict:
+    """One approval request: what was asked, the payload, who asked and who decided (as pseudonyms), and when."""
+    from ...api import approvals
+    try:
+        r = approvals.get(int(approval_id))
+    except KeyError:
+        raise ToolError(f"no approval request {approval_id}")
+    payload = r.get("payload") if isinstance(r.get("payload"), dict) else json.loads(r.get("payload") or "{}")
+
+    def clean(v, where):
+        if isinstance(v, str):
+            return guard.text(v[:400], where)
+        if isinstance(v, dict):
+            return {k: clean(x, f"{where}.{k}") for k, x in list(v.items())[:30]}
+        if isinstance(v, list):
+            return [clean(x, where) for x in v[:30]]
+        return v
+    return {"approval_id": r["id"], "kind": r["kind"], "subject": r.get("subject"), "state": r["state"], "payload": clean(payload, "change payload"),
+            "requested_by": r.get("requested_by"), "decided_by": r.get("decided_by"), "requested_utc": r.get("requested_utc"),
+            "decided_utc": r.get("decided_utc"), "note": guard.text(r.get("decision_note") or "", "decision note")}
+
+
+def signal_history(user: dict, guard: Guard, sensor_id: str) -> dict:
+    """How often one sensor tripped: signals and their occurrences in the last 7, 30 and 90 days, the incidents they opened, and its current rule."""
+    from ...api import sensors
+    try:
+        s = sensors.get(sensor_id)
+    except KeyError:
+        raise ToolError(f"no sensor {sensor_id}")
+    with tx() as c:
+        h = one(c, "SELECT "
+                   "count(*) FILTER (WHERE last_seen > now() - interval '7 days') AS signals_7d, "
+                   "COALESCE(sum(occurrences) FILTER (WHERE last_seen > now() - interval '7 days'), 0) AS trips_7d, "
+                   "count(*) FILTER (WHERE last_seen > now() - interval '30 days') AS signals_30d, "
+                   "COALESCE(sum(occurrences) FILTER (WHERE last_seen > now() - interval '30 days'), 0) AS trips_30d, "
+                   "count(*) FILTER (WHERE last_seen > now() - interval '90 days') AS signals_90d, "
+                   "COALESCE(sum(occurrences) FILTER (WHERE last_seen > now() - interval '90 days'), 0) AS trips_90d, "
+                   "count(*) FILTER (WHERE state = 'dismissed') AS dismissed, count(DISTINCT incident_id) AS incidents "
+                   "FROM gov.risk_signals WHERE sensor_id = :s", s=sensor_id)
+    return {"sensor_id": sensor_id, "name": guard.text(s["name"], "sensor name"), "component": s["component"], "category": s["category"],
+            "severity": s["severity"], "rule": sensors.ruletext(s) if hasattr(sensors, "ruletext") else s["rule"],
+            **{k: int(v or 0) for k, v in h.items()}}
+
+
 def handler(name: str):
     return {f.__name__: f for f in (get_assessment_summary, list_alerts, get_limits_statement, get_model_card, get_incident, list_open_incidents,
                                     live_precision, dismissal_reasons, drift_statistics, review_behaviour, threshold_history, recent_decisions,
                                     audit_search, add_investigation_note, list_controls, get_control_evidence, sample_alerts, trace_alert,
                                     read_governance_document, list_access_reviews, verify_audit_chain, list_agent_runs, list_control_gaps,
-                                    traceability_test)}.get(name)
+                                    traceability_test, list_risk_signals, list_risks, get_risk, get_risk_framework, component_inventory,
+                                    get_change, signal_history)}.get(name)
 
 
 def pseudonymised(obj):

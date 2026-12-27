@@ -10,10 +10,21 @@ owner proposes a change, a second risk owner approves it, and every version is k
 2. **Risk signals**: sensors (Sensors page, table gov.sensors) watch every component, over measurements and over the hash-chained audit log.
    A trip records a signal with its evidence. Which sensors exist and what trips them is configuration a second risk owner approves; only how a
    quantity is measured is code (the catalogue in api/sensors.py). The first sensors are in governance/sensors_initial.json.
-3. **People**: a risk owner turns one or more signals into a proposal (a new risk, or a new score), or adds a risk directly.
-4. **Processes**: a risk that keeps getting incidents gets a proposal to raise its likelihood.
+3. **Governed agents**: the risk identifier (an AI agent released by two administrators) groups the open signals and matches them to the
+   register, scans one component against every A.R.I.S.E. sub-category, and reviews each approved change for what it could break. It asks the
+   risk assessor agent for scores (from how often the sensors tripped and whom the harm reaches) and links to other risks. What wakes them, which
+   skills are on and their limits are configuration in the agent registry, changed with a second administrator. They read only; every number
+   they write is checked against the records before a person sees it.
+4. **People**: a risk owner turns one or more signals into a proposal (a new risk, or a new score), or adds a risk directly.
+5. **Processes**: a risk that keeps getting incidents gets a proposal to raise its likelihood.
 
-A proposal changes nothing until a different risk owner accepts it. A dismissed signal keeps its reason.
+## Triage
+
+Every proposal waits on the **Risk triage** page as a qualification card that asks the same questions every time: the risk ("Because <cause>,
+<event> may happen, leading to <harm>"), the evidence, whether it is beyond normal variation, whom the harm reaches, which risks already cover it,
+the suggested score and its reason, and links. A risk owner chooses one of four outcomes, each recorded with the decision: **add a new risk**,
+**add a cause to an existing risk**, **re-score an existing risk**, or **not a risk** (with the reason); or **sends it back**, which reopens its
+signals. The person who filed a proposal never decides it. A signal an agent proposed on stays open until the decision.
 
 ## Kinds of risk (A.R.I.S.E.)
 

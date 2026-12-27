@@ -10,6 +10,10 @@
    investigator      the incident is the one asked about; "insufficient evidence" is consistent; a proposed change names a known threshold
    audit assistant   every control has exactly one finding; no control that the evidence shows as not met is called conforming; the traceability
                      counts equal what the ledger shows
+   risk identifier   every signal, risk and framework id it uses was in what it read; each signal it was shown is addressed exactly once; a new
+                     risk or cause is written as "Because ..."; scores are on the 1 to 5 scales; a scan stays in its component; a change review read
+                     the change
+   risk assessor     one score per draft it was sent, on the 1 to 5 scales; links name risks it read; it read the framework's scales
 """
 import re
 
@@ -266,7 +270,116 @@ def rules_audit(output: dict, steps: list, request: dict) -> list:
     return errs
 
 
-RULES = {"report_drafter": rules_report, "incident_investigator": rules_investigation, "audit_assistant": rules_audit}
+def _seen_risks(steps: list) -> set:
+    ids = set()
+    for o in _tool_outputs(steps, "list_risks"):
+        ids |= {r["risk_id"] for r in o.get("risks") or []}
+    for o in _tool_outputs(steps, "get_risk"):
+        ids.add(o.get("risk_id"))
+    for o in _tool_outputs(steps, "component_inventory"):
+        ids |= {r["risk_id"] for r in o.get("risks") or []}
+    return {i for i in ids if i}
+
+
+def rules_risk_identifier(output: dict, steps: list, request: dict) -> list:
+    from . import risk_framework
+    errs = []
+    subj = request.get("subject") or {}
+    skill = subj.get("skill") or "identify_from_signals"
+    props = output.get("proposals") or []
+    fw = risk_framework.current()
+    cats, comps = risk_framework.category_ids(fw), risk_framework.component_ids(fw)
+    risks_seen = _seen_risks(steps)
+    shown = {}
+    for o in _tool_outputs(steps, "list_risk_signals") + [{"signals": x.get("open_signals") or []} for x in _tool_outputs(steps, "component_inventory")]:
+        for g in o.get("signals") or []:
+            shown[g["signal_id"]] = g.get("state", "open")
+    if len(props) > 6:
+        errs.append(f"{len(props)} proposals; at most 6")
+    if skill == "identify_from_signals" and not _tool_outputs(steps, "list_risk_signals"):
+        errs.append("the signals were never read (list_risk_signals)")
+    if skill == "scan_component":
+        inv = _tool_outputs(steps, "component_inventory")
+        if not any(o.get("component") == subj.get("component") for o in inv):
+            errs.append(f"the inventory of {subj.get('component')} was never read (component_inventory)")
+    if skill == "review_change":
+        ch = _tool_outputs(steps, "get_change")
+        if not any(str(o.get("approval_id")) == str(subj.get("approval_id")) for o in ch):
+            errs.append(f"the change {subj.get('approval_id')} was never read (get_change)")
+    used: dict = {}
+    for i, p in enumerate(props, 1):
+        tag = f"proposal P{i}"
+        out = p.get("outcome")
+        rid = (p.get("risk_id") or "").strip()
+        if out in ("new_cause", "rescore"):
+            if rid not in risks_seen:
+                errs.append(f"{tag}: risk {rid or '(none)'} is not a risk it read from the register")
+        elif rid:
+            errs.append(f"{tag}: a {out} proposal names no existing risk (risk_id must be empty)")
+        if p.get("category") not in cats:
+            errs.append(f"{tag}: unknown kind of risk {p.get('category')}; known: {', '.join(sorted(cats))}")
+        elif p.get("subcategory") and p["subcategory"] not in risk_framework.subcategory_ids(p["category"], fw):
+            errs.append(f"{tag}: {p['subcategory']} is not a sub-category of {p['category']}")
+        if p.get("component") not in comps:
+            errs.append(f"{tag}: unknown component {p.get('component')}")
+        if skill == "scan_component" and p.get("component") != subj.get("component"):
+            errs.append(f"{tag}: a scan of {subj.get('component')} proposed a risk in {p.get('component')}")
+        for k in ("likelihood", "severity"):
+            if not isinstance(p.get(k), int) or not 1 <= p[k] <= 5:
+                errs.append(f"{tag}: {k} must be 1 to 5")
+        text = (p.get("statement") or {}).get("text") or ""
+        if out in ("new_risk", "new_cause") and (len(text) < 40 or "because" not in text.lower()):
+            errs.append(f"{tag}: write the risk as one sentence: \"Because <cause>, <event> may happen, leading to <harm>.\"")
+        for sid in p.get("signal_ids") or []:
+            if sid not in shown:
+                errs.append(f"{tag}: signal #{sid} is not a signal it read")
+            used[sid] = used.get(sid, 0) + 1
+        for r in list(p.get("covered_by") or []) + list(p.get("links") or []):
+            if r and r not in risks_seen:
+                errs.append(f"{tag}: risk {r} (covered by / links) is not a risk it read from the register")
+    if skill == "identify_from_signals" and not output.get("insufficient_evidence"):
+        missing = sorted(k for k, st in shown.items() if st == "open" and k not in used)
+        twice = sorted(k for k, n in used.items() if n > 1)
+        if missing:
+            errs.append(f"signals shown but not addressed: {', '.join('#' + str(m) for m in missing[:20])}; address each in a proposal or as not a risk")
+        if twice:
+            errs.append(f"signals addressed more than once: {', '.join('#' + str(m) for m in twice[:20])}")
+    return errs
+
+
+def rules_risk_assessor(output: dict, steps: list, request: dict) -> list:
+    errs = []
+    subj = request.get("subject") or {}
+    asked = [str(x.get("ref")) for x in subj.get("items") or []]
+    skills = subj.get("skills") or ["score_risk", "correlate"]
+    if not _tool_outputs(steps, "get_risk_framework"):
+        errs.append("the framework's scales were never read (get_risk_framework)")
+    got: dict = {}
+    for sc in output.get("scores") or []:
+        got[str(sc.get("ref"))] = got.get(str(sc.get("ref")), 0) + 1
+        for k in ("likelihood", "severity"):
+            if not isinstance(sc.get(k), int) or not 1 <= sc[k] <= 5:
+                errs.append(f"{sc.get('ref')}: {k} must be 1 to 5")
+    if "score_risk" in skills and asked:
+        missing = [r for r in asked if r not in got]
+        if missing:
+            errs.append(f"no score for {', '.join(missing)}")
+        extra = [r for r in got if r not in asked]
+        if extra:
+            errs.append(f"scores for drafts it was not sent: {', '.join(extra)}")
+        if any(n > 1 for n in got.values()):
+            errs.append("more than one score for the same draft")
+    seen = _seen_risks(steps)
+    for l in output.get("links") or []:
+        if l.get("risk_id") not in seen:
+            errs.append(f"link {l.get('ref')} to {l.get('risk_id')}: not a risk it read from the register")
+        if asked and str(l.get("ref")) not in asked:
+            errs.append(f"link for {l.get('ref')}, a draft it was not sent")
+    return errs
+
+
+RULES = {"report_drafter": rules_report, "incident_investigator": rules_investigation, "audit_assistant": rules_audit,
+         "risk_identifier": rules_risk_identifier, "risk_assessor": rules_risk_assessor}
 
 
 def check(agent: str, output: dict, steps: list, run_id: int, request: dict, people: list) -> dict:

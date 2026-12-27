@@ -23,7 +23,7 @@ from ..agents.common.a2a_client import ask_agent
 from ..agents.common.llm import sha256
 from ..db import semantic
 from ..db.engine import one, rows, run, tx
-from . import agent_checks, agent_ledger, audit, auth, decisions, incident_register
+from . import agent_checks, agent_config, agent_ledger, audit, auth, decisions, incident_register
 
 RECORDS = Path(__file__).resolve().parents[1] / "governance" / "records"
 _STAMP = "YYYY-MM-DD HH24:MI:SS"
@@ -164,6 +164,13 @@ def registry() -> dict:
         a["approved"] = next((v for v in a["versions"] if v["status"] == "approved"), None)
         a["tools"] = [t for t in tools if t["agent_key"] == a["key"]]
         a["stats"] = st.get(a["key"], {"runs": 0, "passed": 0, "checks_failed": 0, "failed": 0, "tokens": 0})
+        try:
+            cur = agent_config.current(a["key"])
+            ag = _agent(a["key"])
+            a["config"] = {"version": cur["version"], **cur["config"]}
+            a["skills"] = [{"id": x["id"], "name": x["name"]} for x in ag.skills]
+        except KeyError:
+            a["config"], a["skills"] = None, []
         for v in a["versions"]:
             v["gate"] = gate(v)
     return {"agents": agents, "enabled": semantic.threshold("agents_enabled") >= 0.5, "tokens_today": agent_ledger.tokens_today(),
@@ -190,20 +197,40 @@ def _open_run(key: str, version_id: int, purpose: str, trigger: str, user: dict,
                    u=user.get("unit"), s=json.dumps(subject), par=parent)
 
 
+DELEGATES = {"audit_assistant": ("incident_investigator", {"question": "incident handling"}),
+             "risk_identifier": ("risk_assessor", {"items": "draft risks sent by the risk identifier"})}
+
+
+def skill_of(key: str, subject: dict) -> str:
+    """The skill a request asks for: an agent with several skills reads it from the subject; the others have one."""
+    a = _agent(key)
+    if hasattr(a, "skill_of"):
+        try:
+            return a.skill_of(subject)
+        except ValueError as e:
+            raise AgentError(str(e)) from None
+    return a.skills[0]["id"]
+
+
 def start(key: str, subject: dict, user: dict, trigger: str = "person", purpose: str = "use", wait: bool = False) -> dict:
     a = _agent(key)
     why = agent_ledger.may_run(key)
     if why:
         raise AgentError(why, 409)
+    sk = skill_of(key, subject)
+    if not agent_config.skill_on(key, sk):
+        raise AgentError(f"the skill {sk} of {key} is switched off in its configuration (Agents page)", 409)
     v = _version_for(key, purpose)
     r = _open_run(key, v["id"], purpose, trigger, user, subject)
-    request = {"subject": subject, "run_id": r["id"]}
-    if key == "audit_assistant":
-        vi = _version_for("incident_investigator", "evaluation" if purpose == "evaluation" else "use")
-        child = _open_run("incident_investigator", vi["id"], purpose, "delegation", user, {"question": "incident handling"}, parent=r["id"])
-        ttl_child = _agent("incident_investigator").max_seconds + 300
-        request["delegations"] = {"incident_investigator": {"run_id": child["id"], "token": tokens.issue(
-            "incident_investigator", child["id"], user["username"], purpose, ttl_child, parent_run=r["id"])}}
+    request = {"subject": subject, "run_id": r["id"], "limits": agent_config.config(key).get("limits") or {}}
+    dk, dsubj = DELEGATES.get(key, (None, None))
+    if dk and agent_config.config(dk).get("skills_on") and not agent_ledger.may_run(dk):
+        vi = _version_for(dk, "evaluation" if purpose == "evaluation" else "use")
+        child = _open_run(dk, vi["id"], purpose, "delegation", user, dsubj, parent=r["id"])
+        ttl_child = _agent(dk).max_seconds + 300
+        request["delegations"] = {dk: {"run_id": child["id"], "skills": agent_config.config(dk).get("skills_on"),
+                                       "limits": agent_config.config(dk).get("limits") or {},
+                                       "token": tokens.issue(dk, child["id"], user["username"], purpose, ttl_child, parent_run=r["id"])}}
     token = tokens.issue(key, r["id"], user["username"], purpose, a.max_seconds + 300)
     audit.log("agent_run_started", user["username"], subject.get("assessment_id"), agent=key, run=r["id"], version=v["version"], purpose=purpose,
               trigger=trigger, subject=subject)
@@ -286,6 +313,8 @@ async def _drive(key: str, run_id: int, request: dict, token: str) -> None:
         checks = {k: v for k, v in chk.items() if k != "claims"}
         checks.update(attempts=attempt, stop_reason=last_art.get("stop_reason"), seconds=last_art.get("seconds"))
         _close(run_id, "completed" if chk["passed"] else "checks_failed", output=last_art["output"], md=last_md, checks=checks, pt=pt, ct=ct, model=model)
+        if chk["passed"] and key == "risk_identifier":
+            file_risk_proposals(run_id)
 
 
 def _finish_delegation(d: dict, parent_request: dict) -> None:
@@ -301,7 +330,9 @@ def _finish_delegation(d: dict, parent_request: dict) -> None:
         _close(rid, "failed", error=d.get("message") or d.get("state") or "no result")
         return
     pt, ct = _record_report(rid, art)
-    chk = agent_checks.check("incident_investigator", art["output"], agent_ledger.steps(rid), rid, {"subject": r["subject"]}, _people())
+    subj = {**(r["subject"] if isinstance(r["subject"], dict) else {}), **({"items": d["items"]} if d.get("items") else {}),
+            **({"skills": d["skills"]} if d.get("skills") else {})}
+    chk = agent_checks.check(r["agent_key"], art["output"], agent_ledger.steps(rid), rid, {"subject": subj}, _people())
     with tx() as c:
         for cl in chk["claims"]:
             run(c, "INSERT INTO agt.claims (run_id, claim_no, text, value, step_id, field_path, recorded, verified, reason) "
@@ -350,17 +381,119 @@ def wait(run_id: int, timeout: float | None = None) -> dict:
 SYSTEM = {"username": "system (monitoring)", "unit": None, "role": "auditor"}
 
 
+RISK_SYSTEM = {"username": "system (risk watch)", "unit": None, "role": "auditor"}
+SEV_ORDER = {"low": 0, "medium": 1, "high": 2, "serious": 3}
+
+
+def _approved(key: str) -> bool:
+    with tx() as c:
+        return bool(one(c, "SELECT 1 AS x FROM agt.agent_versions WHERE agent_key = :k AND status = 'approved'", k=key))
+
+
 def investigate_new_incident(incident: dict) -> dict | None:
-    """Started by the monitoring when it opens an incident: only when the investigator's approved version is running and agents may run."""
+    """Started by the monitoring when it opens an incident: only when its configuration wakes it on incidents, its approved version is running
+    and agents may run."""
+    if not agent_config.wake("incident_investigator").get("on_incident", False):
+        return None
     try:
         return start("incident_investigator", {"incident_id": incident["id"]}, SYSTEM, trigger="incident")
     except Exception:  # noqa: BLE001  best effort from the monitoring: no approved investigator, agents off, a service down
         return None
 
 
+def wake_on_signals() -> dict | None:
+    """Called after each sensor pass. Starts the risk identifier on the open signals no proposal covers yet, when its configuration says so: at
+    least min_signals of at least min_severity, and no identification run in the last interval_minutes. Only an approved version runs."""
+    w = agent_config.wake("risk_identifier")
+    if not w.get("on_signals") or not agent_config.skill_on("risk_identifier", "identify_from_signals") or not _approved("risk_identifier"):
+        return None
+    floor = SEV_ORDER.get(w.get("min_severity", "low"), 0)
+    with tx() as c:
+        sev = [r["severity"] for r in rows(c, "SELECT severity FROM gov.risk_signals WHERE state = 'open' AND proposal_id IS NULL")]
+        recent = one(c, "SELECT 1 AS x FROM agt.runs WHERE agent_key = 'risk_identifier' AND subject->>'skill' = 'identify_from_signals' "
+                        "AND started_at > now() - make_interval(mins => :m)", m=int(w.get("interval_minutes", 60)))
+    n = sum(SEV_ORDER.get(x, 0) >= floor for x in sev)
+    if recent or n < int(w.get("min_signals", 1)) or agent_ledger.may_run("risk_identifier"):
+        return None
+    try:
+        return start("risk_identifier", {"skill": "identify_from_signals", "min_severity": w.get("min_severity", "low")}, RISK_SYSTEM, trigger="signal")
+    except Exception:  # noqa: BLE001  best effort from the scheduler
+        return None
+
+
+def wake_on_change(approval_id: int, kind: str) -> dict | None:
+    """Called when an approved change is applied: a pre-mortem by the risk identifier, for the kinds its configuration lists."""
+    w = agent_config.wake("risk_identifier")
+    if kind not in (w.get("on_change") or []) or not agent_config.skill_on("risk_identifier", "review_change") or not _approved("risk_identifier"):
+        return None
+    try:
+        return start("risk_identifier", {"skill": "review_change", "approval_id": int(approval_id)}, RISK_SYSTEM, trigger="change")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def scan_component(component: str, user: dict) -> dict:
+    from . import risk_framework
+    if component not in risk_framework.component_ids():
+        raise AgentError(f"unknown component {component}")
+    return start("risk_identifier", {"skill": "scan_component", "component": component}, user)
+
+
+def file_risk_proposals(run_id: int) -> list:
+    """A risk identifier run that passed its checks: each proposal goes to the Risk triage queue, with its qualification card and the assessor's
+    suggestions. The signals it rests on stay open, marked as in triage, until a risk owner decides. Evaluation runs file nothing."""
+    from . import risks
+    r = agent_ledger.get_run(run_id)
+    if not r or r["purpose"] != "use" or r["state"] != "completed" or not isinstance(r.get("output"), dict):
+        return []
+    subj = r["subject"] if isinstance(r["subject"], dict) else {}
+    with tx() as c:
+        kid = one(c, "SELECT id, output FROM agt.runs WHERE parent_run_id = :p AND agent_key = 'risk_assessor' AND state = 'completed' ORDER BY id DESC LIMIT 1",
+                  p=run_id)
+    ass = (kid or {}).get("output") or {}
+    scores = {s_["ref"]: s_ for s_ in ass.get("scores") or []}
+    links = {}
+    for l in ass.get("links") or []:
+        links.setdefault(l["ref"], []).append({"risk_id": l["risk_id"], "why": l["why"]["text"]})
+    filed = []
+    for i, p in enumerate(r["output"].get("proposals") or [], 1):
+        ref, kind = f"P{i}", p["outcome"]
+        rid = (p.get("risk_id") or "").strip() or None
+        ids = sorted({int(x) for x in p.get("signal_ids") or []})
+        a = scores.get(ref)
+        card = {"skill": subj.get("skill"), "run_id": run_id, "ref": ref, "outcome": kind, "statement": p["statement"]["text"],
+                "evidence": p["evidence"]["text"], "beyond_normal": p["beyond_normal"]["text"], "reaches": p["reaches"],
+                "covered_by": p.get("covered_by") or [], "links": sorted(set(p.get("links") or []) | {x["risk_id"] for x in links.get(ref, [])}),
+                "link_reasons": links.get(ref, []), "category": p["category"], "subcategory": p.get("subcategory") or None, "component": p["component"],
+                "suggested": {"likelihood": p["likelihood"], "severity": p["severity"], "reason": p["score_reason"]["text"]},
+                "assessor": {"likelihood": a["likelihood"], "severity": a["severity"], "reason": a["reason"]["text"], "run_id": kid["id"]} if a else None}
+        lik, sev = (a["likelihood"], a["severity"]) if a else (p["likelihood"], p["severity"])
+        if kind == "new_risk":
+            payload = {"risk": p["statement"]["text"], "cause": p["evidence"]["text"][:600], "category": p["category"],
+                       "subcategory": p.get("subcategory") or None, "component": p["component"], "likelihood": lik, "severity": sev}
+        elif kind == "rescore":
+            payload = {"likelihood": lik, "severity": sev}
+        elif kind == "new_cause":
+            payload = {"cause": p["statement"]["text"]}
+        else:
+            payload = {}
+        key_part = ",".join(map(str, ids)) or sha256(p["statement"]["text"])[:12]
+        res = risks.propose(kind, rid, payload, f"Risk identifier (agent run {run_id}, {subj.get('skill')}): {p['evidence']['text']}"[:2000],
+                            "agent.risk_identifier", dedup=f"agent:{kind}:{rid or p['component']}:{key_part}", source="agent", signal_ids=ids,
+                            run_id=run_id, card=card)
+        if res:
+            filed.append(res["id"])
+            if ids:
+                with tx() as c:
+                    run(c, "UPDATE gov.risk_signals SET proposal_id = :p WHERE id = ANY(:ids) AND state = 'open' AND proposal_id IS NULL", p=res["id"], ids=ids)
+    audit.log("risk_proposals_filed", "agent.risk_identifier", None, run=run_id, proposals=filed, skill=subj.get("skill"))
+    return filed
+
+
 # ---- what people see and decide ---------------------------------------------------------------------------------
 
-DECIDERS = {"report_drafter": "export", "incident_investigator": "incident_manage", "audit_assistant": "audit"}
+DECIDERS = {"report_drafter": "export", "incident_investigator": "incident_manage", "audit_assistant": "audit",
+            "risk_identifier": "risk_manage", "risk_assessor": "risk_manage"}
 
 
 def _visible(r: dict, user: dict) -> bool:

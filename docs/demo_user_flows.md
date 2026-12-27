@@ -304,6 +304,25 @@ Risks are found while the system runs, not only written by hand: a sensor watche
 
 **Governance shown:** how risk is classified and scored is versioned configuration, never edited in place.
 
+### Flow 6.12: Let the AI agents find risks, and triage what they propose
+
+The risk identifier agent reads the open signals, the register and the framework, asks the risk assessor agent for scores over A2A, and drafts proposals. It runs by itself on new signals and after approved changes (once two administrators have released it), or on request.
+
+1. **Risk triage** → **Find risks in the open signals** (or choose a component → **Scan**). The agent run opens on **Agent runs**: every tool call, the delegated assessor run, every number checked against the records.
+2. Back on **Risk triage**, each proposal is a **qualification card**: the risk ("Because …, … may happen, leading to …"), the evidence, beyond normal variation?, whom the harm reaches, risks already covering it, the identifier's and the assessor's scores, links.
+3. **Decide** → choose **Add a new risk**, **Add a cause to an existing risk**, **Re-score an existing risk** or **Not a risk**, adjust the fields, add a note → **Decide**. Or **Send back** with a reason: the signals reopen.
+4. **Risk register** → the new risk shows origin "agent", its A.R.I.S.E. kind, component and links.
+
+**Governance shown:** an AI agent finds and argues for risks with checked evidence; it can never write to the register. A person decides each proposal, and never one they filed themselves.
+
+### Flow 6.13: Configure an agent in the registry
+
+1. **Agents** → an agent's card → **Configuration**: which skills are on, what starts it without a person, its limits.
+2. **Change** → for example switch off **Scan a component**, or wake the identifier only on high signals → reason → **Request approval**.
+3. `nda.admin` approves it on **Approvals** (worded "Change the configuration of agent …" with the list of changes). A switched-off skill is then refused, and the decision log has the entry.
+
+**Governance shown:** what an agent may do is configuration with two-person control; raising its limits or changing its instructions is a new version that must be evaluated and released.
+
 ---
 
 ## 7. `nda.admin`: System administrator, National (the second administrator)

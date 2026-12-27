@@ -199,7 +199,8 @@ def _incident_text(s: dict, r: dict, t: dict):
 def check(actor: str = ACTOR) -> list:
     """One pass of the sensors (gov.sensors, configured on the Sensors page): every trip records a risk signal; a sensor whose action is "incident"
     also raises one incident per problem (a second run adds a note to the open one). Then: resolve the low and medium incidents of sensors that have
-    passed long enough, suspend agents whose drafts keep failing, and start the investigator on newly opened incidents. Returns what was raised or noted."""
+    passed long enough, suspend agents whose drafts keep failing, start the investigator on newly opened incidents and the risk identifier on
+    new signals (each as its configuration in the agent registry says). Returns what was raised or noted."""
     from . import agent_gateway, sensors
     res = sensors.run_all(actor, _incident_text)
     raised = res["incidents"]
@@ -212,6 +213,7 @@ def check(actor: str = ACTOR) -> list:
         if len(inc.get("events") or []) <= 3 and inc.get("kind") != "audit_chain" and inc.get("state") == "open" \
                 and not any(e["action"] == "note" for e in inc.get("events") or []):    # newly opened: the investigator starts on it
             agent_gateway.investigate_new_incident(inc)
+    agent_gateway.wake_on_signals()                        # the risk identifier, when its configuration wakes it on new signals
     return raised
 
 

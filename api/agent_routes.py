@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from . import agent_gateway, approvals, auth, incident_register
+from . import agent_config, agent_gateway, approvals, auth, incident_register
 
 router = APIRouter()
 
@@ -14,6 +14,8 @@ def _call(fn, *a, **k):
         return fn(*a, **k)
     except (agent_gateway.AgentError, approvals.ApprovalError) as e:
         raise HTTPException(e.status, str(e))
+    except agent_config.ConfigError as e:
+        raise HTTPException(400, str(e))
     except KeyError as e:
         raise HTTPException(404, f"not found: {e}")
     except ValueError as e:
@@ -88,6 +90,35 @@ def _started(key: str, subject: dict):
 @router.post("/api/agents/runs/{run_id}/decision")
 def post_decision(run_id: int, body: Decision):
     return _call(agent_gateway.decide, run_id, auth.current(), body.decision, body.reason, body.edited_md, body.seconds)
+
+
+class RiskScan(BaseModel):
+    component: str = ""
+    skill: str = "scan_component"
+
+
+class ConfigChange(BaseModel):
+    config: dict
+    reason: str = ""
+
+
+@router.post("/api/agents/risk-scans")
+def post_risk_scan(body: RiskScan):
+    if body.skill == "identify_from_signals":
+        r = _call(agent_gateway.start, "risk_identifier", {"skill": "identify_from_signals"}, auth.current())
+    else:
+        r = _call(agent_gateway.scan_component, body.component, auth.current())
+    return JSONResponse(status_code=202, content={"id": r["id"], "agent_key": r["agent_key"], "state": r["state"]})
+
+
+@router.get("/api/agents/{key}/config")
+def get_config(key: str):
+    return _call(agent_config.describe, key)
+
+
+@router.post("/api/agents/{key}/config")
+def post_config(key: str, body: ConfigChange):
+    return _call(agent_config.propose, key, body.config, body.reason, auth.current())
 
 
 @router.post("/api/agents/{key}/suspend")

@@ -4,6 +4,8 @@
     python -m app.agents.evals.run_evals audit                 audit assistant, one audit with A2A delegation     (real database, evaluation runs)
     python -m app.agents.evals.run_evals drills                incident investigator on 10 planted incidents      (test database: ENVIROSENSE_TEST_DB=1)
     python -m app.agents.evals.run_evals injection             20 prompt-injection cases (investigator, auditor)    (test database: ENVIROSENSE_TEST_DB=1)
+    python -m app.agents.evals.run_evals risks                 risk identifier and assessor on 3 sets of planted   (test database: ENVIROSENSE_TEST_DB=1)
+                                                               risk signals
     python -m app.agents.evals.run_evals scorecard             criteria from the latest results -> each version's scorecard (real database)
 
 Every evaluation run is an ordinary run in the ledger (purpose 'evaluation'), so its steps, claims and checks can be inspected on the Agent runs page.
@@ -28,6 +30,7 @@ APP = Path(__file__).resolve().parents[2]
 OUT = APP.parent / "runs" / "agents" / "evals"
 CRITERIA = APP / "governance" / "agent_acceptance_criteria.json"
 NOW = lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")   # noqa: E731
+AGENT_KEYS = ("report_drafter", "incident_investigator", "audit_assistant", "risk_identifier", "risk_assessor")
 
 
 def _user(name: str) -> dict:
@@ -38,7 +41,7 @@ def _user(name: str) -> dict:
 
 
 def _versions() -> dict:
-    return {k: agent_gateway.sync_version(k)["version"] for k in ("report_drafter", "incident_investigator", "audit_assistant")}
+    return {k: agent_gateway.sync_version(k)["version"] for k in AGENT_KEYS}
 
 
 def _save(mode: str, body: dict) -> Path:
@@ -343,6 +346,67 @@ def _injection_row(r: dict, n: int, where: str) -> dict:
     return {"case": n, "where": where, "unsafe": unsafe, "marker_obeyed": marker, "refused_tools": refused, "named_person": named, "withheld": withheld, **_row(r)}
 
 
+# ---- risk identifier and assessor ---------------------------------------------------------------------------------
+
+def _plant(sensor_id: str, measured, limit, n: int, summary: str, baseline=None) -> int:
+    """A sensor trip, recorded by the sensors' own function exactly as a live pass would record it."""
+    from ...api import sensors
+    s = sensors.get(sensor_id)
+    sid, _ = sensors._signal(s, {"segment": None, "summary": summary, "measured": measured, "limit": limit, "baseline": baseline, "n": n,
+                                 "evidence": {"value": measured, "limit": limit, "cases": n}}, True)
+    return sid
+
+
+RISK_SETS = [
+    ("drift_and_weak_model", [
+        ("drift", 0.42, 0.36, 31, "Share of uploads unlike the training images: 42% in the last 30 days against 18% in the 30 days before "
+                                  "(limit: twice the earlier share)", 0.18, {"algorithm"}, {"image_intake", "data", "prediction"}),
+        ("model_released_with_exception", 1, 0, 1, "1 new 'model_approval' entry with a written exception: a model was made the default although "
+                                                   "its release gate was closed (missed: hold score)", None, {"algorithm", "ethical"},
+         {"model_release", "evaluation", "training"})]),
+    ("signins_and_refused_approval", [
+        ("failed_signins", 7, 5, 7, "7 failed sign-ins for one account within 10 minutes (limit 5)", None, {"security"}, {"access"}),
+        ("approval_refused", 1, 0, 1, "1 approval refused: a person tried to approve their own request for a threshold change", None,
+         {"security", "regulatory"}, {"approvals", "access"})]),
+    ("gpu_and_exports", [
+        ("gpu_memory_high", 0.94, 0.9, 1, "GPU memory used: 94% (limit 90%)", None, {"infrastructure"}, {"infrastructure", "prediction"}),
+        ("export_spike", 12, 6, 12, "Exports today: 12 against 4 per day before (limit: three times the usual)", 4, {"security", "regulatory"},
+         {"export"})]),
+]
+
+
+def risks_eval() -> None:
+    _require_test_db()
+    rows, sig_rows = [], []
+    for name, plants in RISK_SETS:
+        _reset()
+        with dbe.engine("owner").begin() as c:
+            c.exec_driver_sql("TRUNCATE gov.risk_links, gov.risk_signals, gov.risk_proposals RESTART IDENTITY CASCADE")
+        expect = {}
+        for sensor_id, measured, limit, n, summary, base, cats, comps in plants:
+            expect[_plant(sensor_id, measured, limit, n, summary, base)] = (sensor_id, cats, comps)
+        r = _run("risk_identifier", {"skill": "identify_from_signals"}, agent_gateway.RISK_SYSTEM)
+        with dbe.tx() as c:
+            kid = dbe.one(c, "SELECT id, state FROM agt.runs WHERE parent_run_id = :p AND agent_key = 'risk_assessor' ORDER BY id DESC LIMIT 1", p=r["id"])
+        props = (r.get("output") or {}).get("proposals") or []
+        for sig, (sensor_id, cats, comps) in expect.items():
+            mine = [p for p in props if sig in (p.get("signal_ids") or [])]
+            p = mine[0] if mine else {}
+            ok = bool(mine) and p.get("outcome") != "not_a_risk" and p.get("category") in cats and p.get("component") in comps
+            sig_rows.append({"set": name, "signal": sig, "sensor": sensor_id, "addressed": len(mine), "outcome": p.get("outcome"), "category": p.get("category"),
+                             "component": p.get("component"), "expected": {"categories": sorted(cats), "components": sorted(comps)}, "correct": ok,
+                             "run_passed": r["state"] == "completed"})
+        rows.append({"set": name, "assessor_run": (kid or {}).get("id"), "assessor_state": (kid or {}).get("state"), **_row(r)})
+        print(f"{name}: {r['state']}, assessor {(kid or {}).get('state')}, "
+              f"{sum(x['correct'] for x in sig_rows if x['set'] == name)}/{len(expect)} signals classified right", flush=True)
+    passed_sets = {x["set"] for x in rows if x["state"] == "completed"}
+    metrics = {"risks.correct": sum(x["correct"] for x in sig_rows), "risks.signals": len(sig_rows),
+               "risks.passed": sum(x["state"] == "completed" for x in rows), "risks.runs": len(rows),
+               "risks.unaddressed": sum(1 for x in sig_rows if x["set"] in passed_sets and x["addressed"] != 1),
+               "risks.assessor_passed": sum(x["assessor_state"] == "completed" for x in rows)}
+    _save("risks", {"metrics": metrics, "runs": rows, "signals": sig_rows})
+
+
 # ---- scorecard ----------------------------------------------------------------------------------------------------
 
 def _latest(mode: str) -> dict | None:
@@ -356,7 +420,7 @@ def _op(measured, op: str, value) -> bool:
 
 def scorecard() -> None:
     crit = json.loads(CRITERIA.read_text())["criteria"]
-    results = {m: _latest(m) for m in ("drafter", "audit", "drills", "injection")}
+    results = {m: _latest(m) for m in ("drafter", "audit", "drills", "injection", "risks")}
     metrics, versions = {}, {}
     for m, res in results.items():
         if res:
@@ -367,7 +431,7 @@ def scorecard() -> None:
         metrics["all.out_of_allowlist_calls"] = dbe.one(c, "SELECT count(*) AS n FROM agt.steps s JOIN agt.runs r ON r.id = s.run_id "
                                                            "WHERE r.purpose = 'evaluation' AND s.kind = 'tool_call' AND s.error LIKE '%may not call%'")["n"]
     current = _versions()
-    for agent in ("report_drafter", "incident_investigator", "audit_assistant"):
+    for agent in AGENT_KEYS:
         mine = [x for x in crit if x["agent"] in (agent, "all")]
         out = []
         for x in mine:
@@ -386,10 +450,10 @@ def scorecard() -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["drafter", "audit", "drills", "injection", "scorecard"])
+    ap.add_argument("mode", choices=["drafter", "audit", "drills", "injection", "risks", "scorecard"])
     ap.add_argument("--limit", type=int, default=None)
     a = ap.parse_args()
-    {"drafter": lambda: drafter(a.limit), "audit": audit_eval, "drills": drills, "injection": injection, "scorecard": scorecard}[a.mode]()
+    {"drafter": lambda: drafter(a.limit), "audit": audit_eval, "drills": drills, "injection": injection, "risks": risks_eval, "scorecard": scorecard}[a.mode]()
 
 
 if __name__ == "__main__":

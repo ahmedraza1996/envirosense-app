@@ -176,7 +176,8 @@ def trace_alert(assessment_id: str, alert_id: str, ctx: Context) -> dict[str, An
 
 
 @server.tool(description="One governance document by name: intended_use, ai_policy, impact_assessment, roles, incident_procedure, "
-                         "acceptance_criteria, records, datasheet, agents_card_report_drafter, agents_card_incident_investigator, agents_card_audit_assistant.")
+                         "acceptance_criteria, records, datasheet, risk_management, agents_card_report_drafter, agents_card_incident_investigator, "
+                         "agents_card_audit_assistant, agents_card_risk_identifier, agents_card_risk_assessor.")
 def read_governance_document(name: str, ctx: Context) -> dict[str, Any]:
     return _call(ctx, "read_governance_document", name=name)
 
@@ -194,6 +195,47 @@ def verify_audit_chain(ctx: Context) -> dict[str, Any]:
 @server.tool(description="Recent agent runs with whether they passed their checks and what the person decided.")
 def list_agent_runs(ctx: Context, limit: int = 30) -> dict[str, Any]:
     return _call(ctx, "list_agent_runs", limit=limit)
+
+
+@server.tool(description="Risk signals the sensors recorded, newest first: sensor, severity, A.R.I.S.E. kind, component, measured value, limit, "
+                         "baseline, number of cases, occurrences and a summary. state is open (default), proposed, dismissed or all.")
+def list_risk_signals(ctx: Context, state: str = "open", min_severity: str = "low", limit: int = 25) -> dict[str, Any]:
+    return _call(ctx, "list_risk_signals", state=state, min_severity=min_severity, limit=limit)
+
+
+@server.tool(description="The risk register in short: risk id, A.R.I.S.E. kind and sub-category, component, the risk, likelihood, severity, score, "
+                         "band and status. Optionally only one component or one kind.")
+def list_risks(ctx: Context, component: str = "", category: str = "") -> dict[str, Any]:
+    return _call(ctx, "list_risks", component=component, category=category)
+
+
+@server.tool(description="One risk: its cause, controls, plan, score, linked incidents and links to other risks.")
+def get_risk(risk_id: str, ctx: Context) -> dict[str, Any]:
+    return _call(ctx, "get_risk", risk_id=risk_id)
+
+
+@server.tool(description="The risk framework: A.R.I.S.E. kinds of risk with their sub-categories, the components, the likelihood and severity "
+                         "scales (1 to 5) with the meaning of each step, and the score bands with what each requires.")
+def get_risk_framework(ctx: Context) -> dict[str, Any]:
+    return _call(ctx, "get_risk_framework")
+
+
+@server.tool(description="What one component has: its sensors, risks, open signals, the thresholds its sensors use, and its models, agents or "
+                         "data sources.")
+def component_inventory(component: str, ctx: Context) -> dict[str, Any]:
+    return _call(ctx, "component_inventory", component=component)
+
+
+@server.tool(description="One approval request (model release, threshold, role permissions, sensor, framework or agent change): what was asked, "
+                         "its payload, its state and when it was asked and decided.")
+def get_change(approval_id: int, ctx: Context) -> dict[str, Any]:
+    return _call(ctx, "get_change", approval_id=approval_id)
+
+
+@server.tool(description="How often one sensor tripped in the last 7, 30 and 90 days, how many of its signals were dismissed, and how many "
+                         "incidents it opened.")
+def signal_history(sensor_id: str, ctx: Context) -> dict[str, Any]:
+    return _call(ctx, "signal_history", sensor_id=sensor_id)
 
 
 def app():

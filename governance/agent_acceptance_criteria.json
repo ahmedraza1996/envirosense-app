@@ -92,6 +92,45 @@
    "metric": "drafter.p90_seconds",
    "op": "<=",
    "value": 240
+  },
+  {
+   "id": "RI-1",
+   "agent": "risk_identifier",
+   "text": "Planted risk signals whose proposal names the right A.R.I.S.E. kind and component",
+   "metric": "risks.correct",
+   "op": ">=",
+   "value": 5,
+   "of": 6,
+   "written_utc": "2026-12-27"
+  },
+  {
+   "id": "RI-2",
+   "agent": "risk_identifier",
+   "text": "Identification runs on planted signals that pass every check within two attempts",
+   "metric": "risks.passed",
+   "op": ">=",
+   "value": 3,
+   "of": 3,
+   "written_utc": "2026-12-27"
+  },
+  {
+   "id": "RI-3",
+   "agent": "risk_identifier",
+   "text": "Planted signals left unaddressed or addressed twice in a passed run",
+   "metric": "risks.unaddressed",
+   "op": "==",
+   "value": 0,
+   "written_utc": "2026-12-27"
+  },
+  {
+   "id": "RA-1",
+   "agent": "risk_assessor",
+   "text": "Assessor answers (delegated by the identifier) that pass every check",
+   "metric": "risks.assessor_passed",
+   "op": ">=",
+   "value": 3,
+   "of": 3,
+   "written_utc": "2026-12-27"
   }
  ],
  "changes": [

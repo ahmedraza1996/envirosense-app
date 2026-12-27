@@ -90,6 +90,11 @@ def _apply(kind: str, subject: str, payload: dict, requester: str, approver_labe
     if kind == "sensor_change":
         from . import sensors
         return sensors.apply(payload["sensor"], requester, ref, payload["reason"], c)
+    if kind == "agent_config":
+        from . import agent_config
+        old = agent_config.config(subject)
+        res = agent_config.apply(subject, payload["config"], requester, approver_label if approver_label != requester else None, ref, payload["reason"], c)
+        return {**res, "changes": agent_config.diff(old, res["config"])}
     raise ApprovalError(f"unknown kind of request {kind}")
 
 
@@ -106,6 +111,9 @@ def validate(kind: str, subject: str, payload: dict, requester: str) -> None:
     if kind == "framework_change":
         from . import risk_framework
         risk_framework.invalidate()
+    if kind == "agent_config":
+        from . import agent_config
+        agent_config.invalidate()
 
 
 def _after(kind: str, subject: str, payload: dict, requester: str, approver: str, rid: int, outcome: dict, self_approved: bool) -> None:
@@ -159,6 +167,17 @@ def _after(kind: str, subject: str, payload: dict, requester: str, approver: str
         decisions.record("sensor", f"Sensor {subject} {outcome['what']} (version {outcome['version']})", payload["reason"], requester, second, ref,
                          {"sensor": subject, "version": outcome["version"], "definition": payload["sensor"]})
         audit.log("sensor_change", approver, sensor=subject, version=outcome["version"], what=outcome["what"], reason=payload["reason"], **how)
+    elif kind == "agent_config":
+        from . import agent_config
+        agent_config.invalidate()
+        decisions.record("agent", f"Agent {subject} configuration version {outcome['version']}: {'; '.join(outcome['changes']) or 'no change'}",
+                         payload["reason"], requester, second, ref, {"agent": subject, "version": outcome["version"], "config": outcome["config"]})
+        audit.log("agent_config_change", approver, agent=subject, version=outcome["version"], changes=outcome["changes"], reason=payload["reason"], **how)
+    try:                                                   # an approved change may wake the risk identifier for a review (best effort)
+        from . import agent_gateway
+        agent_gateway.wake_on_change(rid, kind)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 # ---- requests -------------------------------------------------------------------------------------------------

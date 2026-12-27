@@ -4,13 +4,15 @@
 #   report drafter (A2A)     :8101
 #   incident investigator    :8102
 #   audit assistant          :8103
+#   risk identifier          :8105
+#   risk assessor            :8106
 # Usage: sh app/scripts/agents.sh start|stop|status
 # The language-model settings (any OpenAI-compatible server) come from app/.env (git-ignored, mode 600; template app/.env.example). Traces go to Jaeger (:4318) when it is running (scripts/jaeger.sh).
 # Each service refuses to start when the host has less than 1.5 GB available, so the agents never push the shared server towards swapping.
 set -eu
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
-SERVICES="tools report_drafter incident_investigator audit_assistant"
+SERVICES="tools report_drafter incident_investigator audit_assistant risk_identifier risk_assessor"
 
 avail_mb() {   # host memory available in MB (Linux /proc/meminfo; macOS vm_stat free + inactive + purgeable pages)
   if [ -r /proc/meminfo ]; then awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo

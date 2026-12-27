@@ -331,6 +331,7 @@ const KIND: Record<string, { icon: LucideIcon; label: string }> = {
   risk_change: { icon: ShieldCheck, label: "Risk" },
   sensor_change: { icon: SlidersHorizontal, label: "Sensor" },
   framework_change: { icon: ShieldCheck, label: "Risk framework" },
+  agent_config: { icon: Cpu, label: "Agent configuration" },
 };
 const STATE: Record<string, { tone: Tone; label: string }> = {
   pending: { tone: "amber", label: "Waiting" }, approved: { tone: "green", label: "Approved" }, rejected: { tone: "red", label: "Rejected" },
@@ -339,10 +340,12 @@ const STATE: Record<string, { tone: Tone; label: string }> = {
 
 function summary(r: ApprovalRequest) {
   const p = r.payload as { reason?: string; value?: number; permissions?: string[]; gate?: { gate_open: boolean; failed: string[]; missing: string[]; exception: string | null };
-    changes?: Record<string, unknown>; sensor?: SensorDef; framework?: FrameworkBody };
+    changes?: Record<string, unknown> | string[]; sensor?: SensorDef; framework?: FrameworkBody };
   const change = r.kind === "model_approval" ? <>Make <strong>{r.subject}</strong> the default model</>
     : r.kind === "threshold_change" ? <>Set <strong>{r.subject.replace(/_/g, " ")}</strong> to <strong>{p.value}</strong></>
       : r.kind === "risk_change" ? <>Change risk <strong>{r.subject}</strong>: {Object.entries(p.changes ?? {}).map(([k, v]) => `${k} to ${v}`).join(", ")}</>
+      : r.kind === "agent_config" ? <>Change the configuration of agent <strong>{r.subject.replace(/_/g, " ")}</strong>
+        <ul className="sub">{(Array.isArray(p.changes) ? p.changes : []).map((c) => <li key={String(c)}>{String(c)}</li>)}</ul></>
         : r.kind === "sensor_change" && p.sensor ? <>{p.sensor.enabled === false ? "Switch off" : "Set up"} sensor <strong>{p.sensor.name}</strong> <span className="mono-sm">({r.subject})</span>
           <div className="sub">Raise a {p.sensor.severity} {p.sensor.category} {p.sensor.action === "incident" ? "signal and incident" : "signal"} in {p.sensor.component} when {ruleText(p.sensor).charAt(0).toLowerCase() + ruleText(p.sensor).slice(1)}.</div></>
           : r.kind === "framework_change" && p.framework ? <>Change the risk framework: {p.framework.categories.length} kinds of risk, {p.framework.components.length} components,

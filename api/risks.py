@@ -40,6 +40,10 @@ def get(rid: str) -> dict:
             raise KeyError(rid)
         r["linked"] = rows(c, "SELECT id, title, severity, state, to_char(opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS opened "
                               "FROM gov.incidents WHERE risk_id = :i ORDER BY opened_at DESC LIMIT 20", i=rid)
+        r["links"] = rows(c, "SELECT l.linked_id AS risk_id, x.risk, l.why, l.added_by FROM gov.risk_links l JOIN gov.risks x ON x.id = l.linked_id WHERE l.risk_id = :i "
+                             "UNION ALL SELECT l.risk_id, x.risk, l.why, l.added_by FROM gov.risk_links l JOIN gov.risks x ON x.id = l.risk_id WHERE l.linked_id = :i", i=rid)
+        r["proposals"] = rows(c, "SELECT id, kind, state, outcome, source, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS at_utc FROM gov.risk_proposals "
+                                 "WHERE risk_id = :i OR result_risk = :i ORDER BY id DESC LIMIT 20", i=rid)
     return r
 
 
@@ -130,20 +134,21 @@ def create(fields: dict, by: str, reason: str, origin: str = "person") -> dict:
 # ---- proposals ---------------------------------------------------------------------------------------------------
 
 def propose(kind: str, risk_id: str | None, proposal: dict, evidence: str, by: str, dedup: str | None = None, source: str = "process",
-            signal_ids: list | None = None) -> dict | None:
+            signal_ids: list | None = None, run_id: int | None = None, card: dict | None = None) -> dict | None:
     """Record a proposal for the risk owners; one pending proposal per dedup key. Returns it, or None when one is already waiting."""
     with tx() as c:
-        r = one(c, "INSERT INTO gov.risk_proposals (kind, risk_id, proposal, evidence, proposed_by, dedup_key, source, signal_ids) "
-                   "VALUES (:k, :r, CAST(:p AS jsonb), :e, :b, :d, :src, :sig) "
+        r = one(c, "INSERT INTO gov.risk_proposals (kind, risk_id, proposal, evidence, proposed_by, dedup_key, source, signal_ids, run_id, card) "
+                   "VALUES (:k, :r, CAST(:p AS jsonb), :e, :b, :d, :src, :sig, :run, CAST(:card AS jsonb)) "
                    "ON CONFLICT (dedup_key) WHERE state = 'pending' AND dedup_key IS NOT NULL DO NOTHING RETURNING id",
-                k=kind, r=risk_id, p=json.dumps(proposal), e=evidence, b=by, d=dedup, src=source, sig=signal_ids or [])
+                k=kind, r=risk_id, p=json.dumps(proposal), e=evidence, b=by, d=dedup, src=source, sig=signal_ids or [], run=run_id,
+                card=json.dumps(card or {}))
     if not r:
         return None
     audit.log("risk_proposed", by, None, proposal=r["id"], kind=kind, risk=risk_id, change=proposal, source=source, signals=signal_ids or [])
     from . import notify
-    notify.emit("risk_proposed", "low", None, f"Risk proposal #{r['id']}: {'re-score ' + risk_id if kind == 'rescore' else 'new risk'}",
-                f"{by} proposed {'a new score for ' + risk_id if kind == 'rescore' else 'a new risk'}. A risk owner accepts or rejects it.",
-                [evidence], "risks", {"proposal": r["id"]}, dedup=f"prop:{r['id']}")
+    what = {"rescore": f"a new score for {risk_id}", "new_cause": f"a new cause of {risk_id}", "not_a_risk": "that signals are not a risk"}.get(kind, "a new risk")
+    notify.emit("risk_proposed", "low", None, f"Risk proposal #{r['id']}: {what}", f"{by} proposed {what}. A risk owner decides it (Risk triage).",
+                [evidence[:400]], "triage", {"proposal": r["id"]}, dedup=f"prop:{r['id']}")
     return {"id": r["id"]}
 
 
@@ -167,32 +172,115 @@ def propose_rescores() -> list:
 def proposals(state: str | None = "pending") -> list:
     with tx() as c:
         return rows(c, "SELECT p.id, p.kind, p.risk_id, r.risk AS risk_text, p.proposal, p.evidence, p.proposed_by, p.state, p.decided_by, p.note, "
-                       "p.source, p.signal_ids, "
+                       "p.source, p.signal_ids, p.run_id, p.card, p.outcome, p.result_risk, "
                        "to_char(p.at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS at_utc, to_char(p.decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS decided_utc "
                        "FROM gov.risk_proposals p LEFT JOIN gov.risks r ON r.id = p.risk_id WHERE CAST(:s AS text) IS NULL OR p.state = :s "
                        "ORDER BY p.id DESC LIMIT 200", s=state)
 
 
-def decide(pid: int, user: dict, accept: bool, note: str = "") -> dict:
-    note = (note or "").strip()
+OUTCOMES = ("new_risk", "new_cause", "rescore", "not_a_risk")
+
+
+def decide(pid: int, user: dict, accept: bool, note: str = "", outcome: str | None = None, fields: dict | None = None) -> dict:
+    """A risk owner decides a proposal. Accepting means choosing one of four outcomes (the proposal's own, or another): add a new risk, add a cause
+    to an existing risk, re-score an existing risk, or not a risk. Rejecting sends it back: its signals stay open for another look.
+    The person who filed a proposal does not decide it."""
+    note, fields = (note or "").strip(), dict(fields or {})
     if not accept and len(note) < 5:
-        raise RiskError("give the reason for rejecting (at least 5 characters)")
+        raise RiskError("give the reason for sending it back (at least 5 characters)")
     with tx() as c:
-        p = one(c, "SELECT * FROM gov.risk_proposals WHERE id = :i FOR UPDATE", i=pid)
-        if not p:
-            raise KeyError(pid)
-        if p["state"] != "pending":
-            raise RiskError(f"this proposal is already {p['state']}")
-        if p["proposed_by"] == user["username"]:
-            raise RiskError("a different risk owner decides a proposal you filed")
-        run(c, "UPDATE gov.risk_proposals SET state = :s, decided_by = :b, decided_at = now(), note = :n WHERE id = :i",
-            s="accepted" if accept else "rejected", b=user["username"], n=note or None, i=pid)
+        p = one(c, "SELECT * FROM gov.risk_proposals WHERE id = :i", i=pid)
+    if not p:
+        raise KeyError(pid)
+    if p["state"] != "pending":
+        raise RiskError(f"this proposal is already {p['state']}")
+    if p["proposed_by"] == user["username"]:
+        raise RiskError("a different risk owner decides a proposal you filed")
     prop = p["proposal"] if isinstance(p["proposal"], dict) else json.loads(p["proposal"])
-    result = None
-    if accept and p["kind"] == "rescore":
-        result = update(p["risk_id"], prop, user, f"Accepted proposal #{pid}: {p['evidence']}")
-    elif accept:
+    card = p.get("card") if isinstance(p.get("card"), dict) else json.loads(p.get("card") or "{}")
+    outcome = (outcome or p["kind"]) if accept else None
+    if accept and outcome not in OUTCOMES:
+        raise RiskError(f"the outcome is one of {', '.join(OUTCOMES)}")
+    if outcome == "not_a_risk" and len(note) < 5:
+        raise RiskError("say why it is not a risk (at least 5 characters)")
+    rid = (fields.pop("risk_id", None) or p["risk_id"]) if outcome in ("new_cause", "rescore") else None
+    if outcome in ("new_cause", "rescore") and not rid:
+        raise RiskError("choose the existing risk")
+    why = f"Accepted proposal #{pid} from {p['proposed_by']}" + (f": {note}" if note else "")
+    result, result_rid = None, None
+    if outcome == "new_risk":
+        base = {k: prop.get(k) for k in ("risk", "cause", "category", "subcategory", "component", "likelihood", "severity", "owner", "controls") if prop.get(k)}
+        base.update({k: v for k, v in fields.items() if k in FIELDS and v not in (None, "")})
         origin = "agent" if p["source"] == "agent" else "person" if p["source"] in ("signal", "person") else "system"
-        result = create(prop, user["username"], f"Accepted proposal #{pid} from {p['proposed_by']}", origin=origin)
-    audit.log("risk_proposal_decided", user["username"], None, proposal=pid, decision="accepted" if accept else "rejected", note=note)
-    return {"proposal": pid, "state": "accepted" if accept else "rejected", "risk": result}
+        result = create(base, user["username"], why, origin=origin)
+        result_rid = result["id"]
+    elif outcome == "rescore":
+        change = {k: int(fields.get(k) or prop.get(k)) for k in ("likelihood", "severity") if fields.get(k) or prop.get(k)}
+        if not change:
+            raise RiskError("give the new likelihood or severity")
+        result = update(rid, change, user, why if len(why) >= 10 else why + " (re-score)")
+        result_rid = rid
+    elif outcome == "new_cause":
+        old = get(rid)
+        cause = (fields.get("cause") or prop.get("cause") or card.get("statement") or "").strip()
+        if len(cause) < 10:
+            raise RiskError("write the new cause (at least 10 characters)")
+        merged = (old["cause"] + "; " if old["cause"] else "") + cause
+        result = update(rid, {"cause": merged[:4000]}, user, why if len(why) >= 10 else why + " (new cause)")
+        result_rid = rid
+    with tx() as c:
+        n = run(c, "UPDATE gov.risk_proposals SET state = :s, decided_by = :b, decided_at = now(), note = :n, outcome = :o, result_risk = :rr "
+                   "WHERE id = :i AND state = 'pending'", s="accepted" if accept else "rejected", b=user["username"], n=note or None, o=outcome,
+                rr=result_rid, i=pid).rowcount
+        if not n:
+            raise RiskError("this proposal was decided meanwhile")
+        ids = list(p["signal_ids"] or [])
+        if ids and accept and outcome == "not_a_risk":
+            run(c, "UPDATE gov.risk_signals SET state = 'dismissed', decided_by = :b, decided_at = now(), proposal_id = :p, note = :n "
+                   "WHERE id = ANY(:ids) AND state = 'open'", b=user["username"], p=pid, n=f"Not a risk (proposal #{pid}): {note}", ids=ids)
+        elif ids and accept:
+            run(c, "UPDATE gov.risk_signals SET state = 'proposed', decided_by = :b, decided_at = now(), proposal_id = :p, note = :n "
+                   "WHERE id = ANY(:ids) AND state = 'open'", b=user["username"], p=pid, n=f"{outcome} {result_rid or ''} (proposal #{pid})".strip(), ids=ids)
+        elif ids:
+            run(c, "UPDATE gov.risk_signals SET proposal_id = NULL WHERE id = ANY(:ids) AND state = 'open' AND proposal_id = :p", p=pid, ids=ids)
+        if accept and result_rid and outcome != "not_a_risk":
+            reasons = {x["risk_id"]: x["why"] for x in card.get("link_reasons") or []}
+            for other in fields.get("links", card.get("links") or []):
+                if other and other != result_rid and one(c, "SELECT 1 AS x FROM gov.risks WHERE id = :i", i=other):
+                    run(c, "INSERT INTO gov.risk_links (risk_id, linked_id, why, proposal_id, added_by) VALUES (:a, :b, :w, :p, :u) ON CONFLICT DO NOTHING",
+                        a=result_rid, b=other, w=(reasons.get(other) or f"Linked in triage of proposal #{pid}")[:500], p=pid, u=user["username"])
+    audit.log("risk_proposal_decided", user["username"], None, proposal=pid, decision="accepted" if accept else "rejected", outcome=outcome,
+              risk=result_rid, note=note, source=p["source"], run=p.get("run_id"))
+    return {"proposal": pid, "state": "accepted" if accept else "rejected", "outcome": outcome, "risk": result}
+
+
+def triage() -> dict:
+    """The Risk triage queue: every pending proposal with its qualification card, the signals behind it, the risks that already cover something
+    like it (named by the proposer, and the register's risks of the same kind and component), and the band of its suggested score."""
+    from . import sensors
+    pend = proposals("pending")
+    reg = {r["id"]: r for r in list_risks()}
+    out = []
+    for p in pend:
+        card = p["card"] if isinstance(p["card"], dict) else json.loads(p["card"] or "{}")
+        prop = p["proposal"] if isinstance(p["proposal"], dict) else json.loads(p["proposal"] or "{}")
+        cat, comp = card.get("category") or prop.get("category"), card.get("component") or prop.get("component")
+        if p["risk_id"] and p["risk_id"] in reg:
+            cat, comp = cat or reg[p["risk_id"]]["category"], comp or reg[p["risk_id"]]["component"]
+        named = [x for x in card.get("covered_by") or [] if x in reg]
+        alike = [r["id"] for r in reg.values() if r["category"] == cat and r["component"] == comp and r["id"] not in named][:4]
+        sig = []
+        for i in p["signal_ids"] or []:
+            try:
+                g = sensors.signal(int(i))
+                sig.append({k: g[k] for k in ("id", "sensor_id", "sensor_name", "severity", "summary", "measured", "limit_value", "baseline", "n", "state",
+                                              "occurrences", "category", "subcategory", "component")})
+            except KeyError:
+                pass
+        sug = card.get("assessor") or card.get("suggested") or {}
+        lik, sev = prop.get("likelihood") or sug.get("likelihood"), prop.get("severity") or sug.get("severity")
+        out.append({**p, "card": card, "proposal": prop, "category": cat, "component": comp, "signals": sig,
+                    "covered": [{"id": x, "risk": reg[x]["risk"], "score": reg[x]["score"], "named": x in named} for x in named + alike],
+                    "score": (int(lik) * int(sev)) if lik and sev else None,
+                    "band": risk_framework.band(int(lik) * int(sev)) if lik and sev else None})
+    return {"pending": out, "decided": [x for x in proposals(None) if x["state"] != "pending"][:30]}

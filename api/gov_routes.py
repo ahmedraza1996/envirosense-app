@@ -216,6 +216,23 @@ def reject_risk_proposal(pid: int, body: ProposalDecision):
     return _call(risks.decide, pid, auth.current(), False, body.note)
 
 
+class TriageDecision(BaseModel):
+    accept: bool = True
+    outcome: str | None = None
+    note: str = ""
+    fields: dict = {}
+
+
+@router.get("/api/gov/risk-triage")
+def get_risk_triage():
+    return risks.triage()
+
+
+@router.post("/api/gov/risk-proposals/{pid}/decide")
+def decide_risk_proposal(pid: int, body: TriageDecision):
+    return _call(risks.decide, pid, auth.current(), body.accept, body.note, body.outcome, body.fields)
+
+
 @router.get("/api/gov/risk-options")
 def get_risk_options():
     """The risks an incident can be linked to (id and wording only), for the people who handle incidents."""

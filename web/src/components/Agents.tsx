@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Check, ChevronDown, ChevronRight, FileText, Pause, Play, RefreshCw, Rocket, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Bot, Check, ChevronDown, ChevronRight, FileText, Pause, Play, RefreshCw, Rocket, Settings2, ShieldCheck, Sparkles, X } from "lucide-react";
 import {
-  AgentInfo, AgentRegistry, AgentRun, AgentRunRow, AgentStep, AgentVersion, agents, can, openAgentRun, RunState, User,
+  AgentConfigBody, AgentConfigInfo, AgentInfo, AgentRegistry, AgentRun, AgentRunRow, AgentStep, AgentVersion, agents, can, openAgentRun, RunState, User,
 } from "../api";
 import { Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, when } from "../ui";
 
@@ -115,6 +115,7 @@ function AgentCard({ a, me, onChange }: { a: AgentInfo; me: User; onChange: () =
           <li><strong>Watched while it runs</strong>: every run is in the ledger, and the system suspends the agent by itself if its runs fail the output checks too often. Resuming needs two administrators again.</li>
         </ol>
       </details>
+      <ConfigPanel a={a} manage={manage} onChange={onChange} />
       <h4>Tools it may call <span className="sub">(read-only; checked by the tool server for every call)</span></h4>
       <div className="chips">{a.tools.map((t) => <span key={t.tool_name} className="chip" title={t.description}>{t.tool_name}</span>)}</div>
       <h4>Versions</h4>
@@ -135,6 +136,97 @@ function AgentCard({ a, me, onChange }: { a: AgentInfo; me: User; onChange: () =
             <textarea rows={3} value={exception} onChange={(e) => setException(e.target.value)} /></Field>}
       </Modal>
     </Card>
+  );
+}
+
+const WAKE_LABEL: Record<string, string> = { on_incident: "When an incident opens", on_signals: "When new risk signals arrive", min_signals: "At least this many signals",
+  interval_minutes: "At most once every (minutes)", min_severity: "Signals of at least this severity", on_change: "After an approved change of these kinds" };
+const CHANGE_LABEL: Record<string, string> = { model_approval: "model release", threshold_change: "threshold", role_permissions: "role permissions",
+  sensor_change: "sensor", framework_change: "risk framework", agent_version: "agent release", agent_config: "agent configuration" };
+
+function wakeText(w: Record<string, unknown>): string {
+  const bits: string[] = [];
+  if (w.on_incident) bits.push("on each new incident");
+  if (w.on_signals) bits.push(`on new risk signals (${w.min_severity ?? "low"} or worse, at least ${w.min_signals ?? 1}, at most every ${w.interval_minutes ?? 60} min)`);
+  if (Array.isArray(w.on_change) && w.on_change.length) bits.push(`after an approved ${(w.on_change as string[]).map((k) => CHANGE_LABEL[k] ?? k).join(", ")} change`);
+  return bits.length ? bits.join("; ") : "only when a person starts it";
+}
+
+function ConfigPanel({ a, manage, onChange }: { a: AgentInfo; manage: boolean; onChange: () => void }) {
+  const [info, setInfo] = useState<AgentConfigInfo | null>(null);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<AgentConfigBody | null>(null);
+  const [reason, setReason] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const load = () => agents.config(a.key).then(setInfo).catch(() => setInfo(null));
+  useEffect(() => { if (manage) load(); }, [a.key, manage]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const cfg = a.config;
+  if (!cfg) return null;
+  const start = () => { if (info) { setDraft(JSON.parse(JSON.stringify(info.current.config))); setOpen(true); setErr(null); setReason(""); } };
+  const setWake = (k: string, v: unknown) => setDraft((d) => d && ({ ...d, wake: { ...d.wake, [k]: v } }));
+  const submit = () => {
+    if (!draft) return;
+    agents.proposeConfig(a.key, draft, reason).then((r) => {
+      setDone(r.status === "pending" ? "Change filed: a second administrator must approve it (Approvals)." : "Changed."); setOpen(false); load(); onChange();
+    }).catch((e) => setErr(msg(e)));
+  };
+  return (
+    <div className="config-panel">
+      <h4>Configuration <span className="sub">(version {cfg.version}; a change needs a second administrator)</span>
+        {manage && info && <Button size="sm" icon={Settings2} onClick={start} disabled={!!info.pending}>Change</Button>}</h4>
+      {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
+      {info?.pending && <Notice tone="warning">A change to this configuration is waiting for a second administrator (request {info.pending.id}).</Notice>}
+      <dl className="kv">
+        <dt>Skills</dt><dd><div className="chips">{a.skills.map((sk) => <span key={sk.id} className={`chip${cfg.skills_on.includes(sk.id) ? "" : " chip-off"}`}
+          title={cfg.skills_on.includes(sk.id) ? "on" : "switched off"}>{sk.name}{cfg.skills_on.includes(sk.id) ? "" : " (off)"}</span>)}</div></dd>
+        <dt>Starts</dt><dd>{wakeText(cfg.wake)}</dd>
+        <dt>Limits</dt><dd>{cfg.limits.max_tool_calls || cfg.limits.max_seconds
+          ? `${cfg.limits.max_tool_calls ? `${cfg.limits.max_tool_calls} tool calls` : ""}${cfg.limits.max_tool_calls && cfg.limits.max_seconds ? ", " : ""}${cfg.limits.max_seconds ? `${cfg.limits.max_seconds} s` : ""} per run`
+          : "the released version's own limits"}</dd>
+      </dl>
+      <Modal open={open} onClose={() => setOpen(false)} title={`Configure ${a.label}`} width={640}
+        subtitle="The change takes effect when a second administrator approves it. Changing the instructions, tools or output is not configuration: it makes a new version that must be evaluated and released."
+        footer={<><Button onClick={() => setOpen(false)}>Cancel</Button><Button variant="primary" onClick={submit} disabled={reason.trim().length < 10}>Request approval</Button></>}>
+        {err && <Notice tone="error">{err}</Notice>}
+        {info && draft && <>
+          <h4>Skills</h4>
+          <div className="pick-list">{info.skills.map((sk) => (
+            <label key={sk.id} className="pick"><input type="checkbox" checked={draft.skills_on.includes(sk.id)} onChange={(e) => setDraft({ ...draft,
+              skills_on: e.target.checked ? [...draft.skills_on, sk.id] : draft.skills_on.filter((x) => x !== sk.id) })} />
+              <span><strong>{sk.name}</strong><br /><span className="sub">{sk.description}</span></span></label>))}</div>
+          {Object.keys(info.wake_options).length > 0 && <h4>What starts it without a person</h4>}
+          {Object.entries(info.wake_options).filter(([, t]) => t === "bool").map(([k]) => (
+            <label key={k} className="pick"><input type="checkbox" checked={!!draft.wake[k]} onChange={(e) => setWake(k, e.target.checked)} /><span>{WAKE_LABEL[k] ?? k}</span></label>))}
+          <div className="row gap wrap">
+            {Object.entries(info.wake_options).filter(([k, t]) => t === "int" || k === "min_severity").map(([k, t]) => (
+              <Field key={k} label={WAKE_LABEL[k] ?? k}>
+                {t === "int" ? <input type="number" value={String(draft.wake[k] ?? "")} onChange={(e) => setWake(k, e.target.value === "" ? undefined : Number(e.target.value))} />
+                  : <select value={String(draft.wake[k] ?? "low")} onChange={(e) => setWake(k, e.target.value)}>{info.severities.map((x) => <option key={x}>{x}</option>)}</select>}
+              </Field>))}
+          </div>
+          {"on_change" in info.wake_options && <>
+            <p className="sub">{WAKE_LABEL.on_change}:</p>
+            <div className="chip-picks">{info.change_kinds.map((ck) => {
+              const cur = (draft.wake.on_change as string[] | undefined) ?? [];
+              return <label key={ck} className="pick inline"><input type="checkbox" checked={cur.includes(ck)}
+                onChange={(e) => setWake("on_change", e.target.checked ? [...cur, ck] : cur.filter((x) => x !== ck))} /><span>{CHANGE_LABEL[ck] ?? ck}</span></label>;
+            })}</div></>}
+          <h4>Limits per run <span className="sub">(no higher than the released version's)</span></h4>
+          <div className="row gap">
+            <Field label={`Tool calls (at most ${info.max_limits.max_tool_calls})`}><input type="number" min={1} max={info.max_limits.max_tool_calls} value={draft.limits.max_tool_calls ?? ""}
+              placeholder={String(info.max_limits.max_tool_calls)} onChange={(e) => setDraft({ ...draft, limits: { ...draft.limits, max_tool_calls: e.target.value ? Number(e.target.value) : undefined } })} /></Field>
+            <Field label={`Seconds (at most ${info.max_limits.max_seconds})`}><input type="number" min={1} max={info.max_limits.max_seconds} value={draft.limits.max_seconds ?? ""}
+              placeholder={String(info.max_limits.max_seconds)} onChange={(e) => setDraft({ ...draft, limits: { ...draft.limits, max_seconds: e.target.value ? Number(e.target.value) : undefined } })} /></Field>
+          </div>
+          <Field label="Reason" wide><textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          {info.history.length > 0 && <details><summary>Earlier versions ({info.history.length})</summary>
+            <table className="data compact"><thead><tr><th>Version</th><th>Set</th><th>By</th><th>Approved by</th><th>Reason</th></tr></thead>
+              <tbody>{info.history.map((h) => <tr key={h.version}><td>{h.version}</td><td className="nowrap">{h.set_utc}</td><td>{h.set_by === "migration" ? "System setup" : h.set_by}</td>
+                <td>{h.approved_by ?? "–"}</td><td>{h.reason}</td></tr>)}</tbody></table></details>}
+        </>}
+      </Modal>
+    </div>
   );
 }
 

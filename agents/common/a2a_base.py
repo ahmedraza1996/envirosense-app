@@ -199,11 +199,14 @@ async def run(agent: Agent, request: dict, token: str) -> dict:
     local = agent.local_tools(request)
     all_tools = tools + [spec for spec, _ in local.values()]
     messages = [{"role": "system", "content": agent.system_prompt()}, {"role": "user", "content": agent.first_message(request)}]
+    lim = request.get("limits") or {}                      # the registry configuration may only lower the released version's limits
+    max_calls = min(agent.max_tool_calls, int(lim.get("max_tool_calls") or agent.max_tool_calls))
+    max_seconds = min(agent.max_seconds, int(lim.get("max_seconds") or agent.max_seconds))
     calls = 0
     stop_reason = "finished"
     async with _mcp(token) as mcp:
         while True:
-            if time.monotonic() - t0 > agent.max_seconds:
+            if time.monotonic() - t0 > max_seconds:
                 stop_reason = "time limit"
                 break
             _compact(messages, CONTEXT - LOOP_OUTPUT - 600)
@@ -222,8 +225,8 @@ async def run(agent: Agent, request: dict, token: str) -> dict:
                                             for c in r["tool_calls"]]})
             for c in r["tool_calls"]:
                 calls += 1
-                if calls > agent.max_tool_calls:
-                    out = {"error": f"tool-call limit of {agent.max_tool_calls} reached; give your final answer"}
+                if calls > max_calls:
+                    out = {"error": f"tool-call limit of {max_calls} reached; give your final answer"}
                 else:
                     try:
                         args = json.loads(c["arguments"] or "{}")
@@ -242,7 +245,7 @@ async def run(agent: Agent, request: dict, token: str) -> dict:
                 if len(text) > TOOL_RESULT_CHARS:
                     text = text[:TOOL_RESULT_CHARS] + ' … [shortened for the model; the full result is in the ledger under this step_id]'
                 messages.append({"role": "tool", "tool_call_id": c["id"], "content": text})
-            if calls > agent.max_tool_calls:
+            if calls > max_calls:
                 stop_reason = "tool-call limit"
                 break
     messages.append({"role": "user", "content": FINAL})
