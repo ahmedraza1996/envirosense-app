@@ -149,3 +149,15 @@ def test_an_overdue_action_and_a_control_that_stopped_being_met_raise_signals():
     assert late["value"] == 1 and late["evidence"]["actions"][0]["control"] == "T1"
     gone = sensors.MEASURES["controls_stopped_met"].fn({}, {})
     assert "T1" in [x["id"] for x in gone["evidence"]["controls"]]
+
+
+def test_the_measured_gains_read_the_compliance_records():
+    g = compliance.gains()
+    assert g["evidence"]["live"] + g["evidence"]["tested"] + g["evidence"]["document_only"] <= g["evidence"]["controls"]
+    assert g["evidence"]["document_only"] == sum(c["weak"] for c in compliance.register()["controls"])
+    a = _owner("compliance_a")
+    fid = _finding("coverage_gap", ["E1"], action="Log the purpose of every export in the audit entry", owner="Officers")
+    compliance.decide_finding(fid, a, "action")
+    g2 = compliance.gains()
+    assert g2["findings"]["accepted_or_acted"] == g["findings"]["accepted_or_acted"] + 1 and g2["findings"]["gaps_confirmed"] >= 1
+    assert g2["actions"]["opened"] == g["actions"]["opened"] + 1 and g2["findings"]["share_accepted"] is not None

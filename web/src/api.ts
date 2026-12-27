@@ -346,6 +346,13 @@ export interface ComplianceFinding { id: number; run_id: number; skill: string; 
 export interface CorrectiveAction { id: number; control_id: string; finding_id: number | null; action: string; owner: string; assigned_to: string | null;
   due_at: string; state: string; overdue: boolean; created_by: string; created_at: string; closed_by: string | null; closed_at: string | null; note: string | null;
   control_status: string | null }
+export interface ComplianceGains {
+  evidence: { controls: number; live: number; tested: number; document_only: number; share_live: number | null };
+  findings: { filed: number; decided: number; accepted_or_acted: number; open: number; gaps_confirmed: number; share_accepted: number | null; by_skill: Record<string, number> };
+  speed: { median_hours_finding_to_decision: number | null; median_hours_change_to_review: number | null; n_change_reviews: number };
+  actions: { opened: number; open: number; overdue: number; closed_by_evidence: number; median_days_open: number | null; median_days_to_close: number | null };
+  agent: { runs: number; passed: number; tokens: number; tokens_per_useful_finding: number | null };
+  history: { days_kept: number; since: string | null; rulebook_changes: number }; about: string }
 export interface ControlRegister { checked_utc: string; tests_run_utc: string | null; stages: string[]; controls: Control[]; counts: Record<ControlStatus, number>; frameworks: Framework[];
   followups?: Followups }
 export interface Criterion { id: string; group: string; text: string; metric: string; op: string; value: number | boolean; measured: number | boolean | null; status: "pass" | "fail" | "not measured" }
@@ -446,6 +453,7 @@ export const gov = {
   complianceHistory: () => fetch("/api/gov/compliance/history").then(json<ComplianceHistory>),
   complianceFindings: (state = "open") => fetch(`/api/gov/compliance/findings?state=${state}`).then(json<{ findings: ComplianceFinding[] }>),
   decideFinding: (id: number, decision: string, note = "") => send("POST", `/api/gov/compliance/findings/${id}/decide`, { decision, note }).then(json<{ action?: number; control_change_requests?: number[] }>),
+  complianceGains: () => fetch("/api/gov/compliance/gains").then(json<ComplianceGains>),
   correctiveActions: (state = "open") => fetch(`/api/gov/compliance/actions?state=${state}`).then(json<{ actions: CorrectiveAction[] }>),
   closeAction: (id: number, note: string) => send("POST", `/api/gov/compliance/actions/${id}/close`, { note }).then(json<{ state: string }>),
   askAnalyst: (body: { skill: string; control_id?: string; framework?: string; article?: string; text?: string }) =>

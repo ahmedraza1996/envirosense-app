@@ -936,3 +936,57 @@ def close_actions_by_evidence() -> list:
                     done.append(a["id"])
             audit.log("corrective_action_closed", "system (evidence)", action_id=a["id"], control=a["control_id"], by="evidence")
     return done
+
+
+# ---- measured gains -------------------------------------------------------------------------------------------------
+
+def _median(xs):
+    xs = sorted(float(x) for x in xs if x is not None)
+    if not xs:
+        return None
+    m = len(xs) // 2
+    return round(xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2, 1)
+
+
+def gains() -> dict:
+    """Whether running compliance as a service helps, read live from its own records: how much of the rulebook is proven live, what the
+    analyst found and people accepted, how fast changes were reviewed and gaps closed, and what it cost."""
+    reg = register()
+    cs = reg["controls"]
+    kinds = lambda c: {e["type"] for e in c["evidence"]}                                  # noqa: E731
+    live = sum(1 for c in cs if kinds(c) & {"live", "record", "document"})
+    tested = sum(1 for c in cs if not (kinds(c) & {"live", "record", "document"}) and "test" in kinds(c))
+    weak = sum(1 for c in cs if c["weak"])
+    with tx() as c:
+        f = rows(c, "SELECT skill, kind, state, count(*) AS n FROM gov.compliance_findings GROUP BY skill, kind, state")
+        hours = rows(c, "SELECT extract(epoch FROM decided_at - created_at) / 3600 AS h FROM gov.compliance_findings WHERE decided_at IS NOT NULL")
+        change_hours = rows(c, "SELECT extract(epoch FROM f.created_at - r.decided_at) / 3600 AS h FROM gov.compliance_findings f "
+                               "JOIN wf.approval_requests r ON r.id = (f.subject->>'approval_id')::bigint WHERE f.skill = 'review_change' AND r.decided_at IS NOT NULL")
+        acts = rows(c, "SELECT state, closed_by, extract(epoch FROM COALESCE(closed_at, now()) - created_at) / 86400 AS d, due_at < now() AND state = 'open' AS late "
+                       "FROM gov.corrective_actions")
+        runs = rows(c, "SELECT state, count(*) AS n, sum(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0)) AS tokens FROM agt.runs "
+                       "WHERE agent_key = 'compliance_analyst' AND purpose = 'use' GROUP BY state")
+        days = one(c, "SELECT count(*) AS n, min(day) AS first FROM gov.compliance_history")
+        book = one(c, "SELECT count(*) - 1 AS n FROM gov.rulebook WHERE part = 'controls'")["n"]
+    filed = sum(r["n"] for r in f)
+    decided = sum(r["n"] for r in f if r["state"] != "open")
+    useful = sum(r["n"] for r in f if r["state"] in ("accepted", "action"))
+    gaps = sum(r["n"] for r in f if r["state"] in ("accepted", "action") and r["kind"] in ("coverage_gap", "corrective_action", "control_affected"))
+    tokens = sum(int(r["tokens"] or 0) for r in runs)
+    return {
+        "evidence": {"controls": len(cs), "live": live, "tested": tested, "document_only": weak,
+                     "share_live": round(live / len(cs), 3) if cs else None},
+        "findings": {"filed": filed, "decided": decided, "accepted_or_acted": useful, "open": filed - decided, "gaps_confirmed": gaps,
+                     "share_accepted": round(useful / decided, 3) if decided else None,
+                     "by_skill": {s: sum(r["n"] for r in f if r["skill"] == s) for s in ("review_change", "explain_gap", "map_framework")}},
+        "speed": {"median_hours_finding_to_decision": _median(r["h"] for r in hours),
+                  "median_hours_change_to_review": _median(r["h"] for r in change_hours), "n_change_reviews": len(change_hours)},
+        "actions": {"opened": len(acts), "open": sum(a["state"] == "open" for a in acts), "overdue": sum(bool(a["late"]) for a in acts),
+                    "closed_by_evidence": sum(a["closed_by"] == "system (evidence)" for a in acts),
+                    "median_days_open": _median(a["d"] for a in acts if a["state"] == "open"),
+                    "median_days_to_close": _median(a["d"] for a in acts if a["state"] == "done")},
+        "agent": {"runs": sum(r["n"] for r in runs), "passed": sum(r["n"] for r in runs if r["state"] == "completed"), "tokens": tokens,
+                  "tokens_per_useful_finding": round(tokens / useful) if useful else None},
+        "history": {"days_kept": days["n"], "since": str(days["first"]) if days["first"] else None, "rulebook_changes": book},
+        "about": "Read live from the compliance records. No target is set before enough real use; the first evaluation is in the analyst's scorecard.",
+    }

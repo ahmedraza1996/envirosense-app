@@ -4,7 +4,7 @@ import {
   ShieldCheck, SlidersHorizontal, UserCheck, UserX, XCircle,
 } from "lucide-react";
 import {
-  AccessRow, accounts, can, CheckStatus, ComplianceFinding, CorrectiveAction, ComplianceHistory, Control, ControlRegister, Evidence, Criterion, DataRegister, Decision, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
+  AccessRow, accounts, can, CheckStatus, ComplianceFinding, ComplianceGains, CorrectiveAction, ComplianceHistory, Control, ControlRegister, Evidence, Criterion, DataRegister, Decision, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
   RiskFramework, RiskProposal, Scorecard, Threshold, ThresholdVersion, titleCase, User,
 } from "../api";
 import { Avatar, Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, when } from "../ui";
@@ -171,6 +171,32 @@ function Actions({ list, canClose, onDone }: { list: CorrectiveAction[]; canClos
   );
 }
 
+const pct0 = (x: number | null) => (x == null ? "–" : `${Math.round(x * 100)}%`);
+const hrs0 = (h: number | null) => (h == null ? "–" : h < 48 ? `${h} h` : `${Math.round(h / 24)} days`);
+
+function GainsCard() {
+  const g = useLoad<ComplianceGains>(gov.complianceGains);
+  const d = g.data;
+  if (!d) return null;
+  return (
+    <Card title="Measured gains" subtitle={d.about}>
+      <div className="kpis">
+        <Kpi label="Controls proven live" value={`${d.evidence.live} of ${d.evidence.controls}`} sub={`${d.evidence.tested} by tests, ${d.evidence.document_only} only by a document`} />
+        <Kpi label="Analyst findings accepted" value={pct0(d.findings.share_accepted)} sub={`${d.findings.accepted_or_acted} of ${d.findings.decided} decided; ${d.findings.open} waiting`} />
+        <Kpi label="Gaps confirmed by people" value={String(d.findings.gaps_confirmed)} sub={`from ${d.findings.filed} findings: ${d.findings.by_skill.review_change ?? 0} change reviews, ${d.findings.by_skill.explain_gap ?? 0} explained gaps, ${d.findings.by_skill.map_framework ?? 0} mapped clauses`} />
+        <Kpi label="Change to review" value={hrs0(d.speed.median_hours_change_to_review)} sub={`median, ${d.speed.n_change_reviews} reviews of approved changes`} />
+      </div>
+      <div className="kpis">
+        <Kpi label="Finding to decision" value={hrs0(d.speed.median_hours_finding_to_decision)} sub="median" />
+        <Kpi label="Corrective actions" value={`${d.actions.open} open`} sub={`${d.actions.opened} opened, ${d.actions.closed_by_evidence} closed by evidence, ${d.actions.overdue} overdue`} tone={d.actions.overdue ? "red" : undefined} />
+        <Kpi label="Days to close an action" value={d.actions.median_days_to_close == null ? "–" : String(d.actions.median_days_to_close)} sub="median, closed actions" />
+        <Kpi label="Tokens per useful finding" value={d.agent.tokens_per_useful_finding == null ? "–" : d.agent.tokens_per_useful_finding.toLocaleString()} sub={`${d.agent.runs} analyst runs, ${d.agent.passed} passed their checks`} />
+      </div>
+      <p className="facts-line"><span>History: <strong>{d.history.days_kept}</strong> daily snapshots{d.history.since ? ` since ${d.history.since}` : ""}</span><span>Rulebook changes approved: <strong>{d.history.rulebook_changes}</strong></span></p>
+    </Card>
+  );
+}
+
 function HistoryLine({ h }: { h: ComplianceHistory | null }) {
   if (!h) return null;
   const last = h.days[h.days.length - 1], first = h.days[0], book = h.rulebook.find((x) => x.part === "controls");
@@ -301,6 +327,7 @@ export function Compliance({ me }: { me: User }) {
               </table></div>
             </Card>
           )}
+          <GainsCard />
           <Card flush title={f ? `All controls in ${f.name}` : "All controls"} subtitle="Our rules, each proven by evidence the system checks"
             actions={<>{edit && <Button size="sm" onClick={() => edit(null)}>Add a control</Button>}<Button size="sm" onClick={() => setShowAll(!showAll)}>{showAll ? "Hide" : `Show all ${r.controls.length}`}</Button></>}>
             {(showAll || f) && <>

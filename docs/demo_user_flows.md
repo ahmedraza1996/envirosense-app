@@ -434,6 +434,12 @@ Nothing to press: every 5 minutes the scheduler checks each risk's sensors (the 
 
 **Governance shown:** compliance gaps are owned, dated and closed by evidence; a lapse in compliance is also a risk.
 
+### Flow 6.25: Measured gains of compliance as a service
+
+**Oversight → Compliance → Measured gains**, read live from the records: controls proven live (38 of 66, against 29 before; document-only from 9 to 3), the share of analyst findings people accepted, gaps confirmed, hours from an approved change to its review, hours from a finding to a decision, corrective actions open, closed by evidence or overdue, days to close, and tokens per useful finding.
+
+**Governance shown:** the compliance layer has to show it helps, not only add process; no target is set before enough real use.
+
 ---
 
 ## 7. `nda.admin`: System administrator, National (the second administrator)

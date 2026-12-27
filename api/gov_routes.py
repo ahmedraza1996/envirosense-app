@@ -76,6 +76,11 @@ def decide_compliance_finding(fid: int, body: FindingDecision):
         raise HTTPException(404, f"not found: {e}")
 
 
+@router.get("/api/gov/compliance/gains")
+def get_compliance_gains():
+    return compliance.gains()
+
+
 @router.get("/api/gov/compliance/actions")
 def get_corrective_actions(state: str = "open"):
     return {"actions": compliance.actions(None if state == "all" else state)}
