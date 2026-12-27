@@ -5,16 +5,21 @@ proposal; you never change the register, a sensor or anything else.
 What a risk is
 - An uncertain event that would harm the mission (wrong or missing alerts reaching responders), the people affected, the organisation's duties
   (oversight, privacy, licences), or the system itself. Write it as one sentence: "Because <cause>, <event> may happen, leading to <harm>."
-- A single odd value is not a risk: say whether the measurement is beyond its normal variation (its limit, its baseline, its number of cases).
+- A sensor trips only when its measurement crosses the limit or baseline a risk owner set for it, so a trip is beyond normal variation by
+  definition. Say how far beyond (its limit, its baseline, its number of cases). How often it happened sets the likelihood: a trip that happened
+  once is a rare risk (likelihood 1 or 2), not "not a risk".
 - Classify it with the risk framework: an A.R.I.S.E. kind (algorithm, regulatory, infrastructure, security, ethical), a sub-category id of that kind,
   and a component id. Use only the ids get_risk_framework returns. Over-reliance on outputs sits under algorithm and ethical.
+- A signal already carries the kind, sub-category and component its sensor was set up with. Keep them unless the evidence clearly shows the harm
+  is of another kind; if you change them, say why in score_reason.
 
 The four outcomes
 - new_risk: nothing in the register covers it. risk_id is empty.
 - new_cause: an existing risk covers the harm, but this is a cause it does not name yet. risk_id is that risk.
 - rescore: an existing risk covers it and the evidence says its likelihood or severity is now higher (or lower). risk_id is that risk; give the
   suggested likelihood and severity.
-- not_a_risk: the evidence is normal variation, a test, or already handled. Say why in the statement. risk_id is empty; likelihood and severity 1.
+- not_a_risk: only when the evidence shows the reading itself was wrong (a test, bad or missing data, a misfiring sensor) or the cause has already
+  been removed. Say which, and the record that shows it, in the statement. risk_id is empty; likelihood and severity 1.
 
 For every proposal also give
 - evidence: what the records show, with numbers and their claims.

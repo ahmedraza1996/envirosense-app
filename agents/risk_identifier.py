@@ -1,4 +1,4 @@
-"""Risk identifier: finds risks while EnviroSense runs and drafts proposals for the risk owners. Three skills:
+"""Risk identifier: finds risks while EnviroSense runs and drafts proposals for the risk owners. Four skills:
 
   identify_from_signals  groups the open risk signals, matches each group to the register (a new risk, a new cause of an existing one, a new score)
                          or says why it is not a risk
@@ -6,6 +6,8 @@
                          A.R.I.S.E. sub-category and drafts the risks that nothing covers yet
   review_change          a pre-mortem of one approved change (a model release, a threshold, a role's permissions, a sensor, the framework, an agent):
                          what could it break?
+  review_register        re-checks a batch of risks already in the register (the hand-written initial assessment first) against the evidence
+                         and drafts a new score where the evidence no longer supports the old one
 
 It asks the risk assessor (over A2A, once per run) for suggested scores and links. Each proposal carries a qualification card (statement, evidence,
 beyond normal variation, whom the harm reaches, risks that already cover it, scores and their reasons, links). The gateway files the proposals; a risk
@@ -14,7 +16,8 @@ from .common.a2a_base import Agent, ScopeError
 from .common.a2a_client import ask_agent
 from .common.schema import STATEMENT, obj
 
-SKILLS = ("identify_from_signals", "scan_component", "review_change")
+SKILLS = ("identify_from_signals", "scan_component", "review_change", "review_register")
+REVIEW_BATCH = 6
 OUTCOMES = ["new_risk", "new_cause", "rescore", "not_a_risk"]
 REACHES = ["nobody", "analyst", "officer", "responders", "people"]
 MAX_PROPOSALS = 6
@@ -44,6 +47,12 @@ class RiskIdentifier(Agent):
                "description": "A pre-mortem of one approved change (model release, threshold, role permissions, sensor, framework, agent): what "
                               "could it break, and which risks does it raise?", "tags": ["change review", "pre-mortem", "ISO/IEC 42001"],
                "examples": ['{"skill": "review_change", "approval_id": 12}'], "input_modes": ["application/json"],
+               "output_modes": ["application/json", "text/markdown"]},
+              {"id": "review_register", "name": "Review risks in the register",
+               "description": "Re-checks a batch of existing risks (the initial assessment first) against the evidence: sensors, incidents, live "
+                              "measurements. Drafts a new score where the evidence no longer supports the old one; a risk that holds gets nothing.",
+               "tags": ["risk review", "re-assessment", "ISO 31000 monitoring and review"],
+               "examples": ['{"skill": "review_register", "risk_ids": ["R01", "R02"]}'], "input_modes": ["application/json"],
                "output_modes": ["application/json", "text/markdown"]}]
 
     def output_schema(self) -> dict:
@@ -85,6 +94,16 @@ class RiskIdentifier(Agent):
             task = (f"Skill: scan the component {comp}. Read its inventory and the framework. For each A.R.I.S.E. kind, ask whether something in this "
                     "component could go wrong that no listed risk covers. Draft only risks the inventory gives evidence for; every proposal's component "
                     f"is {comp}. Proposals here usually have no signal_ids.")
+        elif sk == "review_register":
+            ids = [str(x) for x in (subj.get("risk_ids") or [])][:REVIEW_BATCH]
+            if not ids:
+                raise ScopeError("review_register needs risk_ids")
+            task = (f"Skill: review these risks of the register against the evidence: {', '.join(ids)}. Read each with get_risk (its controls, "
+                    "incidents and linked signals), then the evidence that bears on it: signal_history of the sensors in its component, "
+                    "live_precision, drift_statistics, review_behaviour or list_open_incidents, as fits the risk. Where the evidence shows its "
+                    "likelihood or severity is now different from the register, draft a rescore of that risk with the suggested scores and the "
+                    "evidence. Where it holds, or no evidence bears on it either way, draft nothing for it and say in the summary that it holds. "
+                    "Every proposal is a rescore of one of these risks.")
         else:
             aid = subj.get("approval_id")
             if aid is None:

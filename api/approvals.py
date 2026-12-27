@@ -206,7 +206,7 @@ def submit(kind: str, subject: str, payload: dict, user: dict) -> dict:
     acted = _policies_on_filing(kind, subject, payload, me)
     needed = 2 if acted["cosign"] else 1
     endorse_perm = acted["cosign"][0]["endorse_permission"] if acted["cosign"] else None
-    notes = [policies.note(h) for h in acted["warnings"] + acted["cosign"]]
+    notes = [policies.note(h) for h in acted["warnings"] + acted["cosign"] + acted.get("notices", [])]
     others = eligible(kind, exclude=me)
     if needed > 1 and not others:
         raise ApprovalError("a policy asks for a co-signature, but nobody else may approve this kind of request", 409)
@@ -246,10 +246,12 @@ def decide(rid: int, user: dict, approve: bool, note: str = "") -> dict:
         pend = get(rid)
         if pend["state"] == "pending":
             pl = pend["payload"] if isinstance(pend["payload"], dict) else json.loads(pend["payload"])
-            for h in policies.evaluate(f"approval:{pend['kind']}", pend["subject"], _policy_names(pend["kind"], pend["subject"], pl)):
+            point = f"approval:{pend['kind']}"
+            for h in policies.evaluate(point, pend["subject"], _policy_names(pend["kind"], pend["subject"], pl)):
                 if h["mode"] == "block":
-                    policies.record(h, f"approval:{pend['kind']}", pend["subject"], user["username"], {"stage": "decided", "request": rid})
+                    policies.record(h, point, pend["subject"], user["username"], {"stage": "decided", "request": rid})
                     raise ApprovalError(str(policies.PolicyBlocked(h)), 409)
+            _behaviour_policies(pend, point, user)
     failure, refused = None, None
     try:
         with tx() as c:
@@ -366,6 +368,30 @@ def _policy_names(kind: str, subject: str, payload: dict) -> list[str]:
         if v:
             names.append(v["agent_key"])
     return names
+
+
+def _behaviour_policies(pend: dict, point: str, user: dict) -> None:
+    """Policies on the person deciding (a behaviour condition, such as approving within seconds most of the time): block refuses this person,
+    cosign asks an independent co-signature before this person may approve, warn and notify are recorded (and told) and the decision goes on."""
+    me = user["username"]
+    for h in policies.evaluate(point, pend["subject"], context={"approver": me}):
+        if not h.get("behaviour"):
+            continue
+        detail = {"stage": "deciding", "request": pend["id"]}
+        if h["mode"] == "block":
+            policies.record(h, point, pend["subject"], me, detail)
+            raise ApprovalError(str(policies.PolicyBlocked(h)), 409)
+        if h["mode"] == "cosign":
+            with tx() as c:
+                signed = one(c, "SELECT count(*) AS n FROM wf.approval_endorsements WHERE request_id = :i AND username <> :u", i=pend["id"], u=me)["n"]
+                if signed:
+                    continue
+                policies.record(h, point, pend["subject"], me, detail)
+                run(c, "UPDATE wf.approval_requests SET approvers_needed = GREATEST(approvers_needed, 2), endorse_permission = COALESCE(endorse_permission, :p), "
+                       "policy_notes = policy_notes || CAST(:n AS jsonb) WHERE id = :i AND state = 'pending'",
+                    p=h["endorse_permission"], n=json.dumps([policies.note(h)]), i=pend["id"])
+            raise ApprovalError(f"{h['message']} The request now waits for a co-signature (someone holding the {h['endorse_permission']} permission).", 409)
+        policies.record(h, point, pend["subject"], me, detail)
 
 
 def _policies_on_filing(kind: str, subject: str, payload: dict, me: str) -> dict:

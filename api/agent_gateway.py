@@ -455,6 +455,32 @@ def scan_component(component: str, user: dict) -> dict:
     return start("risk_identifier", {"skill": "scan_component", "component": component}, user)
 
 
+def register_review(origin: str = "initial", days: int = 30) -> dict:
+    """Which risks of an origin were reviewed against the evidence by the risk identifier in the last `days` days (completed runs of its
+    review_register skill), and the next batch to review."""
+    from ..agents.risk_identifier import REVIEW_BATCH
+    with tx() as c:
+        ids = [r["id"] for r in rows(c, "SELECT id FROM gov.risks WHERE status <> 'closed' AND (CAST(:o AS text) = 'all' OR origin = :o) ORDER BY "
+                                        "length(id), id", o=origin)]
+        runs = rows(c, "SELECT id, subject, to_char(finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS at FROM agt.runs WHERE agent_key = "
+                       "'risk_identifier' AND purpose = 'use' AND state = 'completed' AND subject->>'skill' = 'review_register' "
+                       "AND finished_at > now() - make_interval(days => :d) ORDER BY id", d=days)
+    done = {}
+    for r in runs:
+        for x in (r["subject"] or {}).get("risk_ids") or []:
+            done[str(x)] = {"run": r["id"], "at": r["at"]}
+    left = [i for i in ids if i not in done]
+    return {"origin": origin, "total": len(ids), "reviewed": {i: done[i] for i in ids if i in done}, "left": left, "next": left[:REVIEW_BATCH],
+            "days": days}
+
+
+def review_register(origin: str, user: dict) -> dict:
+    st = register_review(origin)
+    if not st["next"]:
+        raise AgentError(f"every {origin} risk was reviewed against the evidence in the last {st['days']} days", 409)
+    return start("risk_identifier", {"skill": "review_register", "risk_ids": st["next"], "origin": origin}, user)
+
+
 def file_risk_proposals(run_id: int) -> list:
     """A risk identifier run that passed its checks: each proposal goes to the Risk triage queue, with its qualification card and the assessor's
     suggestions. The signals it rests on stay open, marked as in triage, until a risk owner decides. Evaluation runs file nothing."""

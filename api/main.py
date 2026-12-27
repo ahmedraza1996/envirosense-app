@@ -40,9 +40,25 @@ async def authenticate(request: Request):
     if not auth.can(user, perm):
         await run_in_threadpool(audit.log, "denied", user["username"], method=request.method, path=path, needed=perm)
         raise HTTPException(403, f"your role ({user['role']}) may not do this")
+    from . import policies
+    try:                                                          # route policies (Policies page): a live risk can close an action
+        warned = await run_in_threadpool(policies.enforce_route, request.method, path, user["username"])
+    except policies.PolicyBlocked as e:
+        raise HTTPException(409, str(e))
+    if warned:
+        request.state.policy_warning = "; ".join(h["name"] for h in warned)
 
 
 app = FastAPI(title="EnviroSense damage assessment", version="0.1", dependencies=[Depends(authenticate)])
+
+
+@app.middleware("http")
+async def policy_header(request: Request, call_next):
+    resp = await call_next(request)
+    w = getattr(request.state, "policy_warning", None)
+    if w:
+        resp.headers["X-EnviroSense-Policy"] = w.encode("ascii", "replace").decode()[:300]
+    return resp
 app.include_router(accounts.router)
 app.include_router(catalogue_routes.router)
 app.include_router(gov_routes.router)

@@ -14,7 +14,7 @@ from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
 
-from ...api import agent_ledger, auth
+from ...api import agent_ledger, auth, policies
 from ..common import telemetry, tokens
 from . import data
 
@@ -51,6 +51,10 @@ def _call(ctx: Context, name: str, **args) -> dict:
         why = agent_ledger.may_run(agent)
         if why:
             return refuse(why)
+        try:                                                      # agent_tool policies (Policies page): a live risk can close a tool
+            policies.enforce_tool(agent, name, f"agent.{agent}")
+        except policies.PolicyBlocked as e:
+            return refuse(str(e))
         if claims["requester"].startswith("system ("):            # a run the monitoring started for a new incident: read scope of the top unit
             top = next((k for k, u in auth.units().items() if u.get("parent") is None), None)
             user = {"username": claims["requester"], "name": claims["requester"], "role": "auditor", "unit": top, "active": True}

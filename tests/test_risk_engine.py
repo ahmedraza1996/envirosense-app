@@ -151,3 +151,27 @@ def test_the_measured_gains_are_read_from_the_engines_own_records():
     assert g["register"]["initial"] == 20 and set(g) >= {"register", "signals", "proposals", "speed", "policies", "agents"}
     assert g["proposals"]["share_accepted"] is None or 0 <= g["proposals"]["share_accepted"] <= 1
     assert g["agents"]["tokens_per_accepted_proposal"] is None or g["agents"]["tokens_per_accepted_proposal"] >= 0
+
+
+def test_risks_are_rescored_from_how_often_their_sensors_trip():
+    """A risk whose sensors keep tripping gets a proposal for a higher likelihood; one whose sensors stay quiet gets one for a lower likelihood."""
+    with dbe.engine("owner").begin() as c:
+        c.execute(sa.text("INSERT INTO gov.risks (id, stage, risk, likelihood, severity, owner, status, next_review, category, component) VALUES "
+                          "('R95', 'test', 'Because uploads drift, damage may be misread', 2, 4, 'risk owner', 'open', current_date + 30, 'algorithm', 'image_intake'), "
+                          "('R96', 'test', 'Because sign-ins fail, accounts may be guessed', 3, 4, 'risk owner', 'open', current_date + 30, 'security', 'access')"))
+        c.exec_driver_sql("UPDATE gov.risks SET updated_at = now() - interval '200 days' WHERE id = 'R96'")
+        sv = {r[0]: r[1] for r in c.execute(sa.text("SELECT id, version FROM gov.sensors_current WHERE id IN ('drift', 'failed_signins')"))}
+        ids = {}
+        for sid, comp, cat, n, last in (("drift", "image_intake", "algorithm", 4, "now()"), ("failed_signins", "access", "security", 1, "now() - interval '120 days'")):
+            ids[sid] = c.execute(sa.text(f"INSERT INTO gov.risk_signals (sensor_id, sensor_version, component, category, severity, summary, dedup_key, occurrences, "
+                                         f"first_seen, last_seen, state, decided_by, decided_at) VALUES (:s, :v, :c, :k, 'medium', 'a signal made by the test', :d, :n, {last}, {last}, 'proposed', 'owner', now()) RETURNING id"),
+                                 dict(s=sid, v=sv[sid], c=comp, k=cat, d=f"test:{sid}", n=n)).scalar()
+        for rid, sid in (("R95", "drift"), ("R96", "failed_signins")):
+            c.execute(sa.text("INSERT INTO gov.risk_proposals (kind, risk_id, proposal, evidence, proposed_by, source, signal_ids, state, decided_by, decided_at, outcome) "
+                              "VALUES ('new_cause', :r, '{}', 'evidence written by the test', 'tester', 'signal', :sig, 'accepted', 'owner', now(), 'new_cause')"), dict(r=rid, sig=[ids[sid]]))
+    assert risks.risk_sensors(dbe.engine("owner").connect()) == {"R95": {"drift"}, "R96": {"failed_signins"}}
+    made = risks.propose_from_sensors()
+    pend = {p["risk_id"]: p for p in risks.proposals() if p["id"] in made}
+    assert pend["R95"]["proposal"] == {"likelihood": 3} and "tripped 4 times" in pend["R95"]["evidence"]
+    assert pend["R96"]["proposal"] == {"likelihood": 2} and "has tripped for 120 days" in pend["R96"]["evidence"]
+    assert risks.propose_from_sensors() == []                                 # one pending proposal per risk and score

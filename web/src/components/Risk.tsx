@@ -552,10 +552,12 @@ export function Triage({ me }: { me: User }) {
       setD(null); q.reload(); risks.reload();
     } catch (e) { setError(msg(e)); }
   };
-  const start = async (what: "identify" | "scan") => {
+  const review = useLoad(() => agents.registerReview("initial"));
+  const start = async (what: "identify" | "scan" | "review") => {
     setBusy(true); setError(null);
     try {
-      const r = what === "identify" ? await agents.identify() : await agents.scan(comp);
+      const r = what === "identify" ? await agents.identify() : what === "review" ? await agents.reviewRegister("initial") : await agents.scan(comp);
+      if (what === "review") review.reload();
       setDone(`The risk identifier started (agent run ${r.id}). Its proposals appear here when its checks pass.`);
       openAgentRun(r.id);
     } catch (e) { setError(msg(e)); } finally { setBusy(false); }
@@ -581,6 +583,12 @@ export function Triage({ me }: { me: User }) {
             {(fw?.components ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           <Button disabled={busy || !comp} onClick={() => void start("scan")}>Scan</Button>
         </div>
+        {review.data && <div className="row gap wrap" style={{ marginTop: 10 }}>
+          <Button icon={RefreshCw} disabled={busy || !review.data.next.length} onClick={() => void start("review")}>
+            {review.data.next.length ? `Review the initial risks against the evidence (${review.data.next.join(", ")})` : "Every initial risk was reviewed"}</Button>
+          <span className="sub">{Object.keys(review.data.reviewed).length} of the {review.data.total} hand-written initial risks reviewed against the evidence in the last {review.data.days} days.
+            A risk that holds gets nothing; one the evidence no longer supports gets a re-score proposal here.</span>
+        </div>}
       </Card>}
       {q.loading ? <Loading l={q} /> : !pend.length ? <Card><Empty icon={ListChecks} title="Nothing to triage">Proposals appear here when the risk identifier drafts them, or when someone turns signals into a proposal.</Empty></Card>
         : pend.map((p) => {
@@ -651,19 +659,31 @@ export function Triage({ me }: { me: User }) {
 
 // ---- policies (governance as a service) -----------------------------------------------------------------------------
 
-const MODE_TONE: Record<PolicyMode, "red" | "amber" | "blue"> = { block: "red", warn: "amber", cosign: "blue" };
-const MODE_TEXT: Record<PolicyMode, string> = { block: "Block", warn: "Warn", cosign: "Co-sign" };
+const MODE_TONE: Record<PolicyMode, "red" | "amber" | "blue" | "violet"> = { block: "red", warn: "amber", cosign: "blue", notify: "violet" };
+const MODE_TEXT: Record<PolicyMode, string> = { block: "Block", warn: "Warn", cosign: "Co-sign", notify: "Notify" };
 const MODE_HELP: Record<PolicyMode, string> = { block: "Coercive: the action is refused while the condition holds.",
   warn: "Normative: the action goes ahead; the warning travels with it and is recorded.",
-  cosign: "Adaptive: an independent person co-signs before the second approver may decide." };
-const OUTCOME_TONE: Record<string, "red" | "amber" | "blue"> = { blocked: "red", warned: "amber", cosign_required: "blue" };
+  cosign: "Adaptive: an independent person co-signs before the second approver may decide.",
+  notify: "Informative: the action goes ahead and the holders of the named permission are told (inbox and email)." };
+const OUTCOME_TONE: Record<string, "red" | "amber" | "blue" | "violet"> = { blocked: "red", warned: "amber", cosign_required: "blue", notified: "violet" };
+const COND: Record<string, PolicyBody["condition"]> = {
+  risk: { risk: { category: null, component: null, min_band: "high", names_subject: false, statuses: ["open"] } },
+  trust: { trust: { below: 0.6, min_runs: 5 } },
+  behaviour: { behaviour: { metric: "fast_approvals", seconds: 30, share_above: 0.6, min_n: 5, days: 30 } } };
 const EMPTY_POLICY: PolicyBody = { name: "", point: "approval:model_approval", mode: "warn", message: "", enabled: true, endorse_permission: null,
   condition: { risk: { category: null, component: null, min_band: "high", names_subject: false, statuses: ["open"] } } };
 
 function conditionText(p: PolicyBody, fw: RiskFramework | null): string {
-  const r = p.condition.risk, t = p.condition.trust;
+  const r = p.condition.risk, t = p.condition.trust, v = p.condition.behaviour;
+  const where = p.match?.path ? ` (${p.match.method ?? "*"} ${p.match.path})` : p.match?.tool ? ` (tools matching ${p.match.tool})` : "";
   if (t) return `the agent's trust score is below ${t.below} over at least ${t.min_runs} runs`;
+  if (v) return `more than ${Math.round(v.share_above * 100)}% of the deciding person's approvals in the last ${v.days} days (at least ${v.min_n}) were decided within ${v.seconds} seconds of being filed`;
+  if (r && where) return `${where.trim()}: ` + riskText(r, fw);
   if (!r) return "–";
+  return riskText(r, fw);
+}
+
+function riskText(r: NonNullable<PolicyBody["condition"]["risk"]>, fw: RiskFramework | null): string {
   const band = fw?.appetite.find((b) => b.band === r.min_band)?.name ?? r.min_band;
   return `a live (${r.statuses.join(" or ")}) ${r.category ? catName(fw, r.category) : "any kind of"} risk ${r.component ? `in ${compName(fw, r.component)} ` : ""}of band ${band} or above${r.names_subject ? " whose text names the subject" : ""}`;
 }
@@ -680,7 +700,8 @@ export function Policies({ me }: { me: User }) {
   const d = q.data;
   const open = (p: Policy | null) => {
     setError(null); setCheck(null); setReason("");
-    setEd(p ? { id: p.id, body: { name: p.name, point: p.point, mode: p.mode, message: p.message, enabled: p.enabled, endorse_permission: p.endorse_permission ?? null, condition: p.condition } }
+    setEd(p ? { id: p.id, body: { name: p.name, point: p.point, mode: p.mode, message: p.message, enabled: p.enabled, endorse_permission: p.endorse_permission ?? null,
+      notify_permission: p.notify_permission ?? null, match: p.match ?? null, condition: p.condition } }
       : { id: null, body: structuredClone(EMPTY_POLICY) });
   };
   const setB = (b: Partial<PolicyBody>) => setEd((e) => e && { ...e, body: { ...e.body, ...b } });
@@ -695,7 +716,7 @@ export function Policies({ me }: { me: User }) {
   const b = ed?.body;
   return (
     <>
-      <PageHeader title="Policies" subtitle={<>What EnviroSense does when a live risk matches, at each decision point: <strong>block</strong> the action, let it through with a <strong>warning</strong> that travels with it, or ask for an independent <strong>co-signature</strong>. Policies are versioned settings, not code: a change needs a second risk owner, and every time a policy acts it is recorded below and in the audit log.</>}
+      <PageHeader title="Policies" subtitle={<>What EnviroSense does when a live risk (or an agent's trust score, or an approver's behaviour) matches, at each decision point, from approvals and exports to any page or action and any agent tool: <strong>block</strong> the action, let it through with a <strong>warning</strong> that travels with it, ask for an independent <strong>co-signature</strong>, or <strong>notify</strong> the people who should know. Policies are versioned settings, not code: a change needs a second risk owner, and every time a policy acts it is recorded below and in the audit log.</>}
         actions={mayAct ? <Button variant="primary" icon={Plus} onClick={() => open(null)}>Add policy</Button> : undefined} />
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       {error && !ed && <Notice tone="error">{error}</Notice>}
@@ -705,12 +726,14 @@ export function Policies({ me }: { me: User }) {
           <Kpi label="Blocked (30 days)" value={String(d.hits.filter((h) => h.outcome === "blocked").length)} tone={d.hits.some((h) => h.outcome === "blocked") ? "red" : "green"} />
           <Kpi label="Warnings (30 days)" value={String(d.hits.filter((h) => h.outcome === "warned").length)} />
           <Kpi label="Co-signatures asked" value={String(d.hits.filter((h) => h.outcome === "cosign_required").length)} />
+          <Kpi label="Notices sent" value={String(d.hits.filter((h) => h.outcome === "notified").length)} />
         </div>
         {d.policies.map((p) => (
           <Card key={p.id} title={<span className="row gap"><Badge tone={MODE_TONE[p.mode]}>{MODE_TEXT[p.mode]}</Badge> {p.name} {!p.enabled && <Badge>off</Badge>}</span>}
             subtitle={<>At: {d.points[p.point] ?? p.point} · version {p.version}, {p.set_by === "migration" ? "initial setting" : `set by ${p.set_by}`}{p.approved_by ? `, approved by ${p.approved_by}` : ""} on {p.set_at}</>}
             actions={mayAct ? (p.pending ? <span className="sub">Change waiting (request {p.pending})</span> : <Button onClick={() => open(p)}>Change</Button>) : undefined}>
-            <p><strong>When</strong> {conditionText(p, fw)}{p.mode === "cosign" && p.endorse_permission ? <>, a holder of the <strong>{p.endorse_permission}</strong> permission co-signs</> : null}.</p>
+            <p><strong>When</strong> {conditionText(p, fw)}{p.mode === "cosign" && p.endorse_permission ? <>, a holder of the <strong>{p.endorse_permission}</strong> permission co-signs</> : null}
+              {p.mode === "notify" && p.notify_permission ? <>, the holders of the <strong>{p.notify_permission}</strong> permission are told</> : null}.</p>
             <p className="sub">{MODE_HELP[p.mode]} Message template: “{p.message}”</p>
             <p className="sub">Acted {p.hits_30d} time(s) in the last 30 days.</p>
           </Card>))}
@@ -736,15 +759,36 @@ export function Policies({ me }: { me: User }) {
         {b && d && <>
           <Field label="Name" wide><input value={b.name} onChange={(e) => setB({ name: e.target.value })} /></Field>
           <div className="row gap wrap">
-            <Field label="Decision point"><select value={b.point} onChange={(e) => setB({ point: e.target.value, ...(e.target.value === "agent_autonomy" ? { condition: { trust: { below: 0.6, min_runs: 5 } }, mode: "block" as PolicyMode } : b.condition.trust ? { condition: EMPTY_POLICY.condition } : {}) })}>
+            <Field label="Decision point"><select value={b.point} onChange={(e) => { const pt = e.target.value; setB({ point: pt,
+              match: pt === "route" ? { method: "POST", path: "^/api/uploads$" } : pt === "agent_tool" ? { tool: "^review_behaviour$" } : null,
+              ...(pt === "agent_autonomy" ? { condition: COND.trust, mode: "block" as PolicyMode } : !pt.startsWith("approval:") && b.condition.behaviour ? { condition: COND.risk } : b.condition.trust ? { condition: COND.risk } : {}),
+              ...(b.mode === "cosign" && !pt.startsWith("approval:") ? { mode: "warn" as PolicyMode, endorse_permission: null } : {}) }); }}>
               {Object.entries(d.points).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
-            <Field label="Mode"><select value={b.mode} onChange={(e) => setB({ mode: e.target.value as PolicyMode, endorse_permission: e.target.value === "cosign" ? (b.endorse_permission || "audit") : null })}>
+            <Field label="Mode"><select value={b.mode} onChange={(e) => setB({ mode: e.target.value as PolicyMode, endorse_permission: e.target.value === "cosign" ? (b.endorse_permission || "audit") : null,
+              notify_permission: e.target.value === "notify" ? (b.notify_permission || "risk_manage") : null })}>
               {(Object.keys(MODE_TEXT) as PolicyMode[]).filter((m) => m !== "cosign" || b.point.startsWith("approval:")).map((m) => <option key={m} value={m}>{MODE_TEXT[m]}</option>)}</select></Field>
+            {b.mode === "notify" && <Field label="Tell the holders of"><select value={b.notify_permission ?? "risk_manage"} onChange={(e) => setB({ notify_permission: e.target.value })}>
+              {d.permissions.map((x) => <option key={x}>{x}</option>)}</select></Field>}
             {b.mode === "cosign" && <Field label="Co-signer holds"><select value={b.endorse_permission ?? "audit"} onChange={(e) => setB({ endorse_permission: e.target.value })}>
               {d.permissions.map((x) => <option key={x}>{x}</option>)}</select></Field>}
             <Field label="On"><select value={b.enabled ? "on" : "off"} onChange={(e) => setB({ enabled: e.target.value === "on" })}><option value="on">on</option><option value="off">off</option></select></Field>
           </div>
           <p className="sub">{MODE_HELP[b.mode]}</p>
+          {b.point === "route" && <div className="row gap wrap">
+            <Field label="Method"><select value={b.match?.method ?? "*"} onChange={(e) => setB({ match: { ...b.match, method: e.target.value } })}>
+              {["*", "GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => <option key={m}>{m}</option>)}</select></Field>
+            <Field label="Path pattern" hint="A regular expression, for example ^/api/uploads$. Sign-in, approvals, governance, notifications and health can never be blocked."><input value={b.match?.path ?? ""} onChange={(e) => setB({ match: { ...b.match, path: e.target.value } })} /></Field>
+          </div>}
+          {b.point === "agent_tool" && <Field label="Tool-name pattern" hint="A regular expression over the tool names on the Agents page, for example ^(review_behaviour|recent_decisions)$." wide>
+            <input value={b.match?.tool ?? ""} onChange={(e) => setB({ match: { tool: e.target.value } })} /></Field>}
+          {b.point.startsWith("approval:") && <Field label="Condition on"><select value={b.condition.behaviour ? "behaviour" : "risk"} onChange={(e) => setB({ condition: COND[e.target.value] })}>
+            <option value="risk">live risks in the register</option><option value="behaviour">the person deciding (rubber-stamping)</option></select></Field>}
+          {b.condition.behaviour && <div className="row gap wrap">
+            <Field label="Decided within (seconds)"><input type="number" min="5" max="3600" value={b.condition.behaviour.seconds} onChange={(e) => setB({ condition: { behaviour: { ...b.condition.behaviour!, seconds: Number(e.target.value) } } })} /></Field>
+            <Field label="Share above"><input type="number" step="0.05" min="0.05" max="0.95" value={b.condition.behaviour.share_above} onChange={(e) => setB({ condition: { behaviour: { ...b.condition.behaviour!, share_above: Number(e.target.value) } } })} /></Field>
+            <Field label="Of at least (approvals)"><input type="number" min="1" max="100" value={b.condition.behaviour.min_n} onChange={(e) => setB({ condition: { behaviour: { ...b.condition.behaviour!, min_n: Number(e.target.value) } } })} /></Field>
+            <Field label="In the last (days)"><input type="number" min="1" max="365" value={b.condition.behaviour.days} onChange={(e) => setB({ condition: { behaviour: { ...b.condition.behaviour!, days: Number(e.target.value) } } })} /></Field>
+          </div>}
           {b.condition.risk && <div className="row gap wrap">
             <Field label="Kind of risk"><select value={b.condition.risk.category ?? ""} onChange={(e) => setR({ category: e.target.value || null })}><option value="">any</option>
               {(fw?.categories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
@@ -759,7 +803,7 @@ export function Policies({ me }: { me: User }) {
             <Field label="Trust score below"><input type="number" step="0.05" min="0.05" max="0.95" value={b.condition.trust.below} onChange={(e) => setB({ condition: { trust: { ...b.condition.trust!, below: Number(e.target.value) } } })} /></Field>
             <Field label="Over at least (runs)"><input type="number" min="1" max="100" value={b.condition.trust.min_runs} onChange={(e) => setB({ condition: { trust: { ...b.condition.trust!, min_runs: Number(e.target.value) } } })} /></Field>
           </div>}
-          <Field label="Message people see" hint="{subject}, {risks}, {trust} and {runs} are filled in." wide><textarea rows={2} value={b.message} onChange={(e) => setB({ message: e.target.value })} /></Field>
+          <Field label="Message people see" hint="{subject}, {risks}, {trust}, {runs}, {share}, {n}, {seconds} and {days} are filled in." wide><textarea rows={2} value={b.message} onChange={(e) => setB({ message: e.target.value })} /></Field>
           <Field label="Reason for the change (required)" wide><textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         </>}
       </Modal>

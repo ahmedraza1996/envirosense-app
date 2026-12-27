@@ -261,13 +261,15 @@ export interface ApprovalRequest {
   can_endorse?: boolean; waiting_for_cosign?: boolean;
 }
 export interface PolicyNote { policy: string; version: number; name: string; mode: PolicyMode; message: string; risks: string[]; endorse_permission: string | null }
-export type PolicyMode = "block" | "warn" | "cosign";
+export type PolicyMode = "block" | "warn" | "cosign" | "notify";
 export interface PolicyBody {
-  name: string; point: string; mode: PolicyMode; message: string; enabled: boolean; endorse_permission?: string | null;
-  condition: { risk?: { category: string | null; component: string | null; min_band: string; names_subject: boolean; statuses: string[] }; trust?: { below: number; min_runs: number } };
+  name: string; point: string; mode: PolicyMode; message: string; enabled: boolean; endorse_permission?: string | null; notify_permission?: string | null;
+  match?: { method?: string; path?: string; tool?: string } | null;
+  condition: { risk?: { category: string | null; component: string | null; min_band: string; names_subject: boolean; statuses: string[] }; trust?: { below: number; min_runs: number };
+    behaviour?: { metric: "fast_approvals"; seconds: number; share_above: number; min_n: number; days: number } };
 }
 export interface Policy extends PolicyBody { id: string; version: number; set_by: string; approved_by: string | null; decision_ref: string | null; set_at: string; hits_30d: number; pending: number | null }
-export interface PolicyHit { id: number; policy_id: string; policy_version: number; point: string; subject: string; outcome: "blocked" | "warned" | "cosign_required"; actor: string; risks: string[]; detail: Record<string, unknown>; at_utc: string }
+export interface PolicyHit { id: number; policy_id: string; policy_version: number; point: string; subject: string; outcome: "blocked" | "warned" | "cosign_required" | "notified"; actor: string; risks: string[]; detail: Record<string, unknown>; at_utc: string }
 export interface AgentTrust { agent: string; score: number | null; runs: number; passed: number | null; accepted: number | null; decided?: number; refused: number; window: number }
 export interface PoliciesInfo { policies: Policy[]; points: Record<string, string>; modes: Record<string, string>; permissions: string[]; statuses: string[]; hits: PolicyHit[]; trust: AgentTrust[] }
 export interface ApprovedModel { approval?: ApprovalOutcome; gate?: unknown; default_model: string | null; approved_utc?: string; approved_by?: string; reason?: string; previous?: string | null; available?: { id: string; label: string }[] }
@@ -547,7 +549,10 @@ export const agents = {
   proposeConfig: (key: string, config: AgentConfigBody, reason: string) => send("POST", `/api/agents/${key}/config`, { config, reason }).then(json<ApprovalOutcome>),
   scan: (component: string) => send("POST", "/api/agents/risk-scans", { component }).then(json<{ id: number }>),
   identify: () => send("POST", "/api/agents/risk-scans", { skill: "identify_from_signals" }).then(json<{ id: number }>),
+  reviewRegister: (origin = "initial") => send("POST", "/api/agents/risk-scans", { skill: "review_register", origin }).then(json<{ id: number }>),
+  registerReview: (origin = "initial") => fetch(`/api/agents/register-review?origin=${origin}`).then(json<RegisterReview>),
 };
+export interface RegisterReview { origin: string; total: number; reviewed: Record<string, { run: number; at: string }>; left: string[]; next: string[]; days: number }
 
 /** Ask the shell to open the Agent runs page at one run (used by the in-context agent buttons). */
 export const openAgentRun = (id: number) => window.dispatchEvent(new CustomEvent("open-agent-run", { detail: id }));
