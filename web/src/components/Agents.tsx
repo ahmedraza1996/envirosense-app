@@ -97,17 +97,6 @@ function AgentCard({ a, me, onChange }: { a: AgentInfo; me: User; onChange: () =
         </span>
       )}>
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
-      <div className="kpis small">
-        <div className="kpi"><span className="kpi-label">Status</span><strong>{a.suspended ? "Suspended" : a.approved ? "Approved" : "Not released"}</strong>
-          <span className="kpi-sub">{a.suspended ? a.suspend_reason : a.approved ? `version ${a.approved.version}` : "evaluation runs only"}</span></div>
-        <div className="kpi"><span className="kpi-label">Running code</span><strong>{running?.version ?? "–"}</strong>
-          <span className="kpi-sub">{running?.status === "approved" ? "is the approved version" : "differs from the approved version"}</span></div>
-        <div className="kpi"><span className="kpi-label">Runs</span><strong>{a.stats.runs}</strong><span className="kpi-sub">{a.stats.passed} passed checks · {a.stats.checks_failed} refused · {a.stats.failed} failed</span></div>
-        <div className="kpi"><span className="kpi-label">Tokens</span><strong>{a.stats.tokens.toLocaleString()}</strong><span className="kpi-sub">all runs</span></div>
-        <div className="kpi" title="0.6 × share of runs that passed every check + 0.4 × share of outputs people kept, minus 0.1 per tool call refused; over its last 30 runs in real use. A policy stops an agent starting by itself while its score is low.">
-          <span className="kpi-label">Trust score</span><strong>{a.trust?.score == null ? "–" : a.trust.score.toFixed(2)}</strong>
-          <span className="kpi-sub">{!a.trust || a.trust.runs === 0 ? "no runs in real use yet" : `${a.trust.runs} runs · ${Math.round((a.trust.passed ?? 0) * 100)}% passed${a.trust.accepted == null ? "" : ` · ${Math.round(a.trust.accepted * 100)}% kept`}${a.trust.refused ? ` · ${a.trust.refused} refused calls` : ""}`}</span></div>
-      </div>
       <details className="who-defines">
         <summary>Who defines this agent, and how it gets here</summary>
         <ol>
@@ -236,6 +225,7 @@ function ConfigPanel({ a, manage, onChange }: { a: AgentInfo; manage: boolean; o
 export function AgentsPage({ me }: { me: User }) {
   const reg = useLoad<AgentRegistry>(agents.registry);
   const d = reg.data;
+  const [sel, setSel] = useState<string | null>(null);
   return (
     <>
       <PageHeader title="Agents" subtitle="Release, pause or configure the AI assistants" how="Three AI agents draft, investigate and prepare audits. They read through a tool server that checks every call, every number they write is checked against the records, and a person decides on every output."
@@ -243,14 +233,30 @@ export function AgentsPage({ me }: { me: User }) {
       {reg.error && <Notice tone="error">{reg.error}</Notice>}
       {d && (
         <>
-          <div className="kpis">
-            <div className={`kpi tone-${d.enabled ? "green" : "red"}`}><span className="kpi-label">Agents</span><strong>{d.enabled ? "On" : "Off"}</strong><span className="kpi-sub">threshold agents_enabled</span></div>
-            <div className={`kpi tone-${d.tokens_today >= d.token_cap ? "red" : "neutral"}`}><span className="kpi-label">Tokens today</span>
-              <strong>{d.tokens_today.toLocaleString()}</strong><span className="kpi-sub">cap {d.token_cap.toLocaleString()} (shared GPU server)</span></div>
-            <div className="kpi"><span className="kpi-label">Protocol</span><strong>A2A 1.0</strong><span className="kpi-sub">signed agent cards · tools over MCP</span></div>
-            <div className="kpi"><span className="kpi-label">Traces</span><strong>{d.trace_ui ? "Jaeger" : "Not exported"}</strong><span className="kpi-sub">{d.trace_ui ?? "the run ledger is complete without them"}</span></div>
-          </div>
-          {d.agents.map((a) => <AgentCard key={a.key} a={a} me={me} onChange={reg.reload} />)}
+          <p className="facts-line">
+            <span>Agents are <strong>{d.enabled ? "on" : "off"}</strong></span>
+            <span>Tokens today <strong>{d.tokens_today.toLocaleString()}</strong> of {d.token_cap.toLocaleString()}</span>
+            <span>Protocol A2A 1.0, tools over MCP</span>
+          </p>
+          <Card flush>
+            <div className="table-wrap"><table className="data rows-link">
+              <thead><tr><th>Agent</th><th>Status</th><th>Release gate</th><th className="num">Runs</th><th className="num">Trust</th></tr></thead>
+              <tbody>{d.agents.map((a) => {
+                const v = a.versions[0];
+                return (
+                  <tr key={a.key} tabIndex={0} aria-selected={sel === a.key} className={sel === a.key ? "row-on" : ""}
+                    onClick={() => setSel(sel === a.key ? null : a.key)} onKeyDown={(e) => { if (e.key === "Enter") setSel(sel === a.key ? null : a.key); }}>
+                    <td><strong>{a.label}</strong><div className="sub">{a.description}</div></td>
+                    <td>{a.suspended ? <Badge tone="red" dot>Suspended</Badge> : a.approved ? <Badge tone="green" dot>Released</Badge> : <span className="sub nowrap">Not released</span>}</td>
+                    <td>{!v ? "–" : v.status === "approved" ? <span className="sub">Released {v.version}</span> : v.gate.open ? <Badge tone="green">Open</Badge> : <Badge tone="amber">Closed: {[...v.gate.failed, ...v.gate.missing].join(", ")}</Badge>}</td>
+                    <td className="num">{a.stats.runs}<div className="sub">{a.stats.passed} passed</div></td>
+                    <td className="num">{a.trust?.score == null ? "–" : a.trust.score.toFixed(2)}</td>
+                  </tr>);
+              })}</tbody>
+            </table></div>
+          </Card>
+          {sel ? d.agents.filter((a) => a.key === sel).map((a) => <AgentCard key={a.key} a={a} me={me} onChange={reg.reload} />)
+            : <p className="hint">Choose an agent to release, suspend or configure it, and to see its tools and versions</p>}
         </>
       )}
     </>

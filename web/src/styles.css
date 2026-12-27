@@ -917,3 +917,8 @@ table.rows-link tbody tr:focus-visible { outline: 2px solid var(--accent); outli
 dl.facts { display: grid; grid-template-columns: 140px 1fr; gap: 8px 16px; margin: 0; }
 dl.facts dt { color: var(--ink-3); font-size: 13px; } dl.facts dd { margin: 0; }
 @media (max-width: 760px) { dl.facts { grid-template-columns: 1fr; gap: 2px; } dl.facts dd { margin-bottom: 8px; } }
+.facts-line { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 16px; color: var(--ink-2); font-size: 14px; }
+.facts-line strong { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+table.rows-link tbody tr.row-on td { background: var(--sunken); }
+table.data tr.row-off td { color: var(--ink-3); }
+.fw-col { width: 40%; } td .fw-bar { display: flex; margin-bottom: 4px; }

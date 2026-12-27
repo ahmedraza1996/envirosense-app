@@ -4,7 +4,7 @@ import {
   ShieldCheck, SlidersHorizontal, UserCheck, UserX, XCircle,
 } from "lucide-react";
 import {
-  AccessRow, accounts, can, CheckStatus, ControlRegister, Criterion, DataRegister, Decision, Framework, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
+  AccessRow, accounts, can, CheckStatus, ControlRegister, Criterion, DataRegister, Decision, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
   RiskFramework, RiskProposal, Scorecard, Threshold, ThresholdVersion, titleCase, User,
 } from "../api";
 import { Avatar, Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, when } from "../ui";
@@ -42,18 +42,6 @@ export function Loading({ l }: { l: { loading: boolean; error: string | null } }
 
 /* ---------------------------------------------------------------------------------------------- Compliance */
 
-function FrameworkCard({ f, active, onClick }: { f: Framework; active: boolean; onClick: () => void }) {
-  const w = (n: number) => `${(100 * n) / Math.max(f.total, 1)}%`;
-  return (
-    <button className={`fw-card${active ? " active" : ""}`} onClick={onClick} aria-pressed={active}>
-      <span className="fw-name">{f.name}</span>
-      <strong>{pct(f.score)}</strong>
-      <span className="fw-bar" aria-hidden><i className="met" style={{ width: w(f.met) }} /><i className="part" style={{ width: w(f.partly) }} /></span>
-      <span className="sub">{f.met} met · {f.partly} partly · {f.total - f.met - f.partly} not met, of {f.total}</span>
-    </button>
-  );
-}
-
 export function Compliance({ me }: { me: User }) {
   const reg = useLoad<ControlRegister>(gov.controls);
   const [fw, setFw] = useState<string | null>(null);
@@ -77,24 +65,32 @@ export function Compliance({ me }: { me: User }) {
       {r && (
         <>
           <div className="kpis">
-            <Kpi label="Controls met" value={`${r.counts.met} of ${r.controls.length}`} tone="green" />
-            <Kpi label="Partly met" value={String(r.counts["partly met"])} tone="amber" />
-            <Kpi label="Not met" value={String(r.counts["not met"])} tone="red" />
-            <Kpi label="Not measured yet" value={String(r.counts["not measured"])} />
-            <Kpi label="Tests last run" value={r.tests_run_utc ? when(r.tests_run_utc) : "never"} sub={`checked ${when(r.checked_utc)}`} />
+            <Kpi label="Controls met" value={`${r.counts.met} of ${r.controls.length}`} />
+            <Kpi label="Partly met" value={String(r.counts["partly met"])} />
+            <Kpi label="Not met" value={String(r.counts["not met"])} tone={r.counts["not met"] ? "red" : undefined} />
+            <Kpi label="Not measured" value={String(r.counts["not measured"])} />
           </div>
-          {r.followups && <>
-            <h2 className="section-label">Waiting on a person</h2>
-            <div className="kpis">
-              <Kpi label="Overdue incidents" value={String(r.followups.incidents_overdue)} tone={r.followups.incidents_overdue ? "red" : "green"} sub={`${r.followups.incidents_unassigned} unassigned`} />
-              <Kpi label="Thresholds not yet reviewed" value={String(r.followups.thresholds_unreviewed)} tone={r.followups.thresholds_unreviewed ? "amber" : "green"} sub="initial values to confirm" />
-              <Kpi label="Risks past review" value={String(r.followups.risks_overdue)} tone={r.followups.risks_overdue ? "red" : "green"} />
-              <Kpi label="Risk proposals" value={String(r.followups.proposals_pending)} tone={r.followups.proposals_pending ? "amber" : "neutral"} sub="waiting for a risk owner" />
-              <Kpi label="Approvals waiting" value={String(r.followups.approvals_pending)} tone={r.followups.approvals_pending ? "amber" : "neutral"} sub="for a second person" />
-            </div>
-          </>}
-          <h2 className="section-label">Frameworks</h2>
-          <div className="fw-grid">{r.frameworks.map((x) => <FrameworkCard key={x.key} f={x} active={fw === x.key} onClick={() => setFw(fw === x.key ? null : x.key)} />)}</div>
+          <p className="facts-line">
+            <span>Checked <strong>{when(r.checked_utc)}</strong></span>
+            <span>Tests last run <strong>{r.tests_run_utc ? when(r.tests_run_utc) : "never"}</strong></span>
+            {r.followups && <span>Waiting on people: <strong>{r.followups.incidents_overdue}</strong> overdue incidents, <strong>{r.followups.approvals_pending}</strong> approvals,
+              {" "}<strong>{r.followups.proposals_pending}</strong> risk proposals, <strong>{r.followups.risks_overdue}</strong> risks past review, <strong>{r.followups.thresholds_unreviewed}</strong> settings to confirm</span>}
+          </p>
+          <Card flush title="Frameworks" subtitle="Scored from the controls; alignment targets, not certificates. Click one to see its requirements">
+            <div className="table-wrap"><table className="data rows-link">
+              <thead><tr><th>Framework</th><th className="num">Score</th><th className="fw-col">Controls</th></tr></thead>
+              <tbody>{r.frameworks.map((x) => {
+                const w = (n: number) => `${(100 * n) / Math.max(x.total, 1)}%`;
+                return (
+                  <tr key={x.key} tabIndex={0} className={fw === x.key ? "row-on" : ""} onClick={() => setFw(fw === x.key ? null : x.key)}
+                    onKeyDown={(e) => { if (e.key === "Enter") setFw(fw === x.key ? null : x.key); }}>
+                    <td><strong>{x.name}</strong></td><td className="num">{pct(x.score)}</td>
+                    <td><span className="fw-bar" aria-hidden><i className="met" style={{ width: w(x.met) }} /><i className="part" style={{ width: w(x.partly) }} /></span>
+                      <span className="sub">{x.met} met · {x.partly} partly · {x.total - x.met - x.partly} not met</span></td>
+                  </tr>);
+              })}</tbody>
+            </table></div>
+          </Card>
           {f && (
             <Card title={f.name} subtitle={<><strong>Role:</strong> {f.role} <strong>How it is applied:</strong> {f.how}</>}>
               <div className="table-wrap"><table className="data compact">
@@ -323,26 +319,14 @@ export function Thresholds({ me }: { me: User }) {
 const precisionRows = (o: Record<string, Precision>) => Object.entries(o).map(([k, p]) => (
   <tr key={k}><td>{titleCase(k)}</td><td className="num">{p.decided}</td><td className="num">{p.confirmed}</td><td className="num">{p.dismissed}</td><td className="num">{p.retracted}</td><td className="num"><strong>{pct(p.precision)}</strong></td></tr>));
 
-function CheckCard({ c }: { c: CheckStatus }) {
-  const [tone, label]: [Tone, string] = c.ok === true ? ["green", "Passing"] : c.ok === false ? ["red", "Failing"] : c.last_utc ? ["neutral", "Not enough data yet"] : ["neutral", "Not run yet"];
-  return (
-    <div className={`check-card tone-${tone}`}>
-      <div className="check-head"><strong>{c.label}</strong><Badge tone={tone} dot>{label}</Badge></div>
-      <p className="sub">{c.what}</p>
-      <p className="check-measured">{c.measured ?? "–"}</p>
-      {c.thresholds.length > 0 && <div className="chips">{c.thresholds.map((t) => <a key={t.key} className="chip link-chip" href="/?section=thresholds" title="Open Thresholds">{t.key} = {t.value}</a>)}</div>}
-      <dl className="facts compact-facts">
-        <dt>Last run</dt><dd>{c.last_utc ? when(c.last_utc) : "–"}</dd>
-        {c.ok === true && c.passing_since_utc && <><dt>Passing since</dt><dd>{when(c.passing_since_utc)}</dd></>}
-        <dt>Incident</dt><dd>{c.incident_id ? <a href="/?section=incidents">#{c.incident_id} {c.incident_state}{c.incident_assignee ? `, ${c.incident_assignee}` : ""}</a> : <span className="sub">none opened</span>}</dd>
-      </dl>
-    </div>
-  );
+function checkState(c: CheckStatus): [Tone, string] {
+  return c.ok === true ? ["green", "Passing"] : c.ok === false ? ["red", "Failing"] : c.last_utc ? ["neutral", "Not enough data"] : ["neutral", "Not run yet"];
 }
 
 export function MonitoringView() {
   const m = useLoad<Monitoring>(gov.monitoring);
   const d = m.data;
+  const [mtab, setMtab] = useState<"checks" | "accuracy" | "review" | "drift" | "agents">("checks");
   return (
     <>
       <PageHeader title="Monitoring" subtitle="Whether the live model still performs as it did when it was approved" how="Is the system still doing what it was approved to do? Live accuracy comes from what reviewers confirm or dismiss. Crossing a floor raises an incident automatically."
@@ -358,13 +342,22 @@ export function MonitoringView() {
               sub={`before: ${pct(d.drift.previous_30_days.share)}`} />
             <Kpi label="Possible rubber stamps" value={pct(d.review_behaviour.share_flagged)} tone={(d.review_behaviour.share_flagged ?? 0) > 0.5 ? "red" : "neutral"}
               sub={`${d.review_behaviour.flagged} of ${d.review_behaviour.measured} confirmations`} />
-            <Kpi label="Open incidents" value={String(d.incidents.open)} tone={d.incidents.urgent ? "red" : "neutral"} sub={`${d.incidents.urgent} high or serious, ${d.incidents.overdue} overdue`} />
           </div>
-          <h2 className="section-label">Checks</h2>
-          <p className="hint">The scheduler runs these {d.scheduler.interval_s >= 60 ? `every ${Math.round(d.scheduler.interval_s / 60)} minutes` : `every ${d.scheduler.interval_s} s`}{d.scheduler.last_run_utc ? ` (last run ${when(d.scheduler.last_run_utc)})` : ""}, and again when this page opens. These are the sensors whose trip opens an incident: what each watches and its limit are configuration (Sensors page, changed with a second risk owner); limits written as a threshold follow the Thresholds page. Each trip also records a risk signal. A failure opens one incident, assigned and due like any other; a low or medium one is resolved by the system once the check has passed for a week.</p>
-          <div className="check-grid">{d.checks.map((c) => <CheckCard key={c.key} c={c} />)}</div>
-          <h2 className="section-label">Details</h2>
-          <div className="two-col">
+          <div className="tabs" role="tablist">
+            {([["checks", `Checks (${d.checks.filter((c) => c.ok === false).length} failing)`], ["accuracy", "Accuracy"], ["review", "Reviewers"], ["drift", "Input"], ["agents", "Agents"]] as const)
+              .filter(([k]) => k !== "agents" || d.agents).map(([k, l]) => <button key={k} role="tab" aria-selected={mtab === k} onClick={() => setMtab(k)}>{l}</button>)}
+          </div>
+          {mtab === "checks" && <Card flush subtitle={`The system runs these every ${Math.round(d.scheduler.interval_s / 60) || 1} minutes${d.scheduler.last_run_utc ? `; last run ${when(d.scheduler.last_run_utc)}` : ""}. A failing check opens an incident by itself`}>
+            <div className="table-wrap"><table className="data">
+              <thead><tr><th>Check</th><th>Result</th><th>Measured</th><th>Incident</th></tr></thead>
+              <tbody>{d.checks.map((c) => { const [tone, label] = checkState(c); return (
+                <tr key={c.key}><td><strong>{c.label}</strong><div className="sub">{c.what}</div></td>
+                  <td><Badge tone={tone} dot>{label}</Badge><div className="sub nowrap">{c.last_utc ? when(c.last_utc) : ""}</div></td>
+                  <td className="sub">{c.measured ?? "–"}</td>
+                  <td>{c.incident_id ? <a href="/?section=incidents">#{c.incident_id} {c.incident_state}</a> : <span className="sub">–</span>}</td></tr>); })}</tbody>
+            </table></div>
+          </Card>}
+          {mtab === "accuracy" && <div className="two-col">
             <Card title="Live precision by model" subtitle="Share of decided alerts people confirmed; a retracted alert counts as wrong">
               <table className="data compact"><thead><tr><th>Model</th><th className="num">Decided</th><th className="num">Conf.</th><th className="num">Dism.</th><th className="num">Retr.</th><th className="num">Precision</th></tr></thead>
                 <tbody>{precisionRows(d.live_precision.by_model)}</tbody></table>
@@ -378,14 +371,24 @@ export function MonitoringView() {
               {d.live_precision.dismissal_reasons.length ? <ul className="reasons">{d.live_precision.dismissal_reasons.map((r, i) => <li key={i}><span>{r.note}</span><span className="sub">{r.reviewed_by}, {r.utc}</span></li>)}</ul>
                 : <Empty icon={ClipboardList} title="None yet" />}
             </Card>
+          </div>}
+          {mtab === "review" && <div className="two-col">
             <Card title="Review behaviour" subtitle={`Confirmations decided in under ${d.review_behaviour.seconds} s or without opening the evidence. Median time to confirm: ${d.review_behaviour.median_seconds ?? "–"} s.`}>
               <table className="data compact"><thead><tr><th>Reviewer</th><th className="num">Confirmed</th><th className="num">Flagged</th></tr></thead>
                 <tbody>{d.review_behaviour.by_reviewer.map((r) => <tr key={r.actor}><td>{r.actor}</td><td className="num">{r.confirmations}</td><td className="num">{r.flagged}</td></tr>)}</tbody></table>
             </Card>
+          </div>}
+          {mtab === "drift" && <div className="two-col">
             <Card title="Input drift by month" subtitle="Uploads unlike the training images, blank or cloud share, brightness">
               <table className="data compact"><thead><tr><th>Month</th><th className="num">Uploads</th><th className="num">Unusual</th><th className="num">Blank/cloud</th><th className="num">Brightness</th></tr></thead>
                 <tbody>{d.drift.months.map((r) => <tr key={r.month}><td>{r.month}</td><td className="num">{r.uploads}</td><td className="num">{r.unusual}</td><td className="num">{pct(r.empty_share)}</td><td className="num">{r.brightness ?? "–"}</td></tr>)}</tbody></table>
             </Card>
+            <Card title="Why the system abstained (30 days)">
+              {d.abstention.reasons.length ? <table className="data compact"><tbody>{d.abstention.reasons.map((r) => <tr key={r.reason}><td>{titleCase(r.reason.toLowerCase().replace(/_/g, "-"))}</td><td className="num">{r.n}</td></tr>)}</tbody></table>
+                : <Empty icon={Activity} title="No abstentions" />}
+            </Card>
+          </div>}
+          {mtab === "agents" && d.agents && <div className="two-col">
             {d.agents && <Card title="Agents" subtitle="Refused drafts, drafts accepted too quickly, withheld text and GPU load">
               <table className="data compact"><tbody>
                 <tr><td>Refused by the checks (last {d.agents.window} runs)</td><td className="num">{d.agents.checks_failed} of {d.agents.runs}</td><td className="num">{pct(d.agents.fail_rate)} (floor {pct(d.agents.fail_floor)})</td></tr>
@@ -395,11 +398,7 @@ export function MonitoringView() {
                 <tr><td>Tokens today</td><td className="num">{d.agents.tokens_today.toLocaleString()}</td><td className="num">cap {d.agents.token_cap.toLocaleString()}</td></tr>
               </tbody></table>
             </Card>}
-            <Card title="Why the system abstained (30 days)">
-              {d.abstention.reasons.length ? <table className="data compact"><tbody>{d.abstention.reasons.map((r) => <tr key={r.reason}><td>{titleCase(r.reason.toLowerCase().replace(/_/g, "-"))}</td><td className="num">{r.n}</td></tr>)}</tbody></table>
-                : <Empty icon={Activity} title="No abstentions" />}
-            </Card>
-          </div>
+          </div>}
         </>
       )}
     </>

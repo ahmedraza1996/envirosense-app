@@ -690,6 +690,7 @@ function riskText(r: NonNullable<PolicyBody["condition"]["risk"]>, fw: RiskFrame
 
 /** Policies: what the application does when a live risk matches, at each decision point. Versioned; a change needs a second risk owner. */
 export function Policies({ me }: { me: User }) {
+  const [ptab, setPtab] = useState<"list" | "hits" | "trust">("list");
   const q = useLoad(gov.policies);
   const { fw } = useFramework();
   const [ed, setEd] = useState<{ id: string | null; body: PolicyBody } | null>(null);
@@ -721,34 +722,37 @@ export function Policies({ me }: { me: User }) {
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       {error && !ed && <Notice tone="error">{error}</Notice>}
       {q.loading || !d ? <Loading l={q} /> : <>
-        <div className="kpis">
-          <Kpi label="Policies on" value={String(d.policies.filter((p) => p.enabled).length)} sub={`of ${d.policies.length}`} />
-          <Kpi label="Blocked (30 days)" value={String(d.hits.filter((h) => h.outcome === "blocked").length)} tone={d.hits.some((h) => h.outcome === "blocked") ? "red" : "green"} />
-          <Kpi label="Warnings (30 days)" value={String(d.hits.filter((h) => h.outcome === "warned").length)} />
-          <Kpi label="Co-signatures asked" value={String(d.hits.filter((h) => h.outcome === "cosign_required").length)} />
-          <Kpi label="Notices sent" value={String(d.hits.filter((h) => h.outcome === "notified").length)} />
+        <div className="tabs" role="tablist">
+          <button role="tab" aria-selected={ptab === "list"} onClick={() => setPtab("list")}>Policies ({d.policies.filter((p) => p.enabled).length} on)</button>
+          <button role="tab" aria-selected={ptab === "hits"} onClick={() => setPtab("hits")}>When they acted ({d.hits.length})</button>
+          <button role="tab" aria-selected={ptab === "trust"} onClick={() => setPtab("trust")}>Agent trust</button>
         </div>
-        {d.policies.map((p) => (
-          <Card key={p.id} title={<span className="row gap"><Badge tone={MODE_TONE[p.mode]}>{MODE_TEXT[p.mode]}</Badge> {p.name} {!p.enabled && <Badge>off</Badge>}</span>}
-            subtitle={<>At: {d.points[p.point] ?? p.point} · version {p.version}, {p.set_by === "migration" ? "initial setting" : `set by ${p.set_by}`}{p.approved_by ? `, approved by ${p.approved_by}` : ""} on {p.set_at}</>}
-            actions={mayAct ? (p.pending ? <span className="sub">Change waiting (request {p.pending})</span> : <Button onClick={() => open(p)}>Change</Button>) : undefined}>
-            <p><strong>When</strong> {conditionText(p, fw)}{p.mode === "cosign" && p.endorse_permission ? <>, a holder of the <strong>{p.endorse_permission}</strong> permission co-signs</> : null}
-              {p.mode === "notify" && p.notify_permission ? <>, the holders of the <strong>{p.notify_permission}</strong> permission are told</> : null}.</p>
-            <p className="sub">{MODE_HELP[p.mode]} Message template: “{p.message}”</p>
-            <p className="sub">Acted {p.hits_30d} time(s) in the last 30 days.</p>
-          </Card>))}
-        <Card title="Agent trust scores" subtitle="From each agent's last 30 runs: checks passed, outputs kept, tools refused">
-          <table className="data compact"><thead><tr><th>Agent</th><th>Score</th><th>Runs</th><th>Passed checks</th><th>Kept by people</th><th>Refused calls</th></tr></thead>
-            <tbody>{d.trust.map((t) => <tr key={t.agent}><td>{t.agent.replace(/_/g, " ")}</td><td>{t.score == null ? "–" : t.score.toFixed(2)}</td><td>{t.runs}</td>
-              <td>{t.passed == null ? "–" : `${Math.round(t.passed * 100)}%`}</td><td>{t.accepted == null ? "–" : `${Math.round(t.accepted * 100)}%`}</td><td>{t.refused}</td></tr>)}</tbody></table>
-        </Card>
-        <Card title="When policies acted">
-          {!d.hits.length ? <Empty icon={ListChecks} title="No policy has acted yet">Each block, warning and co-signature request appears here with the risks behind it.</Empty>
-            : <div className="table-wrap"><table className="data compact"><thead><tr><th>When</th><th>Policy</th><th>Outcome</th><th>At</th><th>Subject</th><th>Risks</th><th>By</th></tr></thead>
-              <tbody>{d.hits.map((h) => <tr key={h.id}><td className="nowrap">{h.at_utc}</td><td>{d.policies.find((p) => p.id === h.policy_id)?.name ?? h.policy_id} <span className="sub">v{h.policy_version}</span></td>
-                <td><Badge tone={OUTCOME_TONE[h.outcome]}>{h.outcome.replace("_", " ")}</Badge></td><td>{d.points[h.point] ?? h.point}</td><td className="mono-sm">{h.subject}</td>
+        {ptab === "list" && <Card flush>
+          <div className="table-wrap"><table className="data">
+            <thead><tr><th>Policy</th><th>Does</th><th>Where</th><th className="num">Acted (30 days)</th>{mayAct && <th className="end" />}</tr></thead>
+            <tbody>{d.policies.map((p) => (
+              <tr key={p.id} className={p.enabled ? "" : "row-off"}>
+                <td><strong>{p.name}</strong>{!p.enabled && <span className="sub"> (off)</span>}<div className="sub">When {conditionText(p, fw)}</div></td>
+                <td><Badge tone={MODE_TONE[p.mode]}>{MODE_TEXT[p.mode]}</Badge>{p.mode === "cosign" && p.endorse_permission && <div className="sub">by {p.endorse_permission}</div>}
+                  {p.mode === "notify" && p.notify_permission && <div className="sub">tells {p.notify_permission}</div>}</td>
+                <td>{d.points[p.point] ?? p.point}</td>
+                <td className="num">{p.hits_30d}</td>
+                {mayAct && <td className="end">{p.pending ? <span className="sub nowrap">Change waiting</span> : <Button size="sm" onClick={() => open(p)}>Change</Button>}</td>}
+              </tr>))}</tbody>
+          </table></div>
+        </Card>}
+        {ptab === "hits" && <Card flush>
+          {!d.hits.length ? <Empty icon={ListChecks} title="No policy has acted yet">Each block, warning, co-signature request and notice appears here with the risks behind it</Empty>
+            : <div className="table-wrap"><table className="data compact"><thead><tr><th>When</th><th>Policy</th><th>Outcome</th><th>Subject</th><th>Risks</th><th>By</th></tr></thead>
+              <tbody>{d.hits.map((h) => <tr key={h.id}><td className="nowrap">{h.at_utc}</td><td>{d.policies.find((p) => p.id === h.policy_id)?.name ?? h.policy_id}<div className="sub">{d.points[h.point] ?? h.point}</div></td>
+                <td><Badge tone={OUTCOME_TONE[h.outcome]}>{h.outcome.replace("_", " ")}</Badge></td><td className="mono-sm">{h.subject}</td>
                 <td>{h.risks.join(", ") || "–"}</td><td>{h.actor}</td></tr>)}</tbody></table></div>}
-        </Card>
+        </Card>}
+        {ptab === "trust" && <Card flush title="Agent trust scores" subtitle="From each agent's last 30 runs: checks passed, outputs kept, tools refused">
+          <div className="table-wrap"><table className="data compact"><thead><tr><th>Agent</th><th className="num">Score</th><th className="num">Runs</th><th className="num">Passed checks</th><th className="num">Kept by people</th><th className="num">Refused calls</th></tr></thead>
+            <tbody>{d.trust.map((t) => <tr key={t.agent}><td>{t.agent.replace(/_/g, " ")}</td><td className="num">{t.score == null ? "–" : t.score.toFixed(2)}</td><td className="num">{t.runs}</td>
+              <td className="num">{t.passed == null ? "–" : `${Math.round(t.passed * 100)}%`}</td><td className="num">{t.accepted == null ? "–" : `${Math.round(t.accepted * 100)}%`}</td><td className="num">{t.refused}</td></tr>)}</tbody></table></div>
+        </Card>}
       </>}
       <Modal open={!!ed} onClose={() => setEd(null)} width={720} title={ed?.id ? "Change policy" : "Add a policy"}
         subtitle="The policy takes effect when a second risk owner approves the request"
