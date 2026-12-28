@@ -3,7 +3,7 @@
 This document explains, with flow diagrams, where every governance record comes from and what happens to it:
 
 1. [The big picture](#1-the-big-picture)
-1a. [Who drives each process: automatic or human](#1a-who-drives-each-process-automatic-or-human)
+1a. [Who drives each process: scheduled, event-driven or human](#1a-who-drives-each-process-scheduled-event-driven-or-human)
 2. [The risk register: where risks come from](#2-the-risk-register-where-risks-come-from)
 3. [Compliance: how controls and framework scores are evaluated](#3-compliance-how-controls-and-framework-scores-are-evaluated)
 4. [Approvals: two people, policies and the records they leave](#4-approvals-two-people-policies-and-the-records-they-leave)
@@ -71,91 +71,111 @@ flowchart TB
 
 ---
 
-## 1a. Who drives each process: automatic or human
+## 1a. Who drives each process: scheduled, event-driven or human
 
-Three kinds of process:
+Every process in EnviroSense is one of three kinds:
 
-* **Automatic:** starts and finishes with no one pressing anything (the upload worker, the scheduler every 5 minutes, a rule checked on every
-  request, an agent that wakes by itself).
-* **Human:** happens only when a named person acts, and is logged with their name. The sensitive ones need a second person.
-* **Both:** the system prepares or drafts by itself, then a person decides. This is the usual pattern: machines watch, measure and draft;
-  people decide.
+* **[Autonomous (scheduled)](#1a1-autonomous-processes-scheduled):** runs on a clock, with no trigger and no one pressing anything.
+* **[Event-driven](#1a2-event-driven-processes):** starts by itself the moment something happens (an upload, a confirmation, a new incident, an
+  approved change, any request).
+* **[Human-driven](#1a3-human-driven-processes):** happens only when a named person acts, and is logged with their name; the sensitive ones need
+  a second person.
+
+None of the automatic ones (scheduled or event-driven) decides a risk, an alert, an incident outcome or a setting. They measure, draft,
+remind, escalate or enforce a rule people approved; the human-driven ones decide.
 
 ```mermaid
 flowchart LR
-    subgraph A[Automatic]
-        A1[Assess every uploaded pair]
-        A2[Sensors and monitoring checks]
-        A3[Policies on every action]
-        A4[Agents that wake by themselves]
-        A5[Reminders, escalation, email]
-        A6[Compliance recomputed from evidence]
+    subgraph S[Autonomous: on a clock]
+        S1[Sensors and monitoring checks]
+        S2[Reminders and escalations]
+        S3[Retention, idle accounts, history]
     end
-    subgraph H[Human]
+    subgraph E[Event-driven: when something happens]
+        E1[Upload or event ZIP: assess every pair]
+        E2[Alert confirmed: dispatch to responders]
+        E3[New incident: investigator drafts]
+        E4[New signals or approved change: agents draft]
+        E5[Any request: policies and audit log]
+    end
+    subgraph H[Human-driven: a named person decides]
         H1[Propose, confirm, retract alerts]
-        H2[Decide risks and findings]
+        H2[Decide risks, findings, agent outputs]
         H3[Approve changes and releases]
-        H4[Accept or reject every agent output]
-        H5[Close incidents]
+        H4[Close incidents]
     end
-    A -- drafts, signals, findings, incidents --> H
-    H -- approved settings, sensors, policies, rulebook --> A
+    S -- signals, incidents, reminders --> H
+    E -- drafts, alerts, findings --> H
+    H -- confirmations, approved settings and rules --> E
+    H -- approved sensors and thresholds --> S
 ```
 
-### Damage assessment and alerts
+### 1a.1 Autonomous processes (scheduled)
 
-| Process | How it starts | Automatic part | Human part (who) |
+The scheduler (`api/notify.py`, `run_once`) runs every `scheduler_interval_s` (300 s), one process at a time. Each step stands alone: one
+failing does not stop the others.
+
+| Process | Runs | What it does | What a person does with the result |
 |---|---|---|---|
-| Single upload | An analyst uploads a pair | Metadata removed, input checks, alignment check, model, structures, areas, draft alerts, abstention | Confirm the alignment when the check is unsure (analyst) |
-| Event upload | An analyst creates the event and uploads a ZIP | Every pair queued and assessed one by one with the approved model; progress counted | Create the event, state source, licence and rights (analyst) |
-| Nearby facilities | Automatic when an alert is opened or dispatched | Roads, hospitals, schools fetched from OpenStreetMap | – |
-| Alert review | A draft alert exists | Rubber-stamp measure (time taken, evidence opened); reminders when a proposal waits | Propose or dismiss with a note (analyst); confirm, return or retract (a different officer; the database refuses self-confirmation) |
-| Dispatch | An officer confirms | Email to the responders with a response link; escalation one unit up when nobody acknowledges; stand-down on retraction | Responders answer through the link; an officer records phone answers |
-| Situation report (assessment) | An officer presses Draft with AI | The report drafter writes it; every number checked | Issue, edit or reject (officer) |
-| Situation report (event) | An officer opens it; daily reminder if none in 24 h | Built from the records | Issue to responders (officer) |
-| Export | An officer presses Export | Model version, hashes and limits added; policies checked; logged | Choose to export (officer) |
+| Sensors and monitoring checks | Every 5 minutes (also Run sensors now) | Measures all 29 sensors; a tripped one raises a risk signal or opens an incident; checks live precision, abstention, drift, rubber stamps, the model hash and the audit chain | A risk owner turns a signal into a risk or closes it; an incident manager handles the incident |
+| Agent circuit breaker | With the monitoring checks | Suspends an agent when more than 10% of its last 20 drafts failed their checks | Two administrators resume it |
+| Risk re-score proposals | Every 5 minutes | Proposes a re-score when a risk's sensors keep tripping or stay quiet, or its incidents repeat | A risk owner accepts or rejects |
+| Reminders and escalations | Every 5 minutes | Proposed alerts waiting too long go one unit up; open incidents and approval requests are sent again; serious incidents reach the supervisor | The person reminded acts |
+| Dispatch escalation | Every 5 minutes | A dispatched alert nobody acknowledged goes again to the responders one unit up and to the officers (at most twice) | Responders answer; an officer records a phone answer |
+| Event report reminder | Every 5 minutes (once a day per event) | Reminds the officers when an event with confirmed alerts has no situation report from the last 24 hours | An officer issues it |
+| Assign unassigned incidents | Every 5 minutes | Gives an owner to an incident nobody took | The owner works it |
+| Corrective actions | Every 5 minutes | Closes an action whose control's evidence holds again; an overdue one raises a signal | The owner does the work |
+| Compliance history | Once a day | Saves every control's status, so a control that stops being met is noticed | – |
+| Upload retention | Every 5 minutes | Deletes uploads older than the approved retention period | Two administrators set the period |
+| Idle accounts | Every 5 minutes | Disables accounts unused for longer than allowed | An administrator re-enables one |
+| Notification delivery | Every 5 minutes (and at once after a message is queued) | Sends queued emails; a repeated failure opens an incident | – |
+| Risk identifier on signals | At most once an hour, when new signals are waiting | Drafts risk proposals (see below) | A risk owner decides each |
 
-### Risk
+### 1a.2 Event-driven processes
 
-| Process | How it starts | Automatic part | Human part (who) |
-|---|---|---|---|
-| Sensors | Every 5 minutes, or Run sensors now | All 29 sensors measured; a tripped one raises a risk signal or opens an incident | Write, change and approve sensors (risk owner + a second one) |
-| Risk identification | By itself on new signals (at most hourly) and after approved changes; or Find risks | Risk identifier drafts proposals, asks the risk assessor for scores over A2A, checks every claim | Accept or reject each proposal (a risk owner other than the one who filed it) |
-| Re-score proposals | Every 5 minutes | Proposed when a risk's sensors keep tripping or stay quiet, or incidents repeat | Accept or reject (risk owner) |
-| Risk register changes | Only from a decided proposal or Add risk | – | Add, accept; lowering a score or accepting a risk needs a second risk owner |
-| Policies | On every matching action | Block, warn, ask for a co-signature or notify, from the live risks | Write and approve policies (risk owner + second); co-sign when asked (auditor) |
+These start by themselves when something happens in the application.
 
-### Compliance
+| When this happens | This starts by itself | Then a person |
+|---|---|---|
+| An analyst uploads a pair | The worker removes camera metadata, checks the input, checks the alignment, runs the approved model, groups structures and areas, drafts alerts, or abstains | Confirms the alignment when the check is unsure; reviews the draft alerts |
+| An analyst uploads an event's ZIP | Every pair is queued and assessed one by one with the approved model; the event page counts progress | Reviews each pair's alerts |
+| An alert is opened or dispatched | Nearby roads, hospitals and schools are fetched from OpenStreetMap | – |
+| An analyst proposes an alert | The officers of the unit are told (inbox and email) | A different officer confirms or returns it |
+| An officer confirms an alert | The responders get the dispatch email with a response link; the proposer is told | Responders answer through the link |
+| A responder answers through the link | The dispatch status, timeline and field precision update; the officers are told | – |
+| An officer retracts an alert | The responders are told to stand down; the link stops taking answers; an incident opens | An incident manager handles it |
+| An incident opens (from a check, a sensor or a person) | The incident investigator drafts a timeline, likely causes and one action (suspended on the VM by its circuit breaker) | An incident manager accepts or rejects the draft, decides the cause and closes |
+| New risk signals arrive | The risk identifier drafts proposals and asks the risk assessor for scores over A2A (at most hourly, if it is released and trusted) | A risk owner decides each proposal |
+| A change is approved (model, threshold, sensor, role, agent, control) | The compliance analyst reviews which controls and articles it touches; the risk identifier looks for new risks | A compliance owner decides each finding; a risk owner each proposal |
+| A control stops being met | The compliance analyst explains the gap and drafts a corrective action | A compliance owner opens the action or rejects it |
+| A training run finishes | It is scored against the pass marks; the weak-candidate sensor compares it with the approved model | Two administrators decide whether to release it |
+| Any request to the API | Its route rule is checked (deny by default) and the policies on it run: block, warn, ask for a co-signature or notify | An auditor co-signs when a policy asks |
+| Any action | An audit-log entry is written and chained to the one before | – |
+| Any agent run | Tool allow-list, budgets, every claimed number checked against the tool results, every step hashed into the ledger | A person accepts, edits or rejects the output |
+| Repeated failed sign-ins | The account is locked for a while | – |
 
-| Process | How it starts | Automatic part | Human part (who) |
-|---|---|---|---|
-| Control status | Every page view and every 5 minutes; daily snapshot | Every control re-checked against its evidence; article and framework scores computed | – (a score can't be set by hand) |
-| Compliance analyst | By itself after approved changes and when a control stops being met; or on request | Drafts findings: affected controls, gap explanations, clause mappings | Open an action, accept a mapping, or reject (compliance owner) |
-| Corrective actions | From an accepted finding | Closed by itself when the control's evidence holds again; overdue raises a signal | Do the work, or close with a note (owner) |
-| Rulebook changes | A compliance owner proposes | Proposal checked (articles, checks, owners exist) | Approve (a second compliance owner) |
-| Internal audit | An auditor presses Prepare internal audit | Audit assistant samples 20 decisions, asks the investigator over A2A, checks every number | Sign or reject (auditor) |
-| Access review, oversight test, incident drill | People, on their schedule | Overdue shows as a failing control | Do it and record it |
+### 1a.3 Human-driven processes
 
-### Incidents and agents
-
-| Process | How it starts | Automatic part | Human part (who) |
-|---|---|---|---|
-| Incident opened | A monitoring check crosses a floor, a sensor trips, or a person reports | Opened with severity and owner; unassigned ones assigned; reminders and escalation | Report one (anyone) |
-| Incident investigation | By itself on every new incident | Investigator drafts a timeline, causes and one action (now suspended by its circuit breaker on the VM) | Accept as a note or reject (incident manager) |
-| Incident closure | An incident manager | – | Decide the cause and close; a high or serious one needs a second person |
-| Agent safety | On every agent run | Tool allow-list, budgets, claim checks, ledger; circuit breaker suspends an agent whose drafts keep failing | Release or resume (two administrators); suspend (one) |
-| Agent settings | An administrator proposes | Checked against the agent's card | Approve (a second administrator) |
-
-### Models, data, settings and people
-
-| Process | How it starts | Automatic part | Human part (who) |
-|---|---|---|---|
-| Training | An administrator registers a dataset and asks for a run | Layout check; the run trains under the GPU cap and is scored against the pass marks; the weak-candidate sensor compares it | Approve the dataset and the run (a second administrator) |
-| Model release | An administrator proposes | Release gate checks the pass marks and the checkpoint hash | Approve (a second administrator); an exception needs a written reason |
-| Settings (thresholds) | An administrator proposes | Limits checked; policy notes added | Approve (a second administrator; a co-signature when a policy asks) |
-| Upload retention | The retention setting, once approved | Expired uploads deleted every 5 minutes | Approve the period (two administrators) |
-| Accounts | An administrator | Idle accounts disabled; failed sign-ins lock the account | Create, change, review access (administrator; nobody reviews their own) |
-| Records | Every action | Audit log hash-chained; chain verified on view; notifications delivered | – (nothing can be edited or deleted) |
+| Process | Who | Second person or safeguard |
+|---|---|---|
+| Upload a pair, or create an event and upload its ZIP (with source, licence and rights) | Analyst | Rights recorded; camera metadata removed |
+| Propose or dismiss an alert (dismissal needs a note) | Analyst | – |
+| Confirm, return, retract or export an alert | Approving officer | Never the person who proposed it (the database refuses) |
+| Record a responder's answer given by phone; issue a situation report | Approving officer | Stored and logged |
+| Draft a situation report with AI; prepare an internal audit | Officer; auditor | The output is checked, then accepted, edited or rejected |
+| Accept, edit or reject every agent output | The person who asked, or the owner of the subject | Rejection needs a reason |
+| Report an incident | Anyone | – |
+| Handle and close an incident | Incident manager | A high or serious one needs a second person to close |
+| Decide a risk proposal; add a risk | Risk owner | Not the one who filed it; lowering a score or accepting a risk needs a second risk owner |
+| Change a sensor, a policy or the risk framework | Risk owner | A second risk owner approves |
+| Decide a compliance finding; change the rulebook | Compliance owner | A second compliance owner approves a rulebook change |
+| Change a setting (threshold) | Administrator | A second administrator; a co-signature when a policy asks |
+| Release a model or an agent version; resume an agent | Administrator | A second administrator; suspending needs only one |
+| Register a training dataset; start a training run | Administrator | A second administrator |
+| Change an agent's settings | Administrator | A second administrator |
+| Co-sign an approval when a policy asks | Auditor | – |
+| Create, change and review accounts, units and roles | Administrator | Nobody reviews their own access |
+| Run the oversight test and the incident drill | Supervisor, incident managers | Overdue shows as a failing control |
 
 ## 2. The risk register: where risks come from
 
