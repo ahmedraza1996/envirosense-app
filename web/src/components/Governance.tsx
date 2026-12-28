@@ -270,7 +270,7 @@ export function Compliance({ me }: { me: User }) {
   const run = async () => { const x = await gov.runChecks(); setNote(x.raised.length ? `${x.raised.length} incident(s) raised or updated by the checks.` : "Checks run: nothing to raise."); reg.reload(); };
   return (
     <>
-      <PageHeader title="Compliance" subtitle="Which governance controls are met, from evidence the system checks now" how="Every control is a check with a rule, an owner and evidence the system verifies now. Frameworks are scored from the controls; they are alignment targets, not certificates."
+      <PageHeader title="Compliance" subtitle="Which governance controls are met, from evidence the system checks now" how="The rulebook: controls the project team wrote, stored as versioned data. A compliance owner adds or changes a control here (Rulebook), and a second owner approves. A control is met when its evidence holds now: a live check of the records, a passing test, a recent record or a document. Frameworks are scored from the controls; they are alignment targets, not certificates."
         actions={<>{can(me, "audit") && <Button icon={RefreshCw} onClick={() => void run()}>Run checks</Button>}
           {can(me, "risk_manage") && <Button onClick={() => setMapping(true)}>Map a framework clause</Button>}
           {can(me, "audit") && <AgentButton label="Prepare internal audit with AI" title="The audit assistant drafts the internal audit (control G8); you review and sign it" start={() => agents.prepareAudit(20)} />}
@@ -392,7 +392,7 @@ export function ModelRegistry({ me }: { me: User }) {
   };
   return (
     <>
-      <PageHeader title="Model registry" subtitle="Which damage models exist, which one is live, and releasing a new one" how="Every model the server can run, checked against the acceptance criteria written before the final runs. The release gate opens only when every criterion passes; otherwise a release needs a written exception that the approver sees." />
+      <PageHeader title="Model registry" subtitle="Which damage models exist, which one is live, and releasing a new one" how="Every model the server can run, checked against the acceptance criteria written before the final runs. A new model comes from Training: a second person approves its data and its run, and the finished model is scored automatically and appears here as a candidate. The release gate opens only when every criterion passes; otherwise a release needs a written exception that the approver sees." />
       {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
       <Loading l={reg} />
       <Card flush>
@@ -543,7 +543,7 @@ export function MonitoringView() {
   const [mtab, setMtab] = useState<"checks" | "accuracy" | "review" | "drift" | "agents">("checks");
   return (
     <>
-      <PageHeader title="Monitoring" subtitle="Whether the live model still performs as it did when it was approved" how="Is the system still doing what it was approved to do? Live accuracy comes from what reviewers confirm or dismiss. Crossing a floor raises an incident automatically."
+      <PageHeader title="Monitoring" subtitle="Whether the live model still performs as it did when it was approved" how="Is the system still doing what it was approved to do? Live accuracy comes from what reviewers confirm or dismiss. The checks are the sensors set to open an incident: a risk owner adds or changes them on Risk → Sensors, and a second risk owner approves. A failing check opens an incident, assigns it and starts the incident investigator."
         actions={<Button icon={RefreshCw} onClick={m.reload}>Refresh</Button>} />
       <Loading l={m} />
       {d && (

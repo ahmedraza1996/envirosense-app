@@ -229,7 +229,7 @@ export function AgentsPage({ me }: { me: User }) {
   const detail = useReveal<HTMLDivElement>(sel);
   return (
     <>
-      <PageHeader title="Agents" subtitle="Release, pause or configure the AI assistants" how="Three AI agents draft, investigate and prepare audits. They read through a tool server that checks every call, every number they write is checked against the records, and a person decides on every output."
+      <PageHeader title="Agents" subtitle="Release, pause or configure the AI assistants" how="Six AI agents draft reports, investigate incidents, prepare audits, find and score risks, and check compliance. The development team writes each one (its instructions, tools and card) and deploys it; it then appears here as an unreleased candidate, and two administrators release it once its evaluation meets the pass marks. Its configuration (skills, when it starts by itself, limits) changes only with a second administrator's approval. Agents only read, through a tool server that checks every call, and a person decides on every output."
         actions={<Button icon={RefreshCw} onClick={reg.reload}>Refresh</Button>} />
       {reg.error && <Notice tone="error">{reg.error}</Notice>}
       {d && (
