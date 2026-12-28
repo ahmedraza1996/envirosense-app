@@ -978,3 +978,14 @@ pre.report-text { white-space: pre-wrap; font-size: 12.5px; line-height: 1.5; ba
 .field-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 @media (max-width: 480px) { .field-buttons { grid-template-columns: 1fr; } }
 .small { font-size: 12px; }
+
+/* agent window: A2A card, governance card, prompt */
+.a2a-status { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 16px; }
+dl.kv { display: grid; grid-template-columns: 150px 1fr; gap: 8px 16px; margin: 0 0 18px; font-size: 13.5px; }
+dl.kv dt { color: var(--ink-3); } dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+.a2a-skills { display: grid; gap: 10px; margin-bottom: 14px; }
+.a2a-skill { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; font-size: 13.5px; }
+.a2a-skill p { margin: 0; }
+pre.prompt-text { white-space: pre-wrap; font-size: 12.5px; line-height: 1.5; background: var(--sunken); padding: 12px 14px; border-radius: 8px; max-height: 60vh; overflow: auto; }
+button.linkish { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; font-weight: 500; }
+@media (max-width: 640px) { dl.kv { grid-template-columns: 1fr; gap: 2px; } dl.kv dd { margin-bottom: 8px; } }

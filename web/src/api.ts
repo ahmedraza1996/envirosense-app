@@ -580,6 +580,19 @@ export interface AgentInfo { key: AgentKey; label: string; description: string; 
   stats: { runs: number; passed: number; checks_failed: number; failed: number; tokens: number }; config: (AgentConfigBody & { version: number }) | null;
   trust?: AgentTrust;
   skills: { id: string; name: string }[] }
+export interface A2ASkill { id: string; name: string; description?: string; tags?: string[]; examples?: string[]; inputModes?: string[]; outputModes?: string[] }
+export interface A2ACard {
+  name: string; description?: string; version?: string; provider?: { organization?: string; url?: string };
+  supportedInterfaces?: { url: string; protocolBinding?: string; protocolVersion?: string }[]; capabilities?: Record<string, boolean>;
+  securitySchemes?: Record<string, { httpAuthSecurityScheme?: { scheme?: string; bearerFormat?: string; description?: string } }>;
+  defaultInputModes?: string[]; defaultOutputModes?: string[]; skills?: A2ASkill[]; signatures?: { protected: string; signature: string }[];
+}
+export interface AgentCards {
+  agent: string; live: boolean; error: string | null; url: string; card: A2ACard; card_sha256: string;
+  signature: { present: boolean; valid: boolean; error: string | null; alg: string | null; kid: string | null };
+  released: { version: string; matches: boolean } | null; newest: { version: string; matches: boolean } | null;
+  governance_card: string | null; prompt: string | null;
+}
 export interface AgentRegistry { agents: AgentInfo[]; enabled: boolean; tokens_today: number; token_cap: number; trace_ui: string | null }
 export interface AgentChecks { passed?: boolean; errors?: string[]; numbers?: number; claims_total?: number; claims_verified?: number; privacy_errors?: number;
   rule_errors?: number; attempts?: number; stop_reason?: string; seconds?: number }
@@ -602,6 +615,7 @@ export interface AgentMonitoring { window: number; runs: number; checks_failed: 
 
 export const agents = {
   registry: () => fetch("/api/agents").then(json<AgentRegistry>),
+  cards: (key: string) => fetch(`/api/agents/${key}/card`).then(json<AgentCards>),
   runs: (agent?: string) => fetch(`/api/agents/runs${agent ? `?agent=${agent}` : ""}`).then(json<AgentRunRow[]>),
   run: (id: number) => fetch(`/api/agents/runs/${id}`).then(json<AgentRun>),
   draftReport: (assessment_id: string) => send("POST", "/api/agents/report-drafts", { assessment_id }).then(json<{ id: number }>),

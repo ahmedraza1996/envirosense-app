@@ -844,3 +844,58 @@ def _apply_output(r: dict, user: dict, final_md: str) -> dict | None:
         return {"audit_record": f"governance/records/{path.name}"}
     return None
 
+
+
+# ---- agent cards --------------------------------------------------------------------------------------------------
+
+GOV_CARDS = Path(__file__).resolve().parents[1] / "governance" / "agents"
+PROMPTS = Path(__file__).resolve().parents[1] / "agents" / "prompts"
+
+
+def agent_card(key: str) -> dict:
+    """An agent's cards, as a person reviewing it needs them: the A2A Agent Card its service publishes at /.well-known/agent-card.json (signature
+    verified, and compared with the card hash of the released and of the newest version), the governance card and the prompt. If the service is
+    down, the card the code would publish is shown instead, marked as not live."""
+    import httpx
+    from google.protobuf.json_format import MessageToDict, ParseDict
+    from a2a import types
+    from a2a.utils.constants import AGENT_CARD_WELL_KNOWN_PATH
+    from ..agents.common import config
+    from ..agents.common.a2a_base import card_sha256, card_verifier
+    a = _agent(key)
+    live, error = None, None
+    try:
+        r = httpx.get(config.agent_url(key) + AGENT_CARD_WELL_KNOWN_PATH, timeout=5)
+        r.raise_for_status()
+        live = r.json()
+    except Exception as e:  # noqa: BLE001
+        error = f"the agent's service did not answer ({type(e).__name__})"
+    card = types.AgentCard()
+    if live is not None:
+        ParseDict(live, card, ignore_unknown_fields=True)
+    else:
+        card.CopyFrom(a.card())
+    sig = {"present": len(card.signatures) > 0, "valid": False, "error": None, "alg": None, "kid": None}
+    if sig["present"]:
+        try:
+            hdr = json.loads(__import__("base64").urlsafe_b64decode(card.signatures[0].protected + "=" * (-len(card.signatures[0].protected) % 4)))
+            sig["alg"], sig["kid"] = hdr.get("alg"), hdr.get("kid")
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            card_verifier()(card)
+            sig["valid"] = True
+        except Exception as e:  # noqa: BLE001
+            sig["error"] = str(e)[:200]
+    h = card_sha256(card)
+    with tx() as c:
+        released = one(c, "SELECT version, card_sha256 FROM agt.agent_versions WHERE agent_key = :k AND status = 'approved' ORDER BY id DESC LIMIT 1", k=key)
+        newest = one(c, "SELECT version, card_sha256 FROM agt.agent_versions WHERE agent_key = :k ORDER BY id DESC LIMIT 1", k=key)
+    as_dict = live if live is not None else MessageToDict(card)
+    gov = GOV_CARDS / f"{key}.md"
+    prompt = PROMPTS / f"{key}.md"
+    return {"agent": key, "live": live is not None, "error": error, "url": config.agent_url(key) + AGENT_CARD_WELL_KNOWN_PATH, "card": as_dict,
+            "signature": sig, "card_sha256": h,
+            "released": {"version": released["version"], "matches": released["card_sha256"] == h} if released else None,
+            "newest": {"version": newest["version"], "matches": newest["card_sha256"] == h} if newest else None,
+            "governance_card": gov.read_text() if gov.exists() else None, "prompt": prompt.read_text() if prompt.exists() else None}

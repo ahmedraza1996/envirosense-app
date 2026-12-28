@@ -51,6 +51,12 @@ def get_agents():
     return _call(agent_gateway.registry)
 
 
+@router.get("/api/agents/{key}/card")
+def get_agent_card(key: str):
+    """The agent's A2A Agent Card (signature verified), its governance card and its prompt."""
+    return _call(agent_gateway.agent_card, key)
+
+
 @router.get("/api/agents/runs")
 def get_runs(agent: str | None = None, limit: int = 100):
     return agent_gateway.list_runs(auth.current(), agent, limit)

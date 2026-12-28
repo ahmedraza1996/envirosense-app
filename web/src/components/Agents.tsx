@@ -1,9 +1,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bot, Check, ChevronDown, ChevronRight, FileText, Pause, Play, RefreshCw, Rocket, Settings2, ShieldCheck, Sparkles, X } from "lucide-react";
 import {
-  AgentConfigBody, AgentConfigInfo, AgentInfo, AgentRegistry, AgentRun, AgentRunRow, AgentStep, AgentVersion, agents, can, openAgentRun, RunState, User,
+  AgentCards, AgentConfigBody, AgentConfigInfo, AgentInfo, AgentRegistry, AgentRun, AgentRunRow, AgentStep, AgentVersion, agents, can, openAgentRun, RunState, User,
 } from "../api";
-import { Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, useReveal, when } from "../ui";
+import { Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, when } from "../ui";
 
 /** The agents: who they are, which version runs, what each run did and what a person decided. Every agent output is a draft; every number in it
  *  was checked against the records the tool server kept (the claims table shows each one). The server decides who may start, see and decide. */
@@ -222,11 +222,77 @@ function ConfigPanel({ a, manage, onChange }: { a: AgentInfo; manage: boolean; o
   );
 }
 
+type AgentTab = "a2a" | "governance" | "prompt" | "manage";
+
+function AgentWindow({ a, me, onChange, onClose }: { a: AgentInfo; me: User; onChange: () => void; onClose: () => void }) {
+  const [tab, setTab] = useState<AgentTab>("a2a");
+  const [c, setC] = useState<AgentCards | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { agents.cards(a.key).then(setC).catch((e) => setErr(msg(e))); }, [a.key]);
+  const tabs: [AgentTab, string][] = [["a2a", "A2A card"], ["governance", "Governance card"], ["prompt", "Prompt"], ["manage", "Tools, configuration and versions"]];
+  return (
+    <Modal open title={a.label} subtitle={a.description} onClose={onClose} width={980} footer={<Button onClick={onClose}>Close</Button>}>
+      <div className="tabs" role="tablist">
+        {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+      </div>
+      {err && <Notice tone="error">{err}</Notice>}
+      {tab === "manage" ? <AgentCard a={a} me={me} onChange={onChange} />
+        : !c ? <p className="hint">{err ? "" : "Loading the cards…"}</p>
+        : tab === "a2a" ? <A2ACardView c={c} />
+        : tab === "governance" ? (c.governance_card ? <Markdown md={c.governance_card} /> : <p className="hint">No governance card.</p>)
+        : <><p className="hint">The instructions the agent's model gets on every run. Part of the version: changing it makes a new, unreleased version.</p><pre className="prompt-text">{c.prompt}</pre></>}
+    </Modal>
+  );
+}
+
+function A2ACardView({ c }: { c: AgentCards }) {
+  const [raw, setRaw] = useState(false);
+  const k = c.card;
+  const iface = k.supportedInterfaces?.[0];
+  const sec = Object.entries(k.securitySchemes ?? {});
+  return (
+    <div className="a2a-card">
+      <p className="hint">What this agent publishes about itself under the A2A protocol, at <code>{c.url.replace(/^http:\/\/[^/]+/, "")}</code>. The gateway checks this card's signature before sending it any task.</p>
+      <div className="a2a-status">
+        {c.live ? <Badge tone="green" dot>Live: served by the agent now</Badge> : <Badge tone="amber" dot>Service not answering: the card from the code</Badge>}
+        {c.signature.valid ? <Badge tone="green" dot>Signature verified ({c.signature.alg}, key {c.signature.kid})</Badge>
+          : c.signature.present ? <Badge tone="red" dot>Signature does not verify</Badge> : <Badge tone="neutral" dot>Not signed</Badge>}
+        {c.released ? (c.released.matches ? <Badge tone="green" dot>Same card as released version {c.released.version}</Badge>
+          : <Badge tone="amber" dot>Differs from released version {c.released.version}</Badge>) : <Badge tone="neutral" dot>No released version</Badge>}
+      </div>
+      <dl className="kv">
+        <dt>Name</dt><dd>{k.name}</dd>
+        <dt>Version</dt><dd>{k.version ?? "–"}</dd>
+        <dt>Description</dt><dd>{k.description}</dd>
+        <dt>Provider</dt><dd>{k.provider?.organization ?? "–"}</dd>
+        <dt>Endpoint</dt><dd>{iface ? <><code>{iface.url}</code> · {iface.protocolBinding} · A2A {iface.protocolVersion}</> : "–"}</dd>
+        <dt>Capabilities</dt><dd>{Object.entries(k.capabilities ?? {}).map(([n, v]) => `${n.replace(/([A-Z])/g, " $1").toLowerCase()}: ${v ? "yes" : "no"}`).join(" · ") || "–"}</dd>
+        <dt>Takes</dt><dd>{(k.defaultInputModes ?? []).join(", ")}</dd>
+        <dt>Returns</dt><dd>{(k.defaultOutputModes ?? []).join(", ")}</dd>
+        <dt>Authentication</dt><dd>{sec.map(([n, s]) => <span key={n}>{s.httpAuthSecurityScheme?.scheme} token: {s.httpAuthSecurityScheme?.bearerFormat}. {s.httpAuthSecurityScheme?.description}</span>)}</dd>
+        <dt>Card hash</dt><dd><code>{c.card_sha256.slice(0, 16)}…</code> (SHA-256 of the card without its signature; part of the version)</dd>
+      </dl>
+      <h4>Skills ({k.skills?.length ?? 0})</h4>
+      <div className="a2a-skills">
+        {(k.skills ?? []).map((s) => (
+          <div key={s.id} className="a2a-skill">
+            <div><strong>{s.name}</strong> <code className="sub">{s.id}</code></div>
+            {s.description && <p>{s.description}</p>}
+            {!!s.tags?.length && <div className="chips">{s.tags.map((t) => <span key={t} className="chip">{t}</span>)}</div>}
+            {!!s.examples?.length && <div className="sub">Example request: <code>{s.examples[0]}</code></div>}
+          </div>
+        ))}
+      </div>
+      <button type="button" className="linkish" onClick={() => setRaw(!raw)}>{raw ? "Hide" : "Show"} the card as JSON</button>
+      {raw && <pre className="prompt-text">{JSON.stringify(k, null, 2)}</pre>}
+    </div>
+  );
+}
+
 export function AgentsPage({ me }: { me: User }) {
   const reg = useLoad<AgentRegistry>(agents.registry);
   const d = reg.data;
   const [sel, setSel] = useState<string | null>(null);
-  const detail = useReveal<HTMLDivElement>(sel);
   return (
     <>
       <PageHeader title="Agents" subtitle="Release, pause or configure the AI assistants" how="Six AI agents draft reports, investigate incidents, prepare audits, find and score risks, and check compliance. The development team writes each one (its instructions, tools and card) and deploys it; it then appears here as an unreleased candidate, and two administrators release it once its evaluation meets the pass marks. Its configuration (skills, when it starts by itself, limits) changes only with a second administrator's approval. Agents only read, through a tool server that checks every call, and a person decides on every output."
@@ -239,7 +305,7 @@ export function AgentsPage({ me }: { me: User }) {
             <span>Tokens today <strong>{d.tokens_today.toLocaleString()}</strong> of {d.token_cap.toLocaleString()}</span>
             <span>Protocol A2A 1.0, tools over MCP</span>
           </p>
-          <Card flush title="Registered agents" subtitle="Click an agent to open its card, prompt, tools, configuration and versions">
+          <Card flush title="Registered agents" subtitle="Click an agent to open its A2A card, governance card, prompt, tools, configuration and versions">
             <div className="table-wrap"><table className="data rows-link">
               <thead><tr><th>Agent</th><th>Status</th><th>Release gate</th><th className="num">Runs</th><th className="num">Trust</th></tr></thead>
               <tbody>{d.agents.map((a) => {
@@ -256,10 +322,7 @@ export function AgentsPage({ me }: { me: User }) {
               })}</tbody>
             </table></div>
           </Card>
-          <div ref={detail} className="reveal-anchor">
-            {sel ? d.agents.filter((a) => a.key === sel).map((a) => <AgentCard key={a.key} a={a} me={me} onChange={reg.reload} />)
-              : <p className="hint">Choose an agent to release, suspend or configure it, and to see its tools and versions</p>}
-          </div>
+          {d.agents.filter((a) => a.key === sel).map((a) => <AgentWindow key={a.key} a={a} me={me} onChange={reg.reload} onClose={() => setSel(null)} />)}
         </>
       )}
     </>
