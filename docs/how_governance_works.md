@@ -85,7 +85,7 @@ None of the automatic ones (scheduled or event-driven) decides a risk, an alert,
 remind, escalate or enforce a rule people approved; the human-driven ones decide.
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph S[Autonomous: on a clock]
         S1[Sensors and monitoring checks]
         S2[Reminders and escalations]
@@ -200,7 +200,7 @@ They are changed on **Risk -> Framework** only through a `framework_change` appr
 ### 2.2 The three routes into the register
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph R1["Route 1: design time"]
         IA[Initial impact assessment<br/>written by people] --> R0[R01-R20]
     end
@@ -337,7 +337,7 @@ The score is never typed in. It changes only when evidence changes. A framework 
 ### 3.3 When the checks run
 
 ```mermaid
-flowchart LR
+flowchart TB
     OPEN[Someone opens Compliance] --> CHK[Check every control's evidence]
     BTN[Run checks button] --> CHK
     SCH[Scheduler, every 5 min<br/>through the sensors] --> CHK
@@ -371,7 +371,7 @@ sequenceDiagram
 ### 3.5 Findings and corrective actions
 
 ```mermaid
-flowchart LR
+flowchart TB
     CA[Compliance analyst finding] --> CO{Compliance owner}
     CO -->|Open action| ACT[Corrective action<br/>owner + due date, in My work]
     CO -->|Accept a mapping| CC[control_change approval]
@@ -444,7 +444,7 @@ flowchart TB
 ### 5.1 Where incidents come from
 
 ```mermaid
-flowchart LR
+flowchart TB
     P[Any signed-in person<br/>Report incident] --> INC
     AL[An alert is retracted] --> INC
     MON[Monitoring check fails<br/>live accuracy, drift, agent drafts failing, broken audit chain] --> INC
@@ -503,7 +503,7 @@ sequenceDiagram
 ## 6. Alerts: the core decision
 
 ```mermaid
-flowchart LR
+flowchart TB
     UP[Analyst uploads before and after images<br/>+ metadata, source and rights] --> MOD[Model grades every building<br/>groups severe damage into area alerts]
     MOD --> D[Draft alerts]
     D -->|analyst checks the images| PROP[Proposed for confirmation]
@@ -604,7 +604,7 @@ sequenceDiagram
 ### 7.4 Compliance analyst
 
 ```mermaid
-flowchart LR
+flowchart TB
     T1[Approved change of a listed kind] --> CA
     T2[A control stops being met] --> CA
     T3[Owner asks: map a framework clause] --> CA
@@ -623,7 +623,7 @@ flowchart LR
 ### 7.5 Incident investigator
 
 ```mermaid
-flowchart LR
+flowchart TB
     NEW[Every new incident] --> II[Incident investigator]
     AUD[Audit assistant over A2A] --> II
     II --> R[Reads: incident, monitoring, reviews,<br/>thresholds, decisions, audit log]
@@ -644,7 +644,7 @@ safely, because a refused draft is never shown.
 ### 7.6 Situation-report drafter
 
 ```mermaid
-flowchart LR
+flowchart TB
     O[Officer presses Draft with AI<br/>on an assessment] --> RD[Report drafter]
     RD --> R[Reads the stored results:<br/>alerts, coverage, model limits]
     R --> D[Draft: summary, coverage, area alerts, model and limits]
@@ -705,7 +705,7 @@ Every one of these only records, reminds, proposes or enforces a rule people app
 ## 8a. After an alert is confirmed: dispatch
 
 ```mermaid
-flowchart LR
+flowchart TB
     C[Officer confirms<br/>an alert] --> D[Dispatch email to<br/>the unit's responders<br/>with a response link]
     D --> R{Acknowledged<br/>in time?}
     R -- yes --> F[Received / Team sent]
