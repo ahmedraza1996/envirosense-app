@@ -3,6 +3,7 @@
 This document explains, with flow diagrams, where every governance record comes from and what happens to it:
 
 1. [The big picture](#1-the-big-picture)
+1a. [Who drives each process: automatic or human](#1a-who-drives-each-process-automatic-or-human)
 2. [The risk register: where risks come from](#2-the-risk-register-where-risks-come-from)
 3. [Compliance: how controls and framework scores are evaluated](#3-compliance-how-controls-and-framework-scores-are-evaluated)
 4. [Approvals: two people, policies and the records they leave](#4-approvals-two-people-policies-and-the-records-they-leave)
@@ -10,6 +11,7 @@ This document explains, with flow diagrams, where every governance record comes 
 6. [Alerts: the core decision](#6-alerts-the-core-decision)
 7. [The agentic processes](#7-the-agentic-processes)
 8. [What runs by itself every five minutes](#8-what-runs-by-itself-every-five-minutes)
+8a. [After an alert is confirmed: dispatch](#8a-after-an-alert-is-confirmed-dispatch)
 9. [What is true on the VM today](#9-what-is-true-on-the-vm-today)
 
 The diagrams are Mermaid. They render on GitHub and in the VS Code Markdown preview.
@@ -68,6 +70,92 @@ flowchart TB
 ```
 
 ---
+
+## 1a. Who drives each process: automatic or human
+
+Three kinds of process:
+
+* **Automatic:** starts and finishes with no one pressing anything (the upload worker, the scheduler every 5 minutes, a rule checked on every
+  request, an agent that wakes by itself).
+* **Human:** happens only when a named person acts, and is logged with their name. The sensitive ones need a second person.
+* **Both:** the system prepares or drafts by itself, then a person decides. This is the usual pattern: machines watch, measure and draft;
+  people decide.
+
+```mermaid
+flowchart LR
+    subgraph A[Automatic]
+        A1[Assess every uploaded pair]
+        A2[Sensors and monitoring checks]
+        A3[Policies on every action]
+        A4[Agents that wake by themselves]
+        A5[Reminders, escalation, email]
+        A6[Compliance recomputed from evidence]
+    end
+    subgraph H[Human]
+        H1[Propose, confirm, retract alerts]
+        H2[Decide risks and findings]
+        H3[Approve changes and releases]
+        H4[Accept or reject every agent output]
+        H5[Close incidents]
+    end
+    A -- drafts, signals, findings, incidents --> H
+    H -- approved settings, sensors, policies, rulebook --> A
+```
+
+### Damage assessment and alerts
+
+| Process | How it starts | Automatic part | Human part (who) |
+|---|---|---|---|
+| Single upload | An analyst uploads a pair | Metadata removed, input checks, alignment check, model, structures, areas, draft alerts, abstention | Confirm the alignment when the check is unsure (analyst) |
+| Event upload | An analyst creates the event and uploads a ZIP | Every pair queued and assessed one by one with the approved model; progress counted | Create the event, state source, licence and rights (analyst) |
+| Nearby facilities | Automatic when an alert is opened or dispatched | Roads, hospitals, schools fetched from OpenStreetMap | – |
+| Alert review | A draft alert exists | Rubber-stamp measure (time taken, evidence opened); reminders when a proposal waits | Propose or dismiss with a note (analyst); confirm, return or retract (a different officer; the database refuses self-confirmation) |
+| Dispatch | An officer confirms | Email to the responders with a response link; escalation one unit up when nobody acknowledges; stand-down on retraction | Responders answer through the link; an officer records phone answers |
+| Situation report (assessment) | An officer presses Draft with AI | The report drafter writes it; every number checked | Issue, edit or reject (officer) |
+| Situation report (event) | An officer opens it; daily reminder if none in 24 h | Built from the records | Issue to responders (officer) |
+| Export | An officer presses Export | Model version, hashes and limits added; policies checked; logged | Choose to export (officer) |
+
+### Risk
+
+| Process | How it starts | Automatic part | Human part (who) |
+|---|---|---|---|
+| Sensors | Every 5 minutes, or Run sensors now | All 29 sensors measured; a tripped one raises a risk signal or opens an incident | Write, change and approve sensors (risk owner + a second one) |
+| Risk identification | By itself on new signals (at most hourly) and after approved changes; or Find risks | Risk identifier drafts proposals, asks the risk assessor for scores over A2A, checks every claim | Accept or reject each proposal (a risk owner other than the one who filed it) |
+| Re-score proposals | Every 5 minutes | Proposed when a risk's sensors keep tripping or stay quiet, or incidents repeat | Accept or reject (risk owner) |
+| Risk register changes | Only from a decided proposal or Add risk | – | Add, accept; lowering a score or accepting a risk needs a second risk owner |
+| Policies | On every matching action | Block, warn, ask for a co-signature or notify, from the live risks | Write and approve policies (risk owner + second); co-sign when asked (auditor) |
+
+### Compliance
+
+| Process | How it starts | Automatic part | Human part (who) |
+|---|---|---|---|
+| Control status | Every page view and every 5 minutes; daily snapshot | Every control re-checked against its evidence; article and framework scores computed | – (a score can't be set by hand) |
+| Compliance analyst | By itself after approved changes and when a control stops being met; or on request | Drafts findings: affected controls, gap explanations, clause mappings | Open an action, accept a mapping, or reject (compliance owner) |
+| Corrective actions | From an accepted finding | Closed by itself when the control's evidence holds again; overdue raises a signal | Do the work, or close with a note (owner) |
+| Rulebook changes | A compliance owner proposes | Proposal checked (articles, checks, owners exist) | Approve (a second compliance owner) |
+| Internal audit | An auditor presses Prepare internal audit | Audit assistant samples 20 decisions, asks the investigator over A2A, checks every number | Sign or reject (auditor) |
+| Access review, oversight test, incident drill | People, on their schedule | Overdue shows as a failing control | Do it and record it |
+
+### Incidents and agents
+
+| Process | How it starts | Automatic part | Human part (who) |
+|---|---|---|---|
+| Incident opened | A monitoring check crosses a floor, a sensor trips, or a person reports | Opened with severity and owner; unassigned ones assigned; reminders and escalation | Report one (anyone) |
+| Incident investigation | By itself on every new incident | Investigator drafts a timeline, causes and one action (now suspended by its circuit breaker on the VM) | Accept as a note or reject (incident manager) |
+| Incident closure | An incident manager | – | Decide the cause and close; a high or serious one needs a second person |
+| Agent safety | On every agent run | Tool allow-list, budgets, claim checks, ledger; circuit breaker suspends an agent whose drafts keep failing | Release or resume (two administrators); suspend (one) |
+| Agent settings | An administrator proposes | Checked against the agent's card | Approve (a second administrator) |
+
+### Models, data, settings and people
+
+| Process | How it starts | Automatic part | Human part (who) |
+|---|---|---|---|
+| Training | An administrator registers a dataset and asks for a run | Layout check; the run trains under the GPU cap and is scored against the pass marks; the weak-candidate sensor compares it | Approve the dataset and the run (a second administrator) |
+| Model release | An administrator proposes | Release gate checks the pass marks and the checkpoint hash | Approve (a second administrator); an exception needs a written reason |
+| Settings (thresholds) | An administrator proposes | Limits checked; policy notes added | Approve (a second administrator; a co-signature when a policy asks) |
+| Upload retention | The retention setting, once approved | Expired uploads deleted every 5 minutes | Approve the period (two administrators) |
+| Accounts | An administrator | Idle accounts disabled; failed sign-ins lock the account | Create, change, review access (administrator; nobody reviews their own) |
+| Records | Every action | Audit log hash-chained; chain verified on view; notifications delivered | – (nothing can be edited or deleted) |
 
 ## 2. The risk register: where risks come from
 
@@ -585,6 +673,8 @@ flowchart TB
     TICK --> RET[Delete expired uploads<br/>under the retention setting]
     TICK --> HIS[Compliance history, once a day]
     TICK --> CAC[Close corrective actions<br/>whose evidence holds again]
+    TICK --> DSP[Escalate dispatched alerts<br/>nobody acknowledged]
+    TICK --> REP[Remind officers of a due<br/>event situation report]
     TICK --> DEL[Deliver notifications: inbox and email]
 ```
 
