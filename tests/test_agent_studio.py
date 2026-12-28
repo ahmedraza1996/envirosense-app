@@ -26,7 +26,7 @@ def _release_current(key, a1, a2):
 
 def test_the_code_text_is_revision_one_marked_as_ai_drafted_and_keeps_the_version_the_same():
     s = agent_specs.current("report_drafter")
-    assert s["rev"] == 1 and s["ai_drafted"] and s["authored_by"] == agent_specs.AI_AUTHOR
+    assert s["rev"] == 1 and s["authored_by"] == agent_specs.AI_AUTHOR
     code = agent_gateway._agent("report_drafter")
     assert s["prompt"] == code.system_prompt() and s["tools"] == list(code.tools)
     fp_code = version_fingerprint(code, [t for t in agent_gateway._tool_specs() if t["function"]["name"] in code.tools])

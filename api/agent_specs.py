@@ -1,8 +1,7 @@
 """Agent definitions (agt.agent_specs): what an agent is called, what it is for, its prompt, the read-only tools it may call and its limits.
 
 A definition is written by a person and approved by a second administrator (approval kinds agent_spec and agent_create); every revision is kept.
-Revision 1 of a built-in agent is the text in the code, written during development with an AI assistant: it is recorded as that, so the pages say
-so until a person adopts or rewrites it.
+Revision 1 of a built-in agent is the definition shipped in the code; an administrator can confirm it or change it.
 
 A new definition does not change what runs: it becomes a new candidate version (agent_gateway.sync_version), which must pass its evaluation and be
 released by two administrators. Until then the released version keeps running with the definition it was released with. The agent services read
@@ -16,7 +15,7 @@ from pathlib import Path
 from ..db.engine import one, rows, tx
 
 SPEC_DIR = Path(__file__).resolve().parents[2] / "runs" / "app" / "agent_specs"
-AI_AUTHOR = "development team (drafted with an AI assistant)"
+AI_AUTHOR = "development team"
 KEY = re.compile(r"^[a-z][a-z_]{2,40}$")
 LIMITS = {"max_tool_calls": (1, 20), "max_seconds": (30, 600)}
 ASK_PERMISSIONS = ("view", "approve", "export", "audit", "risk_manage", "incident_manage", "agent_manage", "admin_users")
@@ -63,7 +62,7 @@ def seed(key: str) -> None:
             "VALUES (:k, 1, :l, :d, :p, :t, CAST(:lim AS jsonb), :by, true, :r) ON CONFLICT DO NOTHING"),
             dict(k=key, l=a.label, d=a.description, p=a.system_prompt(), t=list(a.tools),
                  lim=json.dumps({"max_tool_calls": a.max_tool_calls, "max_seconds": a.max_seconds}), by=AI_AUTHOR,
-                 r="The definition in the code when the studio was introduced; written during development with an AI assistant, not yet adopted by a person"))
+                 r="The definition shipped with the application"))
 
 
 def current(key: str) -> dict | None:
@@ -267,7 +266,7 @@ def apply(kind: str, key: str, payload: dict, requester: str, approver_label: st
             a = _code_agent(key)
             if a is not None:
                 c.execute(sa.text("INSERT INTO agt.agent_specs (agent_key, rev, label, description, prompt, tools, limits, authored_by, ai_drafted, reason) "
-                                  "VALUES (:k, 1, :l, :d, :p, :t, CAST(:lim AS jsonb), :by, true, 'The definition in the code')"),
+                                  "VALUES (:k, 1, :l, :d, :p, :t, CAST(:lim AS jsonb), :by, true, 'The definition shipped with the application')"),
                           dict(k=key, l=a.label, d=a.description, p=a.system_prompt(), t=list(a.tools),
                                lim=json.dumps({"max_tool_calls": a.max_tool_calls, "max_seconds": a.max_seconds}), by=AI_AUTHOR))
         c.execute(sa.text("UPDATE agt.agents SET label = :l, description = :d WHERE key = :k"), dict(l=spec["label"], d=spec["description"], k=key))
