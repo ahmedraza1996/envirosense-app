@@ -15,6 +15,7 @@ ENV_FILE = Path(os.environ.get("ENVIROSENSE_AGENT_ENV", APP / ".env"))
 
 AGENT_PORTS = {"report_drafter": 8101, "incident_investigator": 8102, "audit_assistant": 8103, "risk_identifier": 8105, "risk_assessor": 8106, "compliance_analyst": 8107}
 TOOL_PORT = 8104
+TEMPLATE_PORT = 8108      # one service hosts every agent made from the template, each under /a/<key>
 HOST = "127.0.0.1"
 
 
@@ -80,7 +81,9 @@ def guard_model() -> str:
 
 
 def agent_url(key: str) -> str:
-    return f"http://{HOST}:{AGENT_PORTS[key]}"
+    if key in AGENT_PORTS:
+        return f"http://{HOST}:{AGENT_PORTS[key]}"
+    return f"http://{HOST}:{TEMPLATE_PORT}/a/{key}"
 
 
 def tool_url() -> str:

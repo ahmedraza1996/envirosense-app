@@ -29,10 +29,11 @@ class ConfigError(ValueError):
 
 
 def _agent(key: str):
-    from ..agents.serve import AGENTS, agent
-    if key not in AGENTS:
-        raise KeyError(key)
-    return agent(key)
+    from . import agent_gateway
+    try:
+        return agent_gateway._agent(key)
+    except agent_gateway.AgentError:
+        raise KeyError(key) from None
 
 
 def invalidate() -> None:

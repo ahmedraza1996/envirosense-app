@@ -57,7 +57,23 @@ class Agent:
         return config.main_model()
 
     def system_prompt(self) -> str:
-        return (PROMPTS / f"{self.key}.md").read_text()
+        return getattr(self, "_spec_prompt", None) or (PROMPTS / f"{self.key}.md").read_text()
+
+    def with_spec(self, spec: dict | None) -> "Agent":
+        """This agent under an approved definition (agt.agent_specs): its name, description, prompt, tools and limits. A task carries the
+        definition of the version the gateway runs; the published Agent Card shows the released one."""
+        if not spec:
+            return self
+        import copy
+        a = copy.copy(self)
+        a.label, a.description = spec["label"], spec["description"]
+        a.tools = list(spec["tools"])
+        lim = spec.get("limits") or {}
+        a.max_tool_calls = int(lim.get("max_tool_calls", self.max_tool_calls))
+        a.max_seconds = int(lim.get("max_seconds", self.max_seconds))
+        a._spec_prompt = spec["prompt"]
+        a.spec_rev = spec.get("rev")
+        return a
 
     def output_schema(self) -> dict:
         raise NotImplementedError
@@ -300,7 +316,8 @@ class RequireToken(BaseHTTPMiddleware):
         self.agent_key = agent_key
 
     async def dispatch(self, request, call_next):
-        if request.method == "GET" and request.url.path.startswith("/.well-known/"):
+        from starlette._utils import get_route_path              # under the template service the path starts with /a/<key>
+        if request.method == "GET" and get_route_path(request.scope).startswith("/.well-known/"):
             return await call_next(request)
         try:
             tokens.verify(tokens.bearer(request.headers), self.agent_key)
@@ -328,9 +345,11 @@ class Executor(AgentExecutor):
                 return
             data = [d for d in ph.get_data_parts(context.message.parts) if isinstance(d, dict)]
             request = data[0] if data else {}
-            await up.start_work(up.new_agent_message([ph.new_text_part(f"{self.agent.label} is working")]))
+            agent = self.agent.with_spec(request.get("spec")) if request.get("spec") else published(self.agent)   # the definition of the version run
+            span.set_attribute("envirosense.spec_rev", str(getattr(agent, "spec_rev", "") or ""))
+            await up.start_work(up.new_agent_message([ph.new_text_part(f"{agent.label} is working")]))
             try:
-                res = await run(self.agent, request, state["agent_token"])
+                res = await run(agent, request, state["agent_token"])
             except ScopeError as e:
                 await up.reject(up.new_agent_message([ph.new_text_part(str(e))]))
                 return
@@ -345,7 +364,7 @@ class Executor(AgentExecutor):
                 await up.failed(up.new_agent_message([ph.new_text_part(f"{type(root).__name__}: {str(root)[:400]}")]))
                 return
             await up.add_artifact([ph.new_data_part({"output": res["output"], "report": res["report"], "stop_reason": res["stop_reason"],
-                                                     "seconds": res["seconds"], "model": res["model"], "agent_version": self.agent.version,
+                                                     "seconds": res["seconds"], "model": res["model"], "agent_version": agent.version,
                                                      "delegations": request.get("_delegation_results", [])},
                                                     "application/json"),
                                    ph.new_text_part(res["markdown"], "text/markdown")], name="draft")
@@ -356,11 +375,32 @@ class Executor(AgentExecutor):
         await up.cancel()
 
 
-def build_app(agent: Agent) -> Starlette:
-    telemetry.setup(f"envirosense-agent-{agent.key}")
-    card = sign_card(agent.card())
+SPEC_DIR = Path(__file__).resolve().parents[3] / "runs" / "app" / "agent_specs"
+
+
+def spec_file(key: str) -> dict:
+    """The definitions the application wrote for this agent: {"released": ..., "current": ...} (api/agent_specs.py)."""
+    try:
+        return json.loads((SPEC_DIR / f"{key}.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def published(agent: Agent) -> Agent:
+    """The agent as its card shows it: under its released definition, else its newest one, else the code's."""
+    f = spec_file(agent.key)
+    return agent.with_spec(f.get("released") or f.get("current"))
+
+
+def build_app(agent: Agent, service: str | None = None) -> Starlette:
+    telemetry.setup(service or f"envirosense-agent-{agent.key}")
+    card = sign_card(published(agent).card())
+
+    async def current_card(_card):                   # a newly released definition shows without restarting the service
+        return sign_card(published(agent).card())
+
     handler = DefaultRequestHandler(agent_executor=Executor(agent), task_store=InMemoryTaskStore(), agent_card=card)
-    routes = create_agent_card_routes(card) + create_jsonrpc_routes(handler, "/", context_builder=TokenContextBuilder(agent.key))
+    routes = create_agent_card_routes(card, card_modifier=current_card) + create_jsonrpc_routes(handler, "/", context_builder=TokenContextBuilder(agent.key))
     app = Starlette(routes=routes)
     app.add_middleware(RequireToken, agent_key=agent.key)
     return app

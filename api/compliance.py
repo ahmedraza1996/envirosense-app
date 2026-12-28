@@ -311,8 +311,10 @@ def _roles_separated():
 
 def _agent_cards_complete():
     with tx() as c:
-        keys = [r["key"] for r in rows(c, "SELECT key FROM agt.agents ORDER BY key")]
-    missing = [k for k in keys if not (GOV / "agents" / f"{k}.md").exists()]
+        ags = rows(c, "SELECT a.key, a.kind, (SELECT count(*) FROM agt.agent_specs s WHERE s.agent_key = a.key) AS specs FROM agt.agents a ORDER BY a.key")
+    keys = [r["key"] for r in ags]
+    # a built-in agent's card is a file; a template agent's card is made from its approved definition
+    missing = [r["key"] for r in ags if (r["kind"] == "built_in" and not (GOV / "agents" / f"{r['key']}.md").exists()) or (r["kind"] == "template" and not r["specs"])]
     if missing:
         return FAIL, f"agents without a published card: {', '.join(missing)}"
     return OK, f"all {len(keys)} registered agents have a published card"

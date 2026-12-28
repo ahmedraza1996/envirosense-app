@@ -469,11 +469,24 @@ RULES = {"report_drafter": rules_report, "incident_investigator": rules_investig
          "risk_identifier": rules_risk_identifier, "risk_assessor": rules_risk_assessor, "compliance_analyst": rules_compliance_analyst}
 
 
+def rules_template(output: dict, steps: list, request: dict) -> list:
+    """An agent made from the template: it read at least one record, and it answers in sections unless it says the records are not enough."""
+    errors = []
+    if not any(s["kind"] == "tool_call" and s["source"] == "tool_server" and s["ok"] for s in steps):
+        errors.append("the draft rests on no tool result: read the records first")
+    secs = output.get("sections") or []
+    if not output.get("insufficient_evidence") and not any((x.get("sentences") or []) for x in secs):
+        errors.append("the draft has no sections with sentences")
+    if not (output.get("title") or "").strip():
+        errors.append("the draft has no title")
+    return errors
+
+
 def check(agent: str, output: dict, steps: list, run_id: int, request: dict, people: list) -> dict:
     computed = audit_computed(steps) if agent == "audit_assistant" else {}
     cl = check_claims(output, steps, run_id, computed)
     priv = check_privacy(output, people)
-    rules = RULES[agent](output, steps, request)
+    rules = RULES.get(agent, rules_template)(output, steps, request)
     errors = cl["errors"] + priv + rules
     return {"passed": not errors, "errors": errors, "claims": cl["claims"], "numbers": cl["numbers"], "claims_total": len(cl["claims"]),
             "claims_verified": cl["verified"], "privacy_errors": len(priv), "rule_errors": len(rules)}

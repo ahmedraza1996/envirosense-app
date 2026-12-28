@@ -101,6 +101,12 @@ def _apply(kind: str, subject: str, payload: dict, requester: str, approver_labe
     if kind == "policy_change":
         from . import policies
         return policies.apply(subject, payload["policy"], requester, approver_label if approver_label != requester else None, ref, payload["reason"], c)
+    if kind in ("agent_spec", "agent_create"):                 # the agent studio (api/agent_specs.py)
+        from . import agent_specs
+        try:
+            return agent_specs.apply(kind, subject, payload, requester, approver_label, rid, c)
+        except agent_specs.SpecError as e:
+            raise ApprovalError(str(e), e.status) from e
     if kind in ("dataset_approval", "training_run"):           # the training module owns these (api/training.py)
         from . import training
         return training.apply(kind, subject, payload, requester, approver_label, ref, c)
@@ -161,6 +167,8 @@ def _after(kind: str, subject: str, payload: dict, requester: str, approver: str
         decisions.record("agent_release", f"Agent {outcome['agent']} version {outcome['version']} approved for use (was {outcome.get('previous') or 'none'})",
                          payload["reason"] + exc, requester, second, ref, {"agent": outcome["agent"], "version": outcome["version"], "gate": gate})
         audit.log("agent_release", approver, agent=outcome["agent"], version=outcome["version"], previous=outcome.get("previous"), gate=gate, **how)
+        from . import agent_specs
+        agent_specs.write_file(outcome["agent"])          # the agent's published card now shows the released definition
     elif kind == "agent_resume":
         decisions.record("agent", f"Agent {subject} resumed", payload["reason"], requester, second, ref, {"agent": subject})
         audit.log("agent_resumed", approver, agent=subject, reason=payload["reason"], **how)
@@ -201,6 +209,13 @@ def _after(kind: str, subject: str, payload: dict, requester: str, approver: str
     elif kind in ("dataset_approval", "training_run"):
         from . import training
         training.after(kind, subject, payload, requester, approver, rid, outcome, self_approved)
+    elif kind in ("agent_spec", "agent_create"):
+        from . import agent_specs
+        what = "New agent" if kind == "agent_create" else "Agent definition"
+        decisions.record("agent", f"{what} {subject}, definition {outcome['rev']}: {outcome['what']}", payload["reason"], requester, second, ref,
+                         {"agent": subject, "rev": outcome["rev"], "tools": payload["spec"]["tools"], "limits": payload["spec"]["limits"]})
+        audit.log(kind, approver, agent=subject, rev=outcome["rev"], what=outcome["what"], reason=payload["reason"], **how)
+        agent_specs.after(kind, subject, payload, requester, approver, outcome)
     try:                                                   # an approved change may wake the risk identifier for a review (best effort)
         from . import agent_gateway
         agent_gateway.wake_on_change(rid, kind)

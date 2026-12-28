@@ -74,8 +74,17 @@ def run_by_task(task_id: str) -> dict | None:
         return one(c, "SELECT * FROM agt.runs WHERE task_id = :t", t=task_id)
 
 
-def allowed_tools(agent: str) -> set:
+def allowed_tools(agent: str, run_id: int | None = None) -> set:
+    """The tools a run may call: those of the definition its version runs (agt.agent_specs), else the agent's registered tools (agt.agent_tools).
+    Only read-only tools can be given in a definition; a note-writing tool stays with the agent it was made for."""
     with tx() as c:
+        if run_id is not None:
+            spec = one(c, "SELECT s.tools FROM agt.runs r JOIN agt.agent_versions v ON v.id = r.version_id "
+                          "JOIN agt.agent_specs s ON s.agent_key = v.agent_key AND s.rev = v.spec_rev WHERE r.id = :r", r=run_id)
+            if spec:
+                read = {x["name"] for x in rows(c, "SELECT name FROM agt.tools WHERE effect = 'read'")}
+                own = {x["tool_name"] for x in rows(c, "SELECT tool_name FROM agt.agent_tools WHERE agent_key = :a", a=agent)}
+                return {t for t in spec["tools"] if t in read or t in own}
         return {r["tool_name"] for r in rows(c, "SELECT tool_name FROM agt.agent_tools WHERE agent_key = :a", a=agent)}
 
 

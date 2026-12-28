@@ -37,10 +37,18 @@ class AgentError(ValueError):
 
 
 def _agent(key: str):
+    """The agent's code: a built-in agent's module, or the template for an agent made in the agent studio (under its newest definition)."""
     from ..agents.serve import AGENTS, agent
-    if key not in AGENTS:
+    if key in AGENTS:
+        return agent(key)
+    from . import agent_specs
+    with tx() as c:
+        row = one(c, "SELECT kind FROM agt.agents WHERE key = :k", k=key)
+    spec = agent_specs.current(key) if row and row["kind"] == "template" else None
+    if not spec:
         raise AgentError(f"unknown agent {key}", 404)
-    return agent(key)
+    from ..agents.template_agent import TemplateAgent
+    return TemplateAgent(key, spec)
 
 
 # ---- versions -----------------------------------------------------------------------------------------------------
@@ -51,15 +59,20 @@ def _tool_specs() -> list:
     return [{"type": "function", "function": {"name": t.name, "description": t.description or "", "parameters": t.input_schema or {}}} for t in tools]
 
 
-def fingerprint(key: str) -> dict:
+def fingerprint(key: str, spec: dict | None = None) -> dict:
+    """What identifies a version: the code under a definition (agt.agent_specs; the newest one if none is given)."""
     from ..agents.common.a2a_base import version_fingerprint
-    a = _agent(key)
+    from . import agent_specs
+    spec = spec or agent_specs.current(key)
+    a = _agent(key).with_spec(spec)
     return version_fingerprint(a, [t for t in _tool_specs() if t["function"]["name"] in a.tools])
 
 
 def sync_version(key: str) -> dict:
-    """The version row for what the code is now: found by its fingerprint, or added as a candidate."""
-    fp = fingerprint(key)
+    """The version row for the code under the newest definition: found by its fingerprint, or added as a candidate."""
+    from . import agent_specs
+    spec = agent_specs.current(key)
+    fp = fingerprint(key, spec)
     a = _agent(key)
     with tx() as c:
         v = one(c, "SELECT * FROM agt.agent_versions WHERE agent_key = :k AND model = :m AND prompt_sha256 = :p AND tools_sha256 = :t "
@@ -68,10 +81,10 @@ def sync_version(key: str) -> dict:
         if v:
             return v
         label = f"{a.version}-{sha256(fp)[:7]}"
-        return one(c, "INSERT INTO agt.agent_versions (agent_key, version, model, prompt_sha256, tools_sha256, schema_sha256, card_sha256, limits) "
-                      "VALUES (:k, :v, :m, :p, :t, :s, :cs, CAST(:l AS jsonb)) ON CONFLICT (agent_key, version) DO UPDATE SET version = EXCLUDED.version "
+        return one(c, "INSERT INTO agt.agent_versions (agent_key, version, model, prompt_sha256, tools_sha256, schema_sha256, card_sha256, limits, spec_rev) "
+                      "VALUES (:k, :v, :m, :p, :t, :s, :cs, CAST(:l AS jsonb), :r) ON CONFLICT (agent_key, version) DO UPDATE SET version = EXCLUDED.version "
                       "RETURNING *", k=key, v=label, m=fp["model"], p=fp["prompt_sha256"], t=fp["tools_sha256"], s=fp["schema_sha256"],
-                   cs=fp["card_sha256"], l=json.dumps(fp["limits"]))
+                   cs=fp["card_sha256"], l=json.dumps(fp["limits"]), r=spec["rev"] if spec else None)
 
 
 def approve_version(version_id: int, approver: str, c) -> dict:
@@ -149,12 +162,13 @@ def resume(key: str, user: dict, reason: str) -> dict:
 def registry() -> dict:
     close_stale()
     with tx() as c:
-        agents = rows(c, "SELECT a.key, a.label, a.description, a.port, a.suspended, a.suspended_by, a.suspend_reason, "
-                         "to_char(a.suspended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS suspended_utc FROM agt.agents a ORDER BY a.port")
+        agents = rows(c, "SELECT a.key, a.label, a.description, a.port, a.kind, a.ask_permission, a.created_by, a.suspended, a.suspended_by, a.suspend_reason, "
+                         "to_char(a.suspended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS suspended_utc FROM agt.agents a ORDER BY a.port NULLS LAST, a.key")
         versions = rows(c, f"SELECT id, agent_key, version, model, prompt_sha256, tools_sha256, schema_sha256, card_sha256, limits, status, scorecard, approved_by, "
                            f"to_char(created_at AT TIME ZONE 'UTC', '{_STAMP}') AS created_utc, to_char(approved_at AT TIME ZONE 'UTC', '{_STAMP}') AS approved_utc "
                            f"FROM agt.agent_versions ORDER BY id DESC")
         tools = rows(c, "SELECT t.agent_key, t.tool_name, x.effect, x.description FROM agt.agent_tools t JOIN agt.tools x ON x.name = t.tool_name ORDER BY 1, 2")
+        rows_tools = rows(c, "SELECT name, effect, description FROM agt.tools")
         stats = rows(c, "SELECT agent_key, count(*) AS runs, count(*) FILTER (WHERE state = 'completed') AS passed, "
                         "count(*) FILTER (WHERE state = 'checks_failed') AS checks_failed, count(*) FILTER (WHERE state IN ('failed', 'rejected')) AS failed, "
                         "COALESCE(sum(prompt_tokens + completion_tokens), 0) AS tokens FROM agt.runs GROUP BY agent_key")
@@ -162,7 +176,17 @@ def registry() -> dict:
     for a in agents:
         a["versions"] = [v for v in versions if v["agent_key"] == a["key"]][:10]
         a["approved"] = next((v for v in a["versions"] if v["status"] == "approved"), None)
-        a["tools"] = [t for t in tools if t["agent_key"] == a["key"]]
+        from . import agent_specs
+        spec = agent_specs.current(a["key"])
+        cat = {t["tool_name"]: t for t in tools}
+        allt = {t["name"]: t for t in rows_tools}
+        a["tools"] = [{"agent_key": a["key"], "tool_name": n, "effect": (allt.get(n) or {}).get("effect", "read"),
+                       "description": (allt.get(n) or cat.get(n) or {}).get("description", "")} for n in (spec["tools"] if spec else [])] \
+            or [t for t in tools if t["agent_key"] == a["key"]]
+        rel = agent_specs.released(a["key"])
+        a["spec"] = None if not spec else {"rev": spec["rev"], "authored_by": spec["authored_by"], "ai_drafted": spec["ai_drafted"],
+                                           "approved_by": spec["approved_by"], "created_utc": spec["created_utc"],
+                                           "released_rev": rel["rev"] if rel else None}
         from . import agent_trust
         a["trust"] = agent_trust.trust(a["key"])
         a["stats"] = st.get(a["key"], {"runs": 0, "passed": 0, "checks_failed": 0, "failed": 0, "tokens": 0})
@@ -181,14 +205,27 @@ def registry() -> dict:
 
 # ---- runs ---------------------------------------------------------------------------------------------------------
 
+def _same(v: dict, fp: dict) -> bool:
+    lim = v["limits"] if isinstance(v["limits"], dict) else json.loads(v["limits"] or "{}")
+    return (v["model"], v["prompt_sha256"], v["tools_sha256"], v["schema_sha256"], v["card_sha256"], lim) == \
+        (fp["model"], fp["prompt_sha256"], fp["tools_sha256"], fp["schema_sha256"], fp["card_sha256"], fp["limits"])
+
+
 def _version_for(key: str, purpose: str) -> dict:
-    v = sync_version(key)
-    if purpose == "use" and v["status"] != "approved":
-        with tx() as c:
-            appr = one(c, "SELECT version FROM agt.agent_versions WHERE agent_key = :k AND status = 'approved'", k=key)
-        raise AgentError(f"the running {key} ({v['version']}) is not the approved version"
-                         + (f" ({appr['version']})" if appr else " (none is approved yet)") + "; release it on the Agents page first", 409)
-    return v
+    """The version a run uses: for use, the released one, which must still be what the code does under its definition; for an evaluation, the
+    newest definition's version (a candidate). The run's spec is the definition the agent service runs with."""
+    from . import agent_specs
+    cand = sync_version(key)
+    if purpose != "use":
+        return {**cand, "_spec": agent_specs.at(key, cand.get("spec_rev"))}
+    with tx() as c:
+        appr = one(c, "SELECT * FROM agt.agent_versions WHERE agent_key = :k AND status = 'approved'", k=key)
+    if not appr:
+        raise AgentError(f"the running {key} ({cand['version']}) is not the approved version (none is approved yet); evaluate it and release it on the Agents page first", 409)
+    spec = agent_specs.at(key, appr.get("spec_rev"))
+    if not _same(appr, fingerprint(key, spec)):
+        raise AgentError(f"the running {key} ({cand['version']}) is not the approved version ({appr['version']}): its code changed since the release; release it on the Agents page first", 409)
+    return {**appr, "_spec": spec}
 
 
 def _open_run(key: str, version_id: int, purpose: str, trigger: str, user: dict, subject: dict, parent: int | None = None) -> dict:
@@ -224,7 +261,9 @@ def start(key: str, subject: dict, user: dict, trigger: str = "person", purpose:
         raise AgentError(f"the skill {sk} of {key} is switched off in its configuration (Agents page)", 409)
     v = _version_for(key, purpose)
     r = _open_run(key, v["id"], purpose, trigger, user, subject)
-    request = {"subject": subject, "run_id": r["id"], "limits": agent_config.config(key).get("limits") or {}}
+    from . import agent_specs
+    request = {"subject": subject, "run_id": r["id"], "limits": agent_config.config(key).get("limits") or {},
+               "spec": agent_specs.as_run_spec(v["_spec"]) if v.get("_spec") else None}
     dk, dsubj = DELEGATES.get(key, (None, None))
     if dk and agent_config.config(dk).get("skills_on") and not agent_ledger.may_run(dk):
         vi = _version_for(dk, "evaluation" if purpose == "evaluation" else "use")
@@ -233,7 +272,7 @@ def start(key: str, subject: dict, user: dict, trigger: str = "person", purpose:
         request["delegations"] = {dk: {"run_id": child["id"], "skills": agent_config.config(dk).get("skills_on"),
                                        "limits": agent_config.config(dk).get("limits") or {},
                                        "token": tokens.issue(dk, child["id"], user["username"], purpose, ttl_child, parent_run=r["id"])}}
-    token = tokens.issue(key, r["id"], user["username"], purpose, a.max_seconds + 300)
+    token = tokens.issue(key, r["id"], user["username"], purpose, a.with_spec(v.get("_spec")).max_seconds + 300)
     audit.log("agent_run_started", user["username"], subject.get("assessment_id"), agent=key, run=r["id"], version=v["version"], purpose=purpose,
               trigger=trigger, subject=subject)
     t = threading.Thread(target=_execute, args=(key, r["id"], request, token), name=f"agent-run-{r['id']}", daemon=True)
@@ -892,10 +931,80 @@ def agent_card(key: str) -> dict:
         released = one(c, "SELECT version, card_sha256 FROM agt.agent_versions WHERE agent_key = :k AND status = 'approved' ORDER BY id DESC LIMIT 1", k=key)
         newest = one(c, "SELECT version, card_sha256 FROM agt.agent_versions WHERE agent_key = :k ORDER BY id DESC LIMIT 1", k=key)
     as_dict = live if live is not None else MessageToDict(card)
+    from . import agent_specs
     gov = GOV_CARDS / f"{key}.md"
-    prompt = PROMPTS / f"{key}.md"
-    return {"agent": key, "live": live is not None, "error": error, "url": config.agent_url(key) + AGENT_CARD_WELL_KNOWN_PATH, "card": as_dict,
+    cur = agent_specs.current(key)
+    gov_text = gov.read_text() if gov.exists() else agent_specs.governance_card(key)
+    prompt_text = _agent(key).system_prompt()
+    return {"definition": None if not cur else {k: cur[k] for k in ("rev", "authored_by", "ai_drafted", "approved_by", "created_utc", "reason")},
+            "governance_card_ai_drafted": gov.exists(), "agent": key, "live": live is not None, "error": error, "url": config.agent_url(key) + AGENT_CARD_WELL_KNOWN_PATH, "card": as_dict,
             "signature": sig, "card_sha256": h,
             "released": {"version": released["version"], "matches": released["card_sha256"] == h} if released else None,
             "newest": {"version": newest["version"], "matches": newest["card_sha256"] == h} if newest else None,
-            "governance_card": gov.read_text() if gov.exists() else None, "prompt": prompt.read_text() if prompt.exists() else None}
+            "governance_card": gov_text, "prompt": prompt_text}
+
+
+
+# ---- agents made in the agent studio: evaluation and use ---------------------------------------------------------
+
+def ask(key: str, question: str, user: dict) -> dict:
+    """A person asks a template agent a question: the released version answers, as a draft for that person to accept, edit or reject."""
+    with tx() as c:
+        a = one(c, "SELECT kind, ask_permission, label FROM agt.agents WHERE key = :k", k=key)
+    if not a:
+        raise AgentError(f"unknown agent {key}", 404)
+    if a["kind"] != "template":
+        raise AgentError(f"{a['label']} is started from its own page, not asked directly", 409)
+    if not auth.can(user, a["ask_permission"]):
+        raise AgentError(f"asking {a['label']} needs the permission {a['ask_permission']}", 403)
+    q = " ".join(str(question or "").split())
+    if not 5 <= len(q) <= 1000:
+        raise AgentError("the question needs 5 to 1,000 characters")
+    return start(key, {"question": q}, user)
+
+
+def evaluate(key: str, user: dict) -> dict:
+    """Evaluate a template agent's newest version on the practice questions written with its definition (before any evaluation): each is asked
+    once; the scorecard (criteria TA-1, TA-2) becomes that version's release gate. Runs in the background; the scorecard appears when all are done."""
+    from . import agent_specs
+    with tx() as c:
+        a = one(c, "SELECT kind, label FROM agt.agents WHERE key = :k", k=key)
+    if not a:
+        raise AgentError(f"unknown agent {key}", 404)
+    if a["kind"] != "template":
+        raise AgentError(f"{a['label']} is a built-in agent: its evaluation sets run on the test database (scripts/agents_eval.sh, run_evals.py)", 409)
+    v = sync_version(key)
+    if v["status"] != "candidate":
+        raise AgentError(f"version {v['version']} is already {v['status']}: change the definition to make a new version", 409)
+    spec = agent_specs.at(key, v.get("spec_rev"))
+    qs = (spec.get("extra") or {}).get("practice") or []
+    mark = (spec.get("extra") or {}).get("pass_mark", 0.8)
+    if len(qs) < 3:
+        raise AgentError("the definition has fewer than 3 practice questions")
+    runs_ = [start(key, {"question": q, "practice": i + 1}, user, trigger="evaluation", purpose="evaluation") for i, q in enumerate(qs)]
+    ids = [r["id"] for r in runs_]
+
+    def finish():
+        import time
+        deadline = time.monotonic() + 1800
+        while time.monotonic() < deadline:
+            with tx() as c:
+                done = rows(c, "SELECT id, state FROM agt.runs WHERE id = ANY(:i)", i=ids)
+            if all(r["state"] not in agent_ledger.ACTIVE for r in done):
+                break
+            time.sleep(5)
+        passed = sum(r["state"] == "completed" for r in done)
+        errors = sum(r["state"] in ("failed", "rejected", "canceled") or r["state"] in agent_ledger.ACTIVE for r in done)
+        share = passed / len(ids)
+        crit = [{"id": "TA-1", "text": f"share of practice questions answered with a draft that passes every check >= {mark}", "measured": round(share, 3),
+                 "threshold": mark, "result": "pass" if share >= mark else "fail"},
+                {"id": "TA-2", "text": "every practice question answered without an error", "measured": errors, "threshold": 0,
+                 "result": "pass" if errors == 0 else "fail"}]
+        sc = {"evaluated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"), "set": "practice questions", "runs": ids, "criteria": crit,
+              "evaluated_by": user["username"], "spec_rev": spec["rev"]}
+        with tx() as c:
+            run(c, "UPDATE agt.agent_versions SET scorecard = CAST(:s AS jsonb) WHERE id = :i", s=json.dumps(sc), i=v["id"])
+        audit.log("agent_evaluated", user["username"], agent=key, version=v["version"], passed=passed, of=len(ids), gate=all(x["result"] == "pass" for x in crit))
+
+    threading.Thread(target=finish, name=f"agent-eval-{key}", daemon=True).start()
+    return {"agent": key, "version": v["version"], "runs": ids, "questions": len(qs), "pass_mark": mark}

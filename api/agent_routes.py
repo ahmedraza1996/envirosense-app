@@ -51,6 +51,78 @@ def get_agents():
     return _call(agent_gateway.registry)
 
 
+class SpecBody(BaseModel):
+    label: str
+    description: str
+    prompt: str
+    tools: list[str]
+    limits: dict
+    reason: str
+    practice: list[str] | None = None
+    pass_mark: float | None = None
+
+
+class NewAgentBody(SpecBody):
+    key: str
+    ask_permission: str
+
+
+class AskBody(BaseModel):
+    question: str
+
+
+def _spec_call(fn, *a):
+    from . import agent_specs
+    try:
+        return fn(*a)
+    except agent_specs.SpecError as e:
+        return JSONResponse({"detail": str(e)}, status_code=e.status)
+    except approvals.ApprovalError as e:
+        return JSONResponse({"detail": str(e)}, status_code=e.status)
+
+
+@router.get("/api/agents/studio/tools")
+def studio_tools():
+    """The read-only tools an agent can be given, with what each one reads."""
+    from . import agent_specs
+    return agent_specs.tool_catalogue()
+
+
+@router.get("/api/agents/{key}/specs")
+def agent_spec_history(key: str):
+    """Every approved definition of an agent, newest first: who wrote it, who approved it, and why."""
+    from . import agent_specs
+    return _spec_call(agent_specs.history, key)
+
+
+@router.post("/api/agents/{key}/spec")
+def propose_agent_spec(key: str, body: SpecBody):
+    """File a change to an agent's definition (or adopt the current text as your own); a second administrator approves it."""
+    from . import agent_specs
+    d = body.model_dump()
+    return _spec_call(agent_specs.propose_change, key, d, d.pop("reason"), auth.current())
+
+
+@router.post("/api/agents/new")
+def propose_new_agent(body: NewAgentBody):
+    """File a new agent made from the template; a second administrator approves it. It can be used only after its evaluation and release."""
+    from . import agent_specs
+    d = body.model_dump()
+    return _spec_call(agent_specs.propose_new, d, d.pop("reason"), auth.current())
+
+
+@router.post("/api/agents/{key}/evaluate")
+def evaluate_agent(key: str):
+    """Evaluate a template agent's newest version on its practice questions; the result is that version's release gate."""
+    return _call(agent_gateway.evaluate, key, auth.current())
+
+
+@router.post("/api/agents/{key}/ask")
+def ask_agent(key: str, body: AskBody):
+    """Ask a released template agent a question; the answer is a draft the asker accepts, edits or rejects."""
+    return _call(agent_gateway.ask, key, body.question, auth.current())
+
+
 @router.get("/api/agents/{key}/card")
 def get_agent_card(key: str):
     """The agent's A2A Agent Card (signature verified), its governance card and its prompt."""

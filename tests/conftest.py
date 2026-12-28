@@ -111,6 +111,10 @@ def reset_database():
             c.exec_driver_sql(f"ALTER TABLE {t} DISABLE TRIGGER USER")
             c.exec_driver_sql(f"DELETE FROM {t} WHERE set_by <> 'migration'")
             c.exec_driver_sql(f"ALTER TABLE {t} ENABLE TRIGGER USER")
+        c.exec_driver_sql("ALTER TABLE agt.agent_specs DISABLE TRIGGER USER")      # agent definitions keep every revision; tests remove theirs
+        c.exec_driver_sql("DELETE FROM agt.agent_specs")
+        c.exec_driver_sql("ALTER TABLE agt.agent_specs ENABLE TRIGGER USER")
+        c.exec_driver_sql("DELETE FROM agt.agents WHERE kind = 'template'")
         c.exec_driver_sql("DELETE FROM iam.roles WHERE NOT builtin")
         c.exec_driver_sql("UPDATE agt.agents SET suspended = false, suspended_by = NULL, suspended_at = NULL, suspend_reason = NULL")
     semantic._threshold_cache.clear()
