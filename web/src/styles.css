@@ -950,3 +950,9 @@ table.data td strong { font-weight: 500; }
 @media (max-width: 640px) { .control-form { grid-template-columns: 1fr; } }
 
 .reveal-anchor { scroll-margin-top: 72px; }
+
+/* the incident's AI investigation */
+.ai-box { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 14px 0; background: var(--surface-2, transparent); }
+.ai-box .section-label { margin-top: 0; display: flex; align-items: center; gap: 6px; }
+.ai-run { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; margin-bottom: 8px; }
+.ai-box .hint { margin-bottom: 0; }

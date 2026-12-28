@@ -1,14 +1,14 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity, AlertOctagon, BadgeCheck, Check, CheckCircle2, ClipboardList, Database, Download, FileText, Gauge, History, Lock, Plus, RefreshCw, RotateCcw, ShieldAlert,
-  ShieldCheck, SlidersHorizontal, UserCheck, UserX, XCircle,
+  ShieldCheck, SlidersHorizontal, Sparkles, UserCheck, UserX, XCircle,
 } from "lucide-react";
 import {
   AccessRow, accounts, can, CheckStatus, ComplianceFinding, ComplianceGains, CorrectiveAction, ComplianceHistory, Control, ControlRegister, Evidence, Criterion, DataRegister, Decision, FwBand, gov, Incident, Monitoring, Precision, RegistryModel, Risk,
   RiskFramework, RiskProposal, Scorecard, Threshold, ThresholdVersion, titleCase, User,
 } from "../api";
 import { Avatar, Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, useReveal, when } from "../ui";
-import { agents } from "../api";
+import { agents, openAgentRun } from "../api";
 import { AgentButton } from "./Agents";
 
 /** The governance screens: compliance, model registry, thresholds, monitoring, incidents, risks, data register, decision log and access review.
@@ -675,6 +675,12 @@ export function Incidents({ me }: { me: User }) {
     : tab === "overdue" ? i.overdue : tab === "closed" ? i.state === "closed" : true);
   const counts = { mine: all.filter((i) => i.state !== "closed" && i.assignee === me.username).length, overdue: all.filter((i) => i.overdue).length };
   const openOne = (id: number) => void gov.incident(id).then(setSel).catch((e) => setError(msg(e)));
+  const aiBusy = !!sel?.ai?.runs?.[0] && ["working", "submitted"].includes(sel.ai.runs[0].state);
+  useEffect(() => {                                   // an investigation is running: follow it until it ends
+    if (!sel || !aiBusy) return;
+    const t = window.setTimeout(() => void gov.incident(sel.id).then(setSel).catch(() => undefined), 4000);
+    return () => window.clearTimeout(t);
+  }, [sel, aiBusy]);
   const start = (a: Act) => { setError(null); setForm({ note: "", severity: "", cause: "", resolution: "", risk_id: sel?.risk_id ?? "", to: "" }); setAct(a); };
   const run = async () => {
     if (!sel || !act) return;
@@ -728,6 +734,7 @@ export function Incidents({ me }: { me: User }) {
               {sel.closed_by && <><dt>Closed by</dt><dd>{sel.closed_by}</dd></>}
             </dl>
             {sel.description && <p className="pre-line incident-desc">{sel.description}</p>}
+            <AiInvestigation inc={sel} />
             {Object.keys(sel.links ?? {}).length > 0 && <p className="sub">Linked: {Object.entries(sel.links).map(([k, v]) => `${k} ${v}`).join(", ")}</p>}
             {manage && (
               <div className="btn-row">
@@ -740,7 +747,7 @@ export function Incidents({ me }: { me: User }) {
                 {sel.state !== "closed" && !mine && <Button onClick={() => void gov.incidentAction(sel.id, "assign", {}).then((x) => { setSel(x); list.reload(); }).catch((e) => setError(msg(e)))}>Take it</Button>}
                 {sel.state !== "closed" && (sel.handlers?.length ?? 0) > 1 && <Button onClick={() => start("assign")}>Give to…</Button>}
                 {sel.state !== "closed" && mine && <Button onClick={() => start("decline")}>Pass it on</Button>}
-                {sel.state !== "closed" && <AgentButton label="Investigate with AI" title="The incident investigator reads the records and drafts a cause and an action; you decide" start={() => agents.investigate(sel.id)} />}
+                {sel.state !== "closed" && !aiBusy && <AgentButton label={sel.ai?.runs?.length ? "Investigate again" : "Investigate with AI"} title="Run the incident investigator now, for example after new notes" start={() => agents.investigate(sel.id)} />}
                 {sel.state === "closed" && <Button icon={RotateCcw} onClick={() => start("reopen")}>Reopen</Button>}
               </div>
             )}
@@ -772,6 +779,29 @@ export function Incidents({ me }: { me: User }) {
           <option value="">unchanged</option>{["low", "medium", "high", "serious"].map((s) => <option key={s}>{s}</option>)}</select></Field>}
       </Modal>
     </>
+  );
+}
+
+/** What the incident investigator did on this incident: it starts by itself on every new incident, reads the records (read-only), builds a
+ *  timeline, ranks the likely causes and recommends one action from a fixed list. Its draft is used only when the incident manager accepts it. */
+function AiInvestigation({ inc }: { inc: Incident }) {
+  const latest = inc.ai?.runs?.[0];
+  return (
+    <div className="ai-box">
+      <h3 className="section-label"><Sparkles size={14} aria-hidden /> AI investigation</h3>
+      {latest ? (
+        <div className="ai-run">
+          <div><strong>{latest.outcome}</strong>
+            <div className="sub">Run {latest.id} · {latest.started_how.toLowerCase().startsWith("by ") ? `started ${latest.started_how.toLowerCase()}` : latest.started_how.toLowerCase()} · {when(latest.started_utc)}</div>
+            <div className="sub"><strong>Next:</strong> {latest.next}</div></div>
+          <Button size="sm" onClick={() => openAgentRun(latest.id)}>Open the investigation</Button>
+        </div>
+      ) : inc.ai?.not_automatic ? (
+        <p className="sub">The investigator did not start by itself: {inc.ai.not_automatic}.</p>
+      ) : <p className="sub">The investigator starts by itself on new incidents.</p>}
+      <p className="hint">It reads the monitoring, review, threshold, decision and audit records (it cannot change anything), builds a timeline, ranks the likely
+        causes and recommends one action from a fixed list. Every number it writes is checked against the records. You accept it as a note or reject it.</p>
+    </div>
   );
 }
 

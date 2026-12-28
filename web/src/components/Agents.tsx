@@ -370,6 +370,16 @@ function RunDetail({ id, onBack }: { id: number; onBack: () => void }) {
         subtitle={<>{run.purpose === "evaluation" ? "Evaluation run · " : ""}version {run.version} · {run.model_used ?? run.version_model} · asked by {run.requested_by} {when(run.started_utc)}
           {run.parent_run_id ? ` · delegated by run ${run.parent_run_id}` : ""}</>}
         actions={<span className="row gap"><RunBadge s={run.state} /><Button onClick={onBack}>All runs</Button></span>} />
+      <Card title="What happened">
+        <dl className="facts">
+          <dt>Asked to</dt><dd>{run.task}</dd>
+          <dt>Started</dt><dd>{run.started_how}</dd>
+          <dt>Result</dt><dd><strong>{run.outcome}</strong></dd>
+          <dt>Next</dt><dd>{run.next}</dd>
+        </dl>
+        <p className="hint">The agent only reads, through its own tools; it cannot change a record. The gateway checks every number it writes against the
+          records and refuses the output if one is wrong. Nothing it drafts is used until a person accepts it.</p>
+      </Card>
       {active && <Notice tone="info">The agent is working ({run.tool_calls} tool calls so far). This page updates by itself.</Notice>}
       {run.error && <Notice tone="error">{run.error}</Notice>}
       {!active && (
@@ -415,6 +425,9 @@ function RunDetail({ id, onBack }: { id: number; onBack: () => void }) {
   );
 }
 
+const AGENT_KEYS: [string, string][] = [["report_drafter", "Report drafter"], ["incident_investigator", "Incident investigator"], ["audit_assistant", "Audit assistant"],
+  ["risk_identifier", "Risk identifier"], ["risk_assessor", "Risk assessor"], ["compliance_analyst", "Compliance analyst"]];
+
 export function AgentRuns({ me, runId, onRun }: { me: User; runId: number | null; onRun: (id: number | null) => void }) {
   const [agent, setAgent] = useState("");
   const list = useLoad<AgentRunRow[]>(() => agents.runs(agent || undefined), [agent]);
@@ -424,31 +437,26 @@ export function AgentRuns({ me, runId, onRun }: { me: User; runId: number | null
     return () => window.clearTimeout(t);
   }, [list.data, runId]);  // eslint-disable-line react-hooks/exhaustive-deps
   if (runId) return <RunDetail id={runId} onBack={() => { onRun(null); list.reload(); }} />;
-  const subject = (r: AgentRunRow) => (r.subject.assessment_id ? String(r.subject.assessment_id) : r.subject.incident_id != null ? `incident ${r.subject.incident_id}`
-    : r.subject.question ? "incident handling" : `audit, sample ${r.subject.traceability_sample ?? "–"}`);
   return (
     <>
-      <PageHeader title="Agent runs" subtitle="What each AI assistant was asked, what it drafted and what a person decided" how="Every run of every agent: what it was asked, whether its numbers passed the checks, and what the person decided. Nothing an agent drafts is used until a person accepts it."
+      <PageHeader title="Agent runs" subtitle="Every job an AI agent did: what it was asked, what came of it, and who acts next" how="Agents start by themselves (a new incident, new risk signals, an approved change) or when a person presses an AI button. Each one only reads the records; the gateway checks its numbers, and nothing it drafts is used until a person accepts it. Open a run to see its draft, the numbers checked and every step it took."
         actions={<span className="row gap">
           <select value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="Agent"><option value="">All agents</option>
-            <option value="report_drafter">Report drafter</option><option value="incident_investigator">Incident investigator</option><option value="audit_assistant">Audit assistant</option></select>
+            {AGENT_KEYS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           {can(me, "audit") && <AgentButton label="Prepare internal audit" start={() => agents.prepareAudit(20)} />}
           <Button icon={RefreshCw} onClick={list.reload}>Refresh</Button></span>} />
       {list.error && <Notice tone="error">{list.error}</Notice>}
       <Card flush>
         {(list.data ?? []).length === 0 ? <Empty icon={Bot} title="No agent runs yet">Start one from an assessment, an incident or this page.</Empty> : (
           <div className="table-wrap"><table className="data">
-            <thead><tr><th>Run</th><th>Agent</th><th>About</th><th>State</th><th className="num">Numbers checked</th><th className="num">Tokens</th><th>Asked by</th><th>Decision</th></tr></thead>
+            <thead><tr><th>Run</th><th>What the agent was asked</th><th>Started</th><th>Result</th><th>Next</th></tr></thead>
             <tbody>{(list.data ?? []).map((r) => (
               <tr key={r.id} className="clickable" onClick={() => onRun(r.id)}>
                 <td className="num">{r.id}</td>
-                <td>{r.agent_label}<div className="sub">{r.version}{r.purpose === "evaluation" ? " · evaluation" : ""}{r.parent_run_id ? ` · delegated by ${r.parent_run_id}` : ""}</div></td>
-                <td className="mono sub-cell">{subject(r)}</td>
-                <td><RunBadge s={r.state} /></td>
-                <td className="num">{r.checks?.numbers != null ? `${r.checks.claims_verified ?? 0} / ${r.checks.numbers}` : "–"}</td>
-                <td className="num">{r.tokens.toLocaleString()}</td>
-                <td>{r.requested_by}<div className="sub">{when(r.started_utc)}</div></td>
-                <td>{r.decision ? <Badge tone={r.decision === "rejected" ? "amber" : "green"}>{r.decision}</Badge> : r.state === "completed" && r.purpose === "use" ? <Badge tone="blue">waiting</Badge> : "–"}</td>
+                <td><strong>{r.agent_label}</strong><div>{r.task}</div></td>
+                <td className="sub-cell">{r.started_how}<div className="sub">{when(r.started_utc)}</div></td>
+                <td><RunBadge s={r.state} /><div className="sub">{r.outcome}</div></td>
+                <td className="sub-cell">{r.next}</td>
               </tr>))}</tbody>
           </table></div>)}
       </Card>

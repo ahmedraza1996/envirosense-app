@@ -250,3 +250,28 @@ def test_a_claim_can_pick_a_list_item_by_its_id():
         agent_checks._resolve(out, "result.entries[seq=9].utc")
     with pytest.raises(KeyError):
         agent_checks._resolve(out, "result.entries[5].utc")
+
+
+def test_every_new_incident_starts_the_investigator_once_it_is_released(monkeypatch):
+    """A person's report starts the investigator just as a sensor's incident does, and the incident and the run say so in words."""
+    reporter = _user("inv_reporter", "analyst")
+    a1, a2 = _user("inv_admin_one", "admin"), _user("inv_admin_two", "admin")
+    first = incident_register.open_incident("other", "medium", "Alert outline looks wrong", "The outline misses two streets.", reporter["username"])
+    ai = incident_register.get(first["id"])["ai"]
+    assert ai["runs"] == [] and "released" in ai["not_automatic"]               # nothing approved yet: it says why it did not start
+    req = agent_gateway.release("incident_investigator", a1, "release for the incident desk", exception="evaluation pending; supervised use")
+    approvals.decide(req["id"], a2, True, "checked the scorecard")
+    _fake_agent(monkeypatch, {"insufficient_evidence": True, "incident_id": None, "summary": {"text": "Not enough in the records."}, "timeline": [],
+                              "causes": [], "recommended_action": "insufficient_evidence", "action_detail": {"text": "Ask the reporter for the tile."},
+                              "proposed_change": {"kind": "none", "key": "", "value": "", "basis": ""}})
+    real = agent_gateway.start
+    monkeypatch.setattr(agent_gateway, "start", lambda *a, **k: real(*a, **{**k, "wait": True}))
+    second = incident_register.open_incident("other", "medium", "Second outline looks wrong", "Again two streets.", reporter["username"])
+    ai = incident_register.get(second["id"])["ai"]
+    assert ai["not_automatic"] is None and len(ai["runs"]) == 1
+    r = ai["runs"][0]
+    assert r["started_how"] == "Automatically, when the incident was opened"
+    assert r["task"] == f"Investigate incident {second['id']}: Second outline looks wrong"
+    assert r["outcome"] and r["next"]
+    listed = [x for x in agent_gateway.list_runs(a1) if x["id"] == r["id"]][0]
+    assert listed["task"] == r["task"] and listed["started_how"] == r["started_how"]

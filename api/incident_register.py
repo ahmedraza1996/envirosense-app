@@ -131,6 +131,11 @@ def open_incident(kind: str, severity: str, title: str, description: str, actor:
     from . import notify                                   # the people who must act are told (email and inbox); never blocks the opening
     notify.on_incident(inc, actor)
     _tell_assignee(inc, actor)
+    from . import agent_gateway                            # the investigator starts on it, as its configuration says; never blocks the opening
+    try:
+        agent_gateway.investigate_new_incident(inc)
+    except Exception:  # noqa: BLE001
+        pass
     return inc
 
 
@@ -166,7 +171,23 @@ def get(iid: int, user: dict | None = None) -> dict:
                               f"WHERE incident_id = :i ORDER BY id", i=iid)
         r["handlers"] = _candidates(c, r["unit_id"])      # who may be given it, in rota order
     r["next_step"] = next_step(r)
+    r["ai"] = _ai(iid)
     return r
+
+
+def _ai(iid: int) -> dict:
+    """The incident's AI investigations, newest first, and why a new one would not start by itself (None when it would)."""
+    from . import agent_gateway
+    with tx() as c:
+        rs = rows(c, f"SELECT r.id, r.agent_key, r.trigger, r.state, r.purpose, r.requested_by, r.subject, r.checks, r.parent_run_id, "
+                     f"to_char(r.started_at AT TIME ZONE 'UTC', '{_STAMP}') AS started_utc, d.decision, d.decided_by FROM agt.runs r "
+                     f"LEFT JOIN agt.output_decisions d ON d.run_id = r.id WHERE r.agent_key = 'incident_investigator' AND r.purpose = 'use' "
+                     f"AND r.subject->>'incident_id' = :i ORDER BY r.id DESC LIMIT 5", i=str(iid))
+    try:
+        why = agent_gateway.why_not_automatic("incident_investigator")
+    except Exception as e:  # noqa: BLE001
+        why = str(e)[:160]
+    return {"runs": agent_gateway.describe(rs), "not_automatic": why}
 
 
 def list_incidents(user: dict | None = None, state: str | None = None, limit: int = 200) -> list:

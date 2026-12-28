@@ -226,11 +226,11 @@ export function Workspace({ user, section, visit, onSection, onCrumb }:
     return (
       <div className="work-col">
         <div className="work-head">
-          <div className="work-title"><h1>Model check</h1><p>Benchmark tiles with known damage, to see how well each model does.</p></div>
+          <div className="work-title"><h1>Model check</h1><p>Try a model on xBD test images whose damage is already known, and see where it agrees with the labels. Use it before trusting a model, and to find where it is weak. Nothing here becomes an alert.</p></div>
           <div className="work-tools">
             <div className="segmented" role="group" aria-label="Mode">
-              <button aria-pressed={mode === "area"} onClick={() => switchMode("area")}>Area alerts</button>
-              <button aria-pressed={mode === "building"} onClick={() => switchMode("building")}>Building check</button>
+              <button aria-pressed={mode === "area"} title="The areas the model would raise as alerts, as in a real assessment" onClick={() => switchMode("area")}>Area alerts</button>
+              <button aria-pressed={mode === "building"} title="The damage grade of each building, compared with its xBD label" onClick={() => switchMode("building")}>Building check</button>
             </div>
             <label className="field-inline">Model
               <select value={modelId ?? ""} onChange={(e) => setModelId(e.target.value)} aria-label="Model">

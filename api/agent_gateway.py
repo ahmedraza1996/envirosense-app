@@ -408,9 +408,9 @@ def autonomy_allowed(key: str) -> bool:
 
 
 def investigate_new_incident(incident: dict) -> dict | None:
-    """Started by the monitoring when it opens an incident: only when its configuration wakes it on incidents, its approved version is running
-    and agents may run."""
-    if not agent_config.wake("incident_investigator").get("on_incident", False) or not autonomy_allowed("incident_investigator"):
+    """Started for every newly opened incident, whether a sensor or a person opened it: only when its configuration wakes it on incidents, its
+    approved version is running and agents may run. A broken audit chain is left to people: the records the agent would read are in doubt."""
+    if incident.get("kind") == "audit_chain" or why_not_automatic("incident_investigator"):
         return None
     try:
         return start("incident_investigator", {"incident_id": incident["id"]}, SYSTEM, trigger="incident")
@@ -619,7 +619,133 @@ def list_runs(user: dict, agent: str | None = None, limit: int = 100) -> list:
                      f"FROM agt.runs r JOIN agt.agents a ON a.key = r.agent_key JOIN agt.agent_versions v ON v.id = r.version_id "
                      f"LEFT JOIN agt.output_decisions d ON d.run_id = r.id WHERE (CAST(:a AS text) IS NULL OR r.agent_key = :a) ORDER BY r.id DESC LIMIT :n",
                   a=agent, n=min(max(limit, 1), 500))
-    return [r for r in rs if _visible(r, user)]
+    return describe([r for r in rs if _visible(r, user)])
+
+
+# ---- each run in plain words: what it was asked, who or what started it, what came of it, who acts next ----------------------
+
+STARTED = {"incident": "Automatically, when the incident was opened", "signal": "Automatically, after the sensors raised new risk signals",
+           "change": "Automatically, after a change was approved", "schedule": "Automatically, by the daily compliance pass"}
+NEXT = {"report_drafter": "An officer issues it as the situation report, edits it first, or rejects it",
+        "incident_investigator": "The incident manager adds it to the incident as a note, or rejects it; they still assess and close the incident",
+        "audit_assistant": "An auditor signs it as the internal audit, or rejects it"}
+AGENT_WORDS = {"report_drafter": "report drafter", "incident_investigator": "incident investigator", "audit_assistant": "audit assistant",
+               "risk_identifier": "risk identifier", "risk_assessor": "risk assessor", "compliance_analyst": "compliance analyst"}
+
+
+def _names(rs: list) -> dict:
+    """The names a run's description needs, in a few queries for a whole list."""
+    subj = [r["subject"] if isinstance(r["subject"], dict) else {} for r in rs]
+    aids = sorted({str(s["assessment_id"]) for s in subj if s.get("assessment_id")})
+    iids = sorted({int(s["incident_id"]) for s in subj if s.get("incident_id") is not None})
+    rids = [r["id"] for r in rs]
+    out = {"assessment": {}, "incident": {}, "proposals": {}, "findings": {}, "agent_of": {}}
+    with tx() as c:
+        if aids:
+            out["assessment"] = {r["id"]: r["name"] for r in rows(c, "SELECT a.id::text AS id, u.name FROM core.assessments a "
+                                                                    "JOIN ingest.uploads u ON u.id = a.upload_id WHERE a.id::text = ANY(:a)", a=aids)}
+        if iids:
+            out["incident"] = {r["id"]: r["title"] for r in rows(c, "SELECT id, title FROM gov.incidents WHERE id = ANY(:i)", i=iids)}
+        if rids:
+            out["proposals"] = {r["run_id"]: r["n"] for r in rows(c, "SELECT run_id, count(*) AS n FROM gov.risk_proposals WHERE run_id = ANY(:r) "
+                                                                    "GROUP BY run_id", r=rids)}
+            out["findings"] = {r["run_id"]: r["n"] for r in rows(c, "SELECT run_id, count(*) AS n FROM gov.compliance_findings WHERE run_id = ANY(:r) "
+                                                                   "GROUP BY run_id", r=rids)}
+        parents = sorted({r["parent_run_id"] for r in rs if r.get("parent_run_id")})
+        if parents:
+            out["agent_of"] = {r["id"]: r["agent_key"] for r in rows(c, "SELECT id, agent_key FROM agt.runs WHERE id = ANY(:p)", p=parents)}
+    return out
+
+
+def _task(r: dict, s: dict, n: dict) -> str:
+    k = r["agent_key"]
+    if k == "report_drafter":
+        return f"Draft the situation report for {n['assessment'].get(str(s.get('assessment_id')), 'an assessment')}"
+    if k == "incident_investigator":
+        if s.get("incident_id") is not None:
+            t = n["incident"].get(int(s["incident_id"]))
+            return f"Investigate incident {s['incident_id']}" + (f": {t}" if t else "")
+        return "Review how incidents are being handled, for the audit assistant"
+    if k == "audit_assistant":
+        return f"Prepare the internal audit, tracing {s.get('traceability_sample', 20)} random decisions back to their evidence"
+    sk = s.get("skill")
+    if k == "risk_identifier":
+        return {"identify_from_signals": "Read the open risk signals and propose the risks they point to",
+                "scan_component": f"Scan the {s.get('component', 'chosen')} component for risks nobody has recorded",
+                "review_change": f"Work out what approved change {s.get('approval_id')} could break",
+                "review_register": "Check the risk register against the evidence"}.get(sk, "Find risks")
+    if k == "risk_assessor":
+        return "Score the draft risks of the risk identifier on the written 1 to 5 scales, and link related risks"
+    if k == "compliance_analyst":
+        return {"review_change": f"Find the controls and articles affected by approved change {s.get('approval_id')}",
+                "explain_gap": f"Explain why control {s.get('control_id')} is not met, and what would fix it",
+                "map_framework": "Map a framework clause to the controls that cover it"}.get(sk, "Check compliance")
+    return k
+
+
+def _outcome(r: dict, n: dict) -> tuple:
+    """(what came of the run, who acts next), in words."""
+    ch, st, k = r.get("checks") or {}, r["state"], r["agent_key"]
+    if st in ("submitted", "working"):
+        return "Working now", "Wait: the page updates when it ends"
+    if st == "failed":
+        return "Did not finish (the agent or the model server stopped)", "Nothing was used. Start it again if it is still needed"
+    if st == "checks_failed":
+        first = (ch.get("errors") or ["its output broke a rule"])[0]
+        return f"Refused by the checks: {str(first)[:160]}", "Nothing was used. The reasons are kept so the agent can be improved"
+    if r.get("purpose") == "evaluation":
+        return "Evaluation run: passed its checks", "Counts towards the agent's release scorecard"
+    if r.get("parent_run_id"):
+        return f"Answered run {r['parent_run_id']} (the {AGENT_WORDS.get(n['agent_of'].get(r['parent_run_id']), 'other agent')}); the answer passed its checks", \
+            "Nothing: its answer goes back to the agent that asked"
+    if k == "risk_identifier":
+        m = n["proposals"].get(r["id"], 0)
+        return (f"Filed {m} risk proposal{'s' if m != 1 else ''}" if m else "Passed its checks; found no new risk"), \
+            ("A risk owner accepts or rejects each one on Risk → Triage" if m else "Nothing")
+    if k == "risk_assessor":
+        return "Scores passed their checks", "Nothing: the scores travel with the proposals"
+    if k == "compliance_analyst":
+        m = n["findings"].get(r["id"], 0)
+        return (f"Filed {m} finding{'s' if m != 1 else ''}" if m else "Passed its checks; nothing to report"), \
+            ("A compliance owner opens an action, accepts or rejects each one on Compliance" if m else "Nothing")
+    d = r.get("decision")
+    if d:
+        who = r.get("decided_by") or (d.get("decided_by") if isinstance(d, dict) else "")
+        word = d if isinstance(d, str) else d.get("decision")
+        return {"accepted": f"Accepted by {who}", "edited": f"Edited and accepted by {who}", "rejected": f"Rejected by {who}"}.get(word, word), "Nothing"
+    return "Draft ready: it passed its checks", NEXT.get(k, "A person decides")
+
+
+def describe(rs: list) -> list:
+    n = _names(rs)
+    for r in rs:
+        s = r["subject"] if isinstance(r["subject"], dict) else {}
+        if r.get("parent_run_id"):
+            started = f"Asked over A2A by run {r['parent_run_id']} (the {AGENT_WORDS.get(n['agent_of'].get(r['parent_run_id']), 'other agent')})"
+        elif r.get("purpose") == "evaluation":
+            started = "An evaluation before release"
+        else:
+            started = STARTED.get(r.get("trigger"), f"By {r['requested_by']}")
+        r["task"], r["started_how"] = _task(r, s, n), started
+        r["outcome"], r["next"] = _outcome(r, n)
+    return rs
+
+
+def why_not_automatic(key: str) -> str | None:
+    """Why an agent would not start by itself now, in words, or None when it would."""
+    from . import agent_config
+    if key == "incident_investigator" and not agent_config.wake(key).get("on_incident", False):
+        return "its configuration does not start it on new incidents"
+    why = agent_ledger.may_run(key)
+    if why:
+        return why
+    if not _approved(key):
+        return "no version of it is released yet (two administrators release it on the Agents page)"
+    if sync_version(key)["status"] != "approved":
+        return "the running version has changed since it was released, so it must be released again"
+    if not autonomy_allowed(key):
+        return "a policy stops it starting by itself while its trust score is low"
+    return None
 
 
 def get(run_id: int, user: dict) -> dict:
@@ -640,6 +766,7 @@ def get(run_id: int, user: dict) -> dict:
                        and DECIDERS[r["agent_key"]] in auth.perms_of(user["role"]) and r["parent_run_id"] is None)
     for k in ("started_at", "finished_at"):
         r.pop(k, None)
+    describe([r])
     return r
 
 

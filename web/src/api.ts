@@ -381,7 +381,8 @@ export interface Incident { id: number; kind: string; severity: "low" | "medium"
   state: IncidentState; opened_by: string; unit_id: string | null; links: Record<string, string>; opened_utc: string; closed_utc: string | null;
   cause?: string | null; resolution?: string | null; closed_by?: string | null; events?: IncidentEvent[]; assignee: string | null; assigned_utc: string | null;
   due_utc: string | null; overdue: boolean; risk_id: string | null; risk_text: string | null; resolved_by: string | null; resolved_utc: string | null;
-  next_step: string; handlers?: string[]; dedup_key: string | null }
+  next_step: string; handlers?: string[]; dedup_key: string | null;
+  ai?: { runs: { id: number; state: RunState; task: string; started_how: string; outcome: string; next: string; started_utc: string }[]; not_automatic: string | null } }
 export interface Risk { id: string; stage: string; category: string | null; subcategory: string | null; component: string | null; risk: string; cause: string; likelihood: number; severity: number; score: number; controls: string[]; planned: string;
   owner: string; residual: string; status: "open" | "reduced" | "accepted" | "closed"; next_review: string; overdue: boolean; updated_by: string; updated_utc: string;
   origin: "initial" | "person" | "agent" | "system"; created_by: string | null; incidents: number; open_incidents: number; pending_proposals: number; pending_changes: number;
@@ -552,7 +553,8 @@ export interface AgentChecks { passed?: boolean; errors?: string[]; numbers?: nu
   rule_errors?: number; attempts?: number; stop_reason?: string; seconds?: number }
 export interface AgentRunRow { id: number; agent_key: AgentKey; agent_label: string; version: string; purpose: "use" | "evaluation"; trigger: string; state: RunState;
   requested_by: string; subject: Record<string, unknown>; checks: AgentChecks; tokens: number; llm_calls: number; tool_calls: number; model_used: string | null;
-  parent_run_id: number | null; started_utc: string; finished_utc: string | null; seconds: number; decision: string | null; decided_by: string | null }
+  parent_run_id: number | null; started_utc: string; finished_utc: string | null; seconds: number; decision: string | null; decided_by: string | null;
+  task: string; started_how: string; outcome: string; next: string }
 export interface AgentStep { id: number; kind: "llm_call" | "tool_call" | "a2a_call" | "guard"; source: string; name: string; input: unknown; output: unknown; ok: boolean;
   error: string | null; ms: number | null; prompt_tokens: number | null; completion_tokens: number | null; sha256: string; utc: string }
 export interface AgentClaim { claim_no: number; text: string; value: string; step_id: number | null; field_path: string; recorded: string | null; verified: boolean; reason: string }
