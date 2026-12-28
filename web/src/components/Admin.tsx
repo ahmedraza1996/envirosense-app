@@ -343,7 +343,7 @@ const STATE: Record<string, { tone: Tone; label: string }> = {
 };
 
 function summary(r: ApprovalRequest) {
-  const p = r.payload as { reason?: string; value?: number; permissions?: string[]; gate?: { gate_open: boolean; failed: string[]; missing: string[]; exception: string | null };
+  const p = r.payload as { reason?: string; value?: number; permissions?: string[]; gate?: { open?: boolean; gate_open?: boolean; failed: string[]; missing: string[]; exception: string | null }; agent?: string; version?: string;
     changes?: Record<string, unknown> | string[]; sensor?: SensorDef; framework?: FrameworkBody };
   const change = r.kind === "model_approval" ? <>Make <strong>{r.subject}</strong> the default model</>
     : r.kind === "threshold_change" ? <>Set <strong>{r.subject.replace(/_/g, " ")}</strong> to <strong>{p.value}</strong></>
@@ -359,10 +359,12 @@ function summary(r: ApprovalRequest) {
             : r.kind === "control_change" ? (() => { const c = (r.payload as { control?: { name?: string; rule?: string; owner?: string; frameworks?: Record<string, string[]> } | null }).control;
               return c ? <>Set control <strong>{r.subject}</strong>: {c.name}<div className="sub">{c.rule} Owner: {c.owner}. Articles: {Object.entries(c.frameworks ?? {}).map(([k, v]) => `${k.toUpperCase()} ${v.join(", ")}`).join("; ") || "none"}.</div></>
                 : <>Retire control <strong>{r.subject}</strong></>; })()
+            : r.kind === "agent_version" && p.agent ? <>Release the <strong>{p.agent.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())}</strong> agent, version <span className="mono-sm">{p.version}</span>, to live use</>
             : r.kind === "role_permissions" ? <>Set the permissions of role <strong>{r.subject}</strong> to {(p.permissions ?? []).length ? (p.permissions ?? []).map((x) => <span key={x} className="chip">{x}</span>) : "none"}</>
               : <>{r.description}: <strong>{r.subject}</strong></>;
-  const gate = p.gate && !p.gate.gate_open
-    ? <Notice tone="warning"><strong>Release gate closed</strong> (missed: {p.gate.failed.join(", ") || "none"}; not measured: {p.gate.missing.join(", ") || "none"}).
+  const gateOpen = p.gate ? (p.gate.open ?? p.gate.gate_open ?? false) : true;
+  const gate = p.gate && gateOpen ? <Notice tone="success"><strong>Release gate open</strong>: every pass mark is met.</Notice>
+    : p.gate ? <Notice tone="warning"><strong>Release gate closed</strong> (missed: {p.gate.failed.join(", ") || "none"}; not measured: {p.gate.missing.join(", ") || "none"}).
       Written exception: {p.gate.exception}</Notice> : null;
   return { change, reason: p.reason, gate };
 }
