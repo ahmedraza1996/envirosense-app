@@ -277,8 +277,8 @@ function SpecEditor({ a, start, onDone, onCancel }: { a: AgentInfo | null; start
         ))}
       </div>
       <div className="form-grid">
-        <Field label="Most tool calls per run" hint="1 to 20"><input type="number" min={1} max={20} value={f.max_tool_calls} onChange={(e) => set("max_tool_calls", e.target.value)} /></Field>
-        <Field label="Most seconds per run" hint="30 to 600"><input type="number" min={30} max={600} value={f.max_seconds} onChange={(e) => set("max_seconds", e.target.value)} /></Field>
+        <Field label="Most tool calls per run" hint="1 to 30"><input type="number" min={1} max={30} value={f.max_tool_calls} onChange={(e) => set("max_tool_calls", e.target.value)} /></Field>
+        <Field label="Most seconds per run" hint="30 to 900"><input type="number" min={30} max={900} value={f.max_seconds} onChange={(e) => set("max_seconds", e.target.value)} /></Field>
       </div>
       {template && (
         <>

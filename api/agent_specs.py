@@ -17,7 +17,7 @@ from ..db.engine import one, rows, tx
 SPEC_DIR = Path(__file__).resolve().parents[2] / "runs" / "app" / "agent_specs"
 AI_AUTHOR = "development team"
 KEY = re.compile(r"^[a-z][a-z_]{2,40}$")
-LIMITS = {"max_tool_calls": (1, 20), "max_seconds": (30, 600)}
+LIMITS = {"max_tool_calls": (1, 30), "max_seconds": (30, 900)}
 ASK_PERMISSIONS = ("view", "approve", "export", "audit", "risk_manage", "incident_manage", "agent_manage", "admin_users")
 _STAMP = "YYYY-MM-DD HH24:MI"
 
