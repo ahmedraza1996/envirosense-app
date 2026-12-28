@@ -44,8 +44,9 @@ def _call(ctx: Context, name: str, **args) -> dict:
 
         if not run or run["agent_key"] != agent:
             return {"error": "refused: the token does not match a run"}
-        if run["state"] not in agent_ledger.ACTIVE:
-            return refuse(f"the run is {run['state']}")
+        if run["state"] not in agent_ledger.ACTIVE:             # nothing is added to an ended run: its steps are sealed by the run's hash
+            span.set_attribute("envirosense.refused", f"the run is {run['state']}")
+            return {"error": f"refused: the run is {run['state']}"}
         if name not in agent_ledger.allowed_tools(agent):
             return refuse(f"{agent} may not call {name}")
         why = agent_ledger.may_run(agent)

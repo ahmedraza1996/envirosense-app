@@ -1,4 +1,4 @@
-# Model cards: Siamese U-Net, E14 and E15 (v0.1, 2 November 2026)
+# Model cards: Siamese U-Net, E14 and E15 (v0.2, 28 December 2026)
 
 Format after Mitchell et al. (2019), "Model cards for model reporting". Both models share one design; they differ in training. Single training run (seed) each.
 
@@ -6,7 +6,7 @@ Format after Mitchell et al. (2019), "Model cards for model reporting". Both mod
 - Type: Siamese U-Net. A shared ResNet-34 encoder (ImageNet weights, `segmentation_models_pytorch`) reads the before and after image; features are concatenated before the decoder; two heads: building localisation and four-class damage.
 - Versions: **E14** `S_r34_paired_ext` (app id `unet_paired_ext`): 80 epochs in two stages (40 + 40), AdamW, cosine schedule, batch 4 over two GPUs. **E15** `S_r34_paired_mis` (`unet_paired_mis`): E14 plus 30 epochs with random shift, rotation and zoom of the before image in 60% of pairs, and the minor-damage class weight raised 1.5 times.
 - Trained 29 October to 2 November 2026 (E13 and E14, then E15) by Ahmed Raza on two Tesla P40 GPUs. Code versions in `reports/experiments/`.
-- Licences: libraries open source (PyTorch, segmentation_models_pytorch, Apache/MIT/BSD); data under xBD terms [to confirm].
+- Licences: libraries open source (PyTorch, segmentation_models_pytorch, Apache/MIT/BSD); data under the xBD licence, CC BY-NC-SA 4.0 (Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International); the model weights are an adaptation, so wherever they are shared (for example the model download for the course examiners) they carry the same licence and are for non-commercial use only.
 
 ## 2. Intended use
 - Decision support for analysts triaging damage from optical satellite images (see `intended_use.md`). Not for the excluded uses listed there.

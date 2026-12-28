@@ -1,11 +1,11 @@
-# Datasheet: xBD as used in EnviroSense (v0.1, 2 November 2026)
+# Datasheet: xBD as used in EnviroSense (v0.2, 28 December 2026)
 
-Format after Gebru et al. (2021), "Datasheets for datasets". Items marked [to confirm] could not be established from the project files and need the dataset's own documentation or the supervisor.
+Format after Gebru et al. (2021), "Datasheets for datasets". Version 0.2 replaces the items v0.1 left open with facts from the xBD paper and the dataset's licence.
 Source of the facts below: `reports/audit_xbd.md` (audit run 25 October 2026 on the challenge release) and the xBD paper (Gupta et al., 2019).
 
 ## 1. Motivation
 - Purpose: a benchmark for building-damage assessment from before and after satellite images (xView2 challenge).
-- Creators and funders: xBD authors; challenge run by the Defense Innovation Unit [to confirm funder details].
+- Creators and funders: xBD authors; authors from Carnegie Mellon University's Software Engineering Institute, the Defense Innovation Unit and CrowdAI; the work was funded and supported by the US Department of Defense under its contract with Carnegie Mellon University for the SEI (xBD paper, copyright note). Imagery from the Maxar/DigitalGlobe Open Data Program.
 
 ## 2. Composition
 - 22,068 images of 1024 x 1024 pixels in 11,034 before/after pairs; pixel size 0.39 to 0.50 m (from the geotransform file); 19 disaster events.
@@ -20,7 +20,7 @@ Source of the facts below: `reports/audit_xbd.md` (audit run 25 October 2026 on 
 - No personal data in the imagery at this resolution is intended; faces and plates are not resolvable. Images show buildings and land.
 
 ## 3. Collection process
-- Satellite imagery from commercial providers, released for the challenge; building outlines and damage labels annotated by humans with a joint damage scale [to confirm annotator process and agreement from the paper].
+- Satellite imagery from commercial providers, released for the challenge; building outlines and damage labels annotated by humans with the Joint Damage Scale. Process (xBD paper): building polygons drawn on the pre-disaster image, then overlaid on the post-disaster image where a group of annotators graded each building, in a web tool built by CrowdAI; several annotations per image and a review round for consistency; random samples checked by experts from the California Air National Guard, NASA and FEMA, who found about 2-3% mislabelled and corrected them. The paper reports no inter-annotator agreement statistic.
 - Time span and sensors per event: see the dataset's metadata (capture dates are in the label files).
 
 ## 4. Preprocessing in this project
@@ -34,7 +34,7 @@ Source of the facts below: `reports/audit_xbd.md` (audit run 25 October 2026 on 
 - Known risks: unequal class and event distribution (models are weakest on minor damage and on rare hazards); label noise in the intermediate classes.
 
 ## 6. Distribution and terms
-- Terms of use and licence: [to confirm from the dataset release; the ideation deck states non-commercial research use]. No redistribution of the data; only derived results are kept in the repositories.
+- Terms of use and licence: CC BY-NC-SA 4.0 (Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International). Non-commercial use only; credit the xBD authors and Maxar; an adaptation shared publicly must carry the same or a compatible licence. No redistribution of the data; only derived results are kept in the repositories.
 
 ## 7. Maintenance
 - Static release; this project does not modify the source files. Derived data (`data/xbd_crops`, targets) are rebuilt by the scripts in `src/`. Corrections to this datasheet are recorded in `decision_log.md`.

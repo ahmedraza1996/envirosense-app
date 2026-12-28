@@ -1,6 +1,6 @@
-# Intended use, excluded uses and limits (v1, 23 November 2026)
+# Intended use, excluded uses and limits (v1.1, 28 December 2026)
 
-Status: for supervisor review. Owner: principal investigator (Ahmed Raza). Reviewer: supervisor [to be named]. Control G1.
+Status: for supervisor review. Owner: principal investigator (Ahmed Raza). Reviewer: course supervisor (AI Governance). Control G1.
 Legal setting: Pakistan. Frameworks used as the yardstick, not certification: EU AI Act (high-risk requirements), NIST AI RMF 1.0, ISO/IEC 42001 with 23894
 and 42005, OECD AI Principles, DAMA-DMBOK and OCHA data responsibility (`frameworks.json`, live status on the Compliance page).
 
@@ -54,7 +54,7 @@ reason. The analyst's decision always overrides the model. Oversight is tested, 
 
 ## 7. Data
 
-Training and evaluation use xBD under its terms of use [to confirm]. Every upload records its source, its licence and who confirmed the right to process
+Training and evaluation use xBD under its licence, CC BY-NC-SA 4.0 (Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International): non-commercial use, with attribution, and any shared adaptation under the same licence. Every upload records its source, its licence and who confirmed the right to process
 it; camera and device metadata are removed from the files; uploaded images stay on the server, are used only for the requested assessment and can be
 deleted at any time (and after the retention period, when one is set). No personal data are collected beyond account names in the review and audit logs.
 

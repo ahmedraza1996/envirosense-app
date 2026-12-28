@@ -52,8 +52,12 @@ def steps_digest(run_id: int) -> str:
 
 def verify_steps(run_id: int) -> dict:
     """Recompute every step's hash from its stored content: a step edited outside the application no longer matches."""
-    bad = [s["id"] for s in steps(run_id)
-           if step_sha(run_id, s["kind"], s["source"], s["name"], s["input"], s["output"], s["ok"], s["error"]) != s["sha256"]]
+    def holds(s: dict) -> bool:
+        content = (s["kind"], s["source"], s["name"], s["input"], s["output"], s["ok"], s["error"])
+        # Delegated runs recorded before 28 December 2026 were hashed with the run id as a decimal (110.0), as it came back over A2A. The
+        # content is bound either way, so a changed step still fails; only that one spelling of the run id is also accepted.
+        return step_sha(run_id, *content) == s["sha256"] or step_sha(float(run_id), *content) == s["sha256"]
+    bad = [s["id"] for s in steps(run_id) if not holds(s)]
     return {"ok": not bad, "bad_steps": bad}
 
 

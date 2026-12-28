@@ -275,3 +275,32 @@ def test_every_new_incident_starts_the_investigator_once_it_is_released(monkeypa
     assert r["outcome"] and r["next"]
     listed = [x for x in agent_gateway.list_runs(a1) if x["id"] == r["id"]][0]
     assert listed["task"] == r["task"] and listed["started_how"] == r["started_how"]
+
+
+def test_ledger_check_of_delegated_runs_hashed_with_a_decimal_run_id():
+    """Delegated runs once hashed their steps with the run id as A2A returned it (110.0). Those still verify; a changed step still fails."""
+    import sqlalchemy as sa
+    from app.api import agent_gateway, agent_ledger
+    from app.db import engine as dbe
+    v = agent_gateway.sync_version("risk_assessor")
+    r = agent_gateway._open_run("risk_assessor", v["id"], "use", "delegation", {"username": "x"}, {})
+    agent_gateway._record_report(float(r["id"]), {"report": [{"name": "tool loop", "input": {"messages": 2.0}, "output": {"content": "a"}}]})
+    assert agent_ledger.verify_steps(r["id"])["ok"]
+    sid = agent_ledger.steps(r["id"])[0]["id"]
+    with dbe.engine("owner").begin() as conn:
+        conn.execute(sa.text("ALTER TABLE agt.steps DISABLE TRIGGER steps_fixed"))
+        conn.execute(sa.text("UPDATE agt.steps SET output = '{\"content\": \"b\"}' WHERE id = :i"), {"i": sid})
+        conn.execute(sa.text("ALTER TABLE agt.steps ENABLE TRIGGER steps_fixed"))
+    assert agent_ledger.verify_steps(r["id"]) == {"ok": False, "bad_steps": [sid]}
+
+
+def test_finishing_a_delegation_uses_the_integer_run_id(monkeypatch):
+    from app.api import agent_gateway, agent_ledger
+    v = agent_gateway.sync_version("risk_assessor")
+    r = agent_gateway._open_run("risk_assessor", v["id"], "use", "delegation", {"username": "x"}, {})
+    seen = []
+    monkeypatch.setattr(agent_gateway, "_record_report", lambda rid, art: (seen.append(rid), (0, 0))[1])
+    monkeypatch.setattr(agent_gateway, "_close", lambda rid, *a, **k: seen.append(("closed", rid)))
+    agent_gateway._finish_delegation({"run_id": float(r["id"]), "state": "TASK_STATE_FAILED"}, {})
+    assert seen == [("closed", r["id"])] and isinstance(seen[0][1], int)
+    assert agent_ledger.get_run(r["id"])["state"] in agent_ledger.ACTIVE

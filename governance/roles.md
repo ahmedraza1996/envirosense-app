@@ -1,11 +1,11 @@
-# Roles and accountability (v1, 23 November 2026)
+# Roles and accountability (v1.1, 28 December 2026)
 
 Accountability is stated as responsibility (who answers for it), auditability (what record shows it) and redressability (how it is corrected).
 
 | Role | Person | Responsibility | Record | Redress |
 | --- | --- | --- | --- | --- |
 | Accountable owner of each release | Principal investigator (Ahmed Raza) | Data handling, models, thresholds, software, documentation, risk register; proposes a release | Decision log; experiment log; app log; git history | Correct or withdraw a release; record in the incident log |
-| Independent reviewer and release approver | Supervisor [to be named] | Reviews the research design, evaluation protocol and limits statement; approves a release (new default model, new thresholds, final report) | Approval entry in the decision log | Can refuse or withdraw an approval |
+| Independent reviewer and release approver | Course supervisor (AI Governance) | Reviews the research design, evaluation protocol and limits statement; approves a release (new default model, new thresholds, final report) | Approval entry in the decision log | Can refuse or withdraw an approval |
 | Analyst (application role) | A signed-in user of a unit | Runs assessments, uploads imagery, proposes an alert for confirmation, marks it as needing information or dismisses it, with a reason | Review history (account, role, unit, time, status, reason); audit log | Can change a decision they made; history is kept |
 | Approving officer (application role) | A signed-in user of a unit | Confirms an alert that another person proposed, retracts a confirmed alert with a reason, exports alert lists, deletes uploads in the unit tree; cannot confirm their own proposal | Review history; audit log | Retraction route; history is kept |
 | Auditor (application role) | A signed-in user | Reads the audit log, verifies its chain and reads review history; no imagery, alert lists or exports; cannot change anything | Audit log of their reads is not kept | Reports findings to the accountable owner |

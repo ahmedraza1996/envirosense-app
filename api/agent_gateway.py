@@ -324,7 +324,7 @@ async def _drive(key: str, run_id: int, request: dict, token: str) -> None:
 
 
 def _finish_delegation(d: dict, parent_request: dict) -> None:
-    rid = d.get("run_id")
+    rid = int(d["run_id"]) if d.get("run_id") is not None else None   # numbers come back from A2A as decimals (110.0); the ledger hashes the integer
     r = agent_ledger.get_run(rid) if rid else None
     if not r or r["state"] not in agent_ledger.ACTIVE:
         return
