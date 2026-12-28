@@ -32,10 +32,15 @@ def _norm(v: str) -> str:
 
 
 def _resolve(output, path: str):
-    """Follow a field path such as result.alerts[2].severe_roof_m2 into a recorded tool output."""
+    """Follow a field path such as result.alerts[2].severe_roof_m2, result.incidents[id=4].state or result.counts["not met"] into a recorded tool output."""
     p = re.sub(r"^result\.?", "", (path or "").strip())
     cur = output
-    for name, idx, key, val in re.findall(r"([^.\[\]]+)|\[(\d+)\]|\[(\w+)=([^\]]+)\]", p):
+    for name, idx, key, val, quoted in re.findall(r"([^.\[\]]+)|\[(\d+)\]|\[(\w+)=([^\]]+)\]|\[\s*[\"']([^\"']+)[\"']\s*\]", p):
+        if quoted:                                         # a key with a space, e.g. counts["not met"]
+            if not isinstance(cur, dict) or quoted not in cur:
+                raise KeyError(path)
+            cur = cur[quoted]
+            continue
         if key:                                            # a list item picked by its own id, e.g. entries[seq=812] or incidents[id=4]
             if not isinstance(cur, list):
                 raise KeyError(path)

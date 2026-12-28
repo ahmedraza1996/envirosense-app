@@ -250,6 +250,7 @@ def test_a_claim_can_pick_a_list_item_by_its_id():
         agent_checks._resolve(out, "result.entries[seq=9].utc")
     with pytest.raises(KeyError):
         agent_checks._resolve(out, "result.entries[5].utc")
+    assert agent_checks._resolve({"counts": {"not met": 6}}, 'result.counts["not met"]') == 6     # a key with a space, quoted
 
 
 def test_every_new_incident_starts_the_investigator_once_it_is_released(monkeypatch):
