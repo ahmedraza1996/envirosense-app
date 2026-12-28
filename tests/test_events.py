@@ -36,7 +36,9 @@ def quiet(tmp_path, monkeypatch):
     """Uploads land in a temporary folder, the approved model is a stand-in, and no worker starts."""
     monkeypatch.setattr(uploads, "UPLOADS", tmp_path / "uploads")
     monkeypatch.setattr(uploads, "_ensure_worker", lambda: None)
-    monkeypatch.setattr(service, "models", lambda: {"unet_x": {"kind": "unet", "approved_default": True}})
+    from app.api import engines
+    monkeypatch.setattr(service, "models", lambda: {"unet_x": {"kind": "unet"}})
+    monkeypatch.setattr(engines, "approved_default", lambda models: "unet_x")
 
 
 def test_creating_an_event_needs_source_licence_and_rights(quiet):

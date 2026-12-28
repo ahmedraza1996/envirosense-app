@@ -44,8 +44,10 @@ def _new_id() -> str:
 
 
 def approved_unet() -> str:
-    m = next((k for k, v in service.models().items() if v["kind"] == "unet" and v.get("approved_default")), None)
-    if not m:
+    from .engines import approved_default
+    models = service.models()
+    m = approved_default(models)
+    if not m or models.get(m, {}).get("kind") != "unet":
         raise EventError("no damage model is approved for use; an administrator releases one on Models first")
     return m
 
