@@ -387,7 +387,7 @@ function RunDetail({ id, onBack }: { id: number; onBack: () => void }) {
           <div className={`kpi tone-${ch.passed ? "green" : "red"}`}><span className="kpi-label">Checks</span><strong>{ch.passed ? "Passed" : "Refused"}</strong>
             <span className="kpi-sub">{ch.attempts ? `${ch.attempts} attempt${ch.attempts > 1 ? "s" : ""}` : ""}</span></div>
           <div className="kpi"><span className="kpi-label">Numbers checked</span><strong>{ch.claims_verified ?? 0} of {ch.numbers ?? 0}</strong><span className="kpi-sub">against the tool server's records</span></div>
-          <div className="kpi"><span className="kpi-label">Calls</span><strong>{run.tool_calls} tools · {run.llm_calls} model</strong><span className="kpi-sub">{run.seconds}s</span></div>
+          <div className="kpi"><span className="kpi-label">Calls</span><strong>{run.tool_calls} tools · {run.llm_calls} model</strong><span className="kpi-sub">{run.seconds != null ? `${run.seconds} s` : ""}</span></div>
           <div className="kpi"><span className="kpi-label">Tokens</span><strong>{(run.prompt_tokens + run.completion_tokens).toLocaleString()}</strong><span className="kpi-sub">{run.prompt_tokens} in · {run.completion_tokens} out</span></div>
           <div className={`kpi tone-${run.steps_verified.ok ? "green" : "red"}`}><span className="kpi-label">Ledger</span><strong>{run.steps_verified.ok ? "Intact" : "Changed"}</strong>
             <span className="kpi-sub" title={run.steps_sha256 ?? ""}>steps hash {short(run.steps_sha256)}{run.trace_id ? ` · trace ${run.trace_id.slice(0, 8)}` : ""}</span></div>

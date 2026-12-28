@@ -384,7 +384,7 @@ def wait(run_id: int, timeout: float | None = None) -> dict:
     return agent_ledger.get_run(run_id)
 
 
-SYSTEM = {"username": "system (monitoring)", "unit": None, "role": "auditor"}
+SYSTEM = {"username": "system (incident watch)", "unit": None, "role": "auditor"}
 
 
 RISK_SYSTEM = {"username": "system (risk watch)", "unit": None, "role": "auditor"}
@@ -764,6 +764,9 @@ def get(run_id: int, user: dict) -> dict:
     r["pseudonyms"] = rev
     r["can_decide"] = (r["state"] == "completed" and r["decision"] is None and r["purpose"] == "use"
                        and DECIDERS[r["agent_key"]] in auth.perms_of(user["role"]) and r["parent_run_id"] is None)
+    if r.get("seconds") is None and r.get("started_at"):
+        from datetime import datetime, timezone
+        r["seconds"] = int(((r.get("finished_at") or datetime.now(timezone.utc)) - r["started_at"]).total_seconds())
     for k in ("started_at", "finished_at"):
         r.pop(k, None)
     describe([r])
