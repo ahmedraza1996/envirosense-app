@@ -144,7 +144,7 @@ These start by themselves when something happens in the application.
 | An officer confirms an alert | The responders get the dispatch email with a response link; the proposer is told | Responders answer through the link |
 | A responder answers through the link | The dispatch status, timeline and field precision update; the officers are told | – |
 | An officer retracts an alert | The responders are told to stand down; the link stops taking answers; an incident opens | An incident manager handles it |
-| An incident opens (from a check, a sensor or a person) | The incident investigator drafts a timeline, likely causes and one action (suspended on the VM by its circuit breaker) | An incident manager accepts or rejects the draft, decides the cause and closes |
+| An incident opens (from a check, a sensor or a person) | The incident investigator drafts a timeline, likely causes and one action | An incident manager accepts or rejects the draft, decides the cause and closes |
 | New risk signals arrive | The risk identifier drafts proposals and asks the risk assessor for scores over A2A (at most hourly, if it is released and trusted) | A risk owner decides each proposal |
 | A change is approved (model, threshold, sensor, role, agent, control) | The compliance analyst reviews which controls and articles it touches; the risk identifier looks for new risks | A compliance owner decides each finding; a risk owner each proposal |
 | A control stops being met | The compliance analyst explains the gap and drafts a corrective action | A compliance owner opens the action or rejects it |
@@ -731,17 +731,17 @@ As of 29 December 2026.
 
 * **Risk register:** all 20 risks are from the initial assessment. 9 proposals from the risk identifier are waiting for a risk owner
   (2 new risks, 4 new causes, 2 re-scores, 1 not a risk). Accepting some during a demo shows route 3 filling the register.
-* **Compliance:** 55 of 66 controls met, 4 partly met, 6 not met, 1 not measured. EU AI Act 79%, NIST AI RMF 60%, ISO/IEC 42001 83%,
+* **Compliance:** see Oversight → Compliance for the live count (56 of 66 met on 29 December). EU AI Act 79%, NIST AI RMF 60%, ISO/IEC 42001 83%,
   OECD 70%, data governance 75%, Pakistan's legal setting 67%.
-* **Agents:** all six released. The incident investigator is **suspended by its circuit breaker** (4 of its last 5 drafts failed the checks);
-  two administrators must resume it on the Agents page before new incidents get an automatic investigation again.
+* **Agents:** seven released: the six built-in agents and the Oversight briefer, made in the agent studio. Every agent's definition is
+  signed by the administrator who filed it and the one who approved it. The incident investigator was suspended by its circuit breaker and
+  resumed by two administrators; the breaker now judges it only on drafts made after the resume.
 
 What is still open, and why:
 
 | Control | Why it is not met | What closes it |
 |---|---|---|
 | T4, V2, V3 | No seed repeats and no event-held-out result yet; V2 also misses AC-4a (calibration error above 0.05) | Seed runs 1 and 2 and the fold-0 run are training on the VM (about a day); their results are then written next to the approved run. AC-4a needs a better-calibrated model |
-| I5 | The 90-day retention change (request #10) waits for an independent co-signature, because the approving administrator has been approving within seconds | The national auditor co-signs on Approvals, then nda.admin approves |
 | H4, N4 | The 3-monthly oversight test and the 6-monthly incident drill have never been run | People run them (`governance/oversight_test_protocol.md`, `incident_procedure.md`) and record the result |
 | F6 | Administrators and officers have not set up two-step sign-in | Each person sets it up with their own authenticator app |
 | F7 | The demo accounts with the published password are on | Intended for the demo; set `ENVIROSENSE_DEMO_ACCOUNTS=0` for real use |

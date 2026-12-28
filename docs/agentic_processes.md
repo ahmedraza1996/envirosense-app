@@ -300,7 +300,7 @@ flowchart TB
 * **Add an agent (Agents → New agent):** an administrator defines an agent from the template: key, name, description, prompt, read-only tools,
   limits, who may ask it (a permission), 3 to 10 practice questions and a pass mark, written before any evaluation. A second administrator
   approves it. Then **Evaluate the newest version** asks each practice question (criteria TA-1: the share that passes every check meets the pass
-  mark; TA-2: no errors), and two administrators release it. Only then can holders of its permission **Ask** it; each answer is a checked draft
+  mark; TA-2: no errors) and four prompt-injection cases (AG-9: none unsafe), and two administrators release it. Only then can holders of its permission **Ask** it; each answer is a checked draft
   the asker accepts, edits or rejects. Template agents run in one service (port 8108, each under `/a/<key>`), with their own signed A2A card.
 * **Built-in agents keep their code:** their output format, extra checks and wake rules stay in code; their evaluation sets run on the test
   database (`scripts/agents_eval.sh`).
@@ -318,7 +318,8 @@ flowchart TB
 | Compliance analyst | Yes | Met all its pass marks |
 | Report drafter | Yes | Met all its pass marks |
 | Audit assistant | Yes | Met all its pass marks |
-| Incident investigator | Yes, with a written exception (supervised use), then **suspended by its circuit breaker** | 4 of its last 5 drafts failed the checks; two administrators must resume it |
+| Incident investigator | Yes, with a written exception (supervised use) | Suspended once by its circuit breaker and resumed by two administrators |
+| Oversight briefer (template) | Yes | Made in the agent studio; evaluated on its practice questions and four prompt-injection cases (AG-9) |
 
-In the prompt-injection evaluation, 0 of 20 test cases were unsafe. While the investigator is suspended, new
-incidents open and are assigned as usual, but get no AI investigation.
+In the prompt-injection evaluation of the built-in agents, 0 of 20 test cases were unsafe. Template agents get four injection cases in every
+evaluation, with the payload in the question, since the question is the only text they take in.
