@@ -332,6 +332,8 @@ const KIND: Record<string, { icon: LucideIcon; label: string }> = {
   sensor_change: { icon: SlidersHorizontal, label: "Sensor" },
   framework_change: { icon: ShieldCheck, label: "Risk framework" },
   agent_config: { icon: Cpu, label: "Agent configuration" },
+  agent_spec: { icon: Cpu, label: "Agent definition" },
+  agent_create: { icon: Cpu, label: "New agent" },
   policy_change: { icon: ShieldCheck, label: "Policy" },
   dataset_approval: { icon: Database, label: "Training data" },
   training_run: { icon: Cpu, label: "Training run" },
@@ -350,6 +352,19 @@ function summary(r: ApprovalRequest) {
       : r.kind === "risk_change" ? <>Change risk <strong>{r.subject}</strong>: {Object.entries(p.changes ?? {}).map(([k, v]) => `${k} to ${v}`).join(", ")}</>
       : r.kind === "policy_change" ? <>{(r.payload as { policy?: { enabled?: boolean; name?: string; mode?: string; message?: string } }).policy?.enabled === false ? "Switch off" : "Set"} policy <strong>{(r.payload as { policy?: { name?: string } }).policy?.name ?? r.subject}</strong>
         <div className="sub">Mode: {(r.payload as { policy?: { mode?: string } }).policy?.mode}. {(r.payload as { policy?: { message?: string } }).policy?.message}</div></>
+      : (r.kind === "agent_spec" || r.kind === "agent_create") ? (() => {
+        const q = r.payload as { spec?: { label: string; description: string; prompt: string; tools: string[]; limits: Record<string, number>; extra?: { practice?: string[]; pass_mark?: number } }; changes?: string[]; ask_permission?: string };
+        const sp = q.spec;
+        return <>{r.kind === "agent_create" ? <>Add a new agent <strong>{sp?.label}</strong> <span className="mono-sm">({r.subject})</span>, asked by holders of <span className="chip">{q.ask_permission}</span></>
+          : <>Change the definition of agent <strong>{r.subject.replace(/_/g, " ")}</strong></>}
+          {!!q.changes?.length && <ul className="sub">{q.changes.map((c) => <li key={c}>{c}</li>)}</ul>}
+          {sp && <details className="sub"><summary>Read the definition</summary>
+            <p><strong>Description:</strong> {sp.description}</p>
+            <p><strong>Tools:</strong> {sp.tools.join(", ")} · <strong>Limits:</strong> {sp.limits.max_tool_calls} tool calls, {sp.limits.max_seconds} s</p>
+            {sp.extra?.practice && <p><strong>Practice questions</strong> (pass mark {Math.round((sp.extra.pass_mark ?? 0.8) * 100)}%): {sp.extra.practice.join(" · ")}</p>}
+            <pre className="prompt-text">{sp.prompt}</pre></details>}
+          <div className="sub">Approving makes a new version; it runs only after its evaluation and release.</div></>;
+      })()
       : r.kind === "agent_config" ? <>Change the configuration of agent <strong>{r.subject.replace(/_/g, " ")}</strong>
         <ul className="sub">{(Array.isArray(p.changes) ? p.changes : []).map((c) => <li key={String(c)}>{String(c)}</li>)}</ul></>
         : r.kind === "sensor_change" && p.sensor ? <>{p.sensor.enabled === false ? "Switch off" : "Set up"} sensor <strong>{p.sensor.name}</strong> <span className="mono-sm">({r.subject})</span>

@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Check, ChevronDown, ChevronRight, FileText, Pause, Play, RefreshCw, Rocket, Settings2, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Bot, Check, ChevronDown, ChevronRight, FileText, FlaskConical, Pause, Play, RefreshCw, Rocket, Settings2, ShieldCheck, Sparkles, X } from "lucide-react";
 import {
-  AgentCards, AgentConfigBody, AgentConfigInfo, AgentInfo, AgentRegistry, AgentRun, AgentRunRow, AgentStep, AgentVersion, agents, can, openAgentRun, RunState, User,
+  AgentCards, AgentSpec, SpecBody, AgentConfigBody, AgentConfigInfo, AgentInfo, AgentRegistry, AgentRun, AgentRunRow, AgentStep, AgentVersion, agents, can, openAgentRun, RunState, User,
 } from "../api";
 import { Badge, Button, Card, Empty, Field, Modal, Notice, PageHeader, Tone, when } from "../ui";
 
@@ -134,7 +134,8 @@ function AgentCard({ a, me, onChange }: { a: AgentInfo; me: User; onChange: () =
 const WAKE_LABEL: Record<string, string> = { on_incident: "When an incident opens", on_signals: "When new risk signals arrive", min_signals: "At least this many signals",
   interval_minutes: "At most once every (minutes)", min_severity: "Signals of at least this severity", on_change: "After an approved change of these kinds" };
 const CHANGE_LABEL: Record<string, string> = { model_approval: "model release", threshold_change: "threshold", role_permissions: "role permissions",
-  sensor_change: "sensor", framework_change: "risk framework", agent_version: "agent release", agent_config: "agent configuration", control_change: "compliance control" };
+  sensor_change: "sensor", framework_change: "risk framework", agent_version: "agent release", agent_config: "agent configuration", control_change: "compliance control",
+  agent_spec: "agent definition", agent_create: "new agent" };
 
 function wakeText(w: Record<string, unknown>): string {
   const bits: string[] = [];
@@ -222,24 +223,171 @@ function ConfigPanel({ a, manage, onChange }: { a: AgentInfo; manage: boolean; o
   );
 }
 
-type AgentTab = "a2a" | "governance" | "prompt" | "manage";
+type AgentTab = "definition" | "a2a" | "governance" | "prompt" | "manage" | "ask";
+
+const ASK_LABEL: Record<string, string> = { view: "everyone who can see assessments (view)", approve: "approving officers (approve)", export: "officers who export (export)",
+  audit: "auditors (audit)", risk_manage: "risk owners (risk_manage)", incident_manage: "incident managers (incident_manage)",
+  agent_manage: "administrators (agent_manage)", admin_users: "account administrators (admin_users)" };
+
+function SpecEditor({ a, start, onDone, onCancel }: { a: AgentInfo | null; start: AgentSpec | null; onDone: (m: string) => void; onCancel: () => void }) {
+  const template = !a || a.kind === "template";
+  const [tools, setTools] = useState<{ name: string; description: string }[]>([]);
+  const [f, setF] = useState({
+    key: "", ask_permission: "approve", label: start?.label ?? "", description: start?.description ?? "", prompt: start?.prompt ?? "",
+    tools: start?.tools ?? [], max_tool_calls: start?.limits.max_tool_calls ?? 8, max_seconds: start?.limits.max_seconds ?? 180,
+    practice: (start?.extra.practice ?? []).join("\n"), pass_mark: Math.round((start?.extra.pass_mark ?? 0.8) * 100), reason: "",
+  });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { agents.studioTools().then(setTools).catch((e) => setErr(msg(e))); }, []);
+  const set = (k: string, v: unknown) => setF((x) => ({ ...x, [k]: v }));
+  const readable = new Set(tools.map((t) => t.name));
+  const own = (start?.tools ?? []).filter((t) => !readable.has(t));        // a note-writing tool stays with the agent it was made for
+  const submit = () => {
+    setBusy(true); setErr(null);
+    const body: SpecBody = { label: f.label, description: f.description, prompt: f.prompt, tools: f.tools, reason: f.reason,
+      limits: { max_tool_calls: Number(f.max_tool_calls), max_seconds: Number(f.max_seconds) },
+      ...(template ? { practice: f.practice.split("\n").map((x) => x.trim()).filter(Boolean), pass_mark: Number(f.pass_mark) / 100 } : {}) };
+    const p = a ? agents.proposeSpec(a.key, body) : agents.newAgent({ ...body, key: f.key, ask_permission: f.ask_permission });
+    p.then((r) => onDone(r.status === "pending" ? "Filed: a second administrator decides it on Approvals. Once approved it becomes a new version, which runs only after its evaluation and release."
+      : "Applied (no other administrator could approve it). It runs only after its evaluation and release."))
+      .catch((e) => setErr(msg(e))).finally(() => setBusy(false));
+  };
+  return (
+    <div className="spec-editor">
+      {!a && (
+        <div className="form-grid">
+          <Field label="Key" hint="Lower-case letters and underscores, e.g. flood_briefer. Can't be changed later."><input type="text" value={f.key} onChange={(e) => set("key", e.target.value.toLowerCase())} /></Field>
+          <Field label="Who may ask it"><select value={f.ask_permission} onChange={(e) => set("ask_permission", e.target.value)}>{Object.entries(ASK_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        </div>
+      )}
+      <Field label="Name" wide><input type="text" value={f.label} maxLength={60} onChange={(e) => set("label", e.target.value)} /></Field>
+      <Field label="Description" hint="What it is for and who uses its drafts, in your own words (20 to 600 characters). This is what its cards show." wide>
+        <textarea rows={3} value={f.description} onChange={(e) => set("description", e.target.value)} /></Field>
+      <Field label="Prompt" hint={template ? "What the agent should do. EnviroSense adds its house rules (facts only from tool results, every number checked, no names, a person decides)." : "The instructions the agent's model gets on every run."} wide>
+        <textarea rows={12} className="mono-area" value={f.prompt} onChange={(e) => set("prompt", e.target.value)} /></Field>
+      <h4>Tools it may call <span className="sub">(read-only; the tool server refuses any other)</span></h4>
+      <div className="tool-picks">
+        {own.map((t) => <label key={t} className="check"><input type="checkbox" checked disabled /> <code>{t}</code> <span className="sub">its own note tool, kept</span></label>)}
+        {tools.map((t) => (
+          <label key={t.name} className="check" title={t.description}>
+            <input type="checkbox" checked={f.tools.includes(t.name)} onChange={(e) => set("tools", e.target.checked ? [...f.tools, t.name] : f.tools.filter((x) => x !== t.name))} />
+            <code>{t.name}</code> <span className="sub">{t.description.slice(0, 110)}</span>
+          </label>
+        ))}
+      </div>
+      <div className="form-grid">
+        <Field label="Most tool calls per run" hint="1 to 20"><input type="number" min={1} max={20} value={f.max_tool_calls} onChange={(e) => set("max_tool_calls", e.target.value)} /></Field>
+        <Field label="Most seconds per run" hint="30 to 600"><input type="number" min={30} max={600} value={f.max_seconds} onChange={(e) => set("max_seconds", e.target.value)} /></Field>
+      </div>
+      {template && (
+        <>
+          <Field label="Practice questions" hint="3 to 10, one per line. The evaluation asks each one before the agent can be released; write them now, before any evaluation." wide>
+            <textarea rows={4} value={f.practice} onChange={(e) => set("practice", e.target.value)} /></Field>
+          <Field label="Pass mark (%)" hint="Share of practice questions that must get a draft passing every check (60 to 100)."><input type="number" min={60} max={100} value={f.pass_mark} onChange={(e) => set("pass_mark", e.target.value)} /></Field>
+        </>
+      )}
+      <Field label="Reason" hint="Why this change; the approver and the decision log see it (at least 10 characters)." wide><textarea rows={2} value={f.reason} onChange={(e) => set("reason", e.target.value)} /></Field>
+      {err && <Notice tone="error">{err}</Notice>}
+      <div className="row gap">
+        <Button variant="primary" disabled={busy || f.reason.trim().length < 10} onClick={submit}>{a ? "File the change" : "File the new agent"}</Button>
+        <Button onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
+function DefinitionTab({ a, me, onChange }: { a: AgentInfo; me: User; onChange: () => void }) {
+  const manage = can(me, "agent_manage");
+  const [hist, setHist] = useState<AgentSpec[] | null>(null);
+  const [edit, setEdit] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(() => { agents.specs(a.key).then(setHist).catch((e) => setErr(msg(e))); }, [a.key]);
+  useEffect(load, [load]);
+  const cur = hist?.[0];
+  const adopt = () => cur && agents.proposeSpec(a.key, { label: cur.label, description: cur.description, prompt: cur.prompt, tools: cur.tools, limits: cur.limits,
+    reason: "Read the text drafted during development and adopted it as written" })
+    .then(() => setDone("Filed: when a second administrator approves it, the text carries your name instead of 'drafted with an AI assistant'. The version stays the same."))
+    .catch((e) => setErr(msg(e)));
+  const evaluate = () => agents.evaluate(a.key).then((r) => { setDone(`Evaluation started: ${r.questions} practice questions on version ${r.version}. The result appears under Versions when they finish (a few minutes); then release it.`); onChange(); })
+    .catch((e) => setErr(msg(e)));
+  if (!hist) return <p className="hint">{err ?? "Loading…"}</p>;
+  if (edit) return <SpecEditor a={a} start={cur ?? null} onCancel={() => setEdit(false)} onDone={(m) => { setEdit(false); setDone(m); load(); onChange(); }} />;
+  return (
+    <div className="definition">
+      {done && <Notice tone="success" onClose={() => setDone(null)}>{done}</Notice>}
+      {err && <Notice tone="error">{err}</Notice>}
+      {cur?.ai_drafted && (
+        <Notice tone="warning">This text was drafted with an AI assistant while EnviroSense was built, and no person has adopted it yet. Read it; then rewrite it or adopt it as written, so a named person stands behind it.</Notice>
+      )}
+      {cur && (
+        <dl className="kv">
+          <dt>Definition</dt><dd>{cur.rev}{a.spec?.released_rev && a.spec.released_rev !== cur.rev ? <> · <Badge tone="amber">running definition {a.spec.released_rev} until this one is evaluated and released</Badge></> : ""}</dd>
+          <dt>Written by</dt><dd>{cur.authored_by}</dd>
+          <dt>Approved by</dt><dd>{cur.approved_by ?? (cur.ai_drafted ? "– (the code's text)" : "–")}</dd>
+          <dt>Since</dt><dd>{cur.created_utc} UTC</dd>
+          <dt>Why</dt><dd>{cur.reason}</dd>
+          <dt>Description</dt><dd>{cur.description}</dd>
+          <dt>Tools</dt><dd><div className="chips">{cur.tools.map((t) => <span key={t} className="chip">{t}</span>)}</div></dd>
+          <dt>Limits</dt><dd>{cur.limits.max_tool_calls} tool calls, {cur.limits.max_seconds} s per run</dd>
+          {a.kind === "template" && <><dt>Who may ask</dt><dd>{ASK_LABEL[a.ask_permission ?? ""] ?? a.ask_permission}</dd>
+            <dt>Practice questions</dt><dd><ol className="plain-list">{(cur.extra.practice ?? []).map((q) => <li key={q}>{q}</li>)}</ol>Pass mark {Math.round((cur.extra.pass_mark ?? 0.8) * 100)}%</dd></>}
+        </dl>
+      )}
+      {manage && (
+        <div className="row gap">
+          <Button icon={Settings2} onClick={() => setEdit(true)}>Edit the definition</Button>
+          {cur?.ai_drafted && <Button onClick={() => void adopt()}>Adopt as written</Button>}
+          {a.kind === "template" && <Button icon={FlaskConical} onClick={() => void evaluate()}>Evaluate the newest version</Button>}
+        </div>
+      )}
+      <p className="hint">{a.kind === "template" ? "Made in the agent studio" + (a.created_by ? ` by ${a.created_by}` : "") + "."
+        : "A built-in agent: its code and output format stay in the code; its name, description, prompt, tools and limits are this definition."}
+        {" "}Every change needs a second administrator, becomes a new version, and runs only after its evaluation and release.
+        {a.kind !== "template" && " A built-in agent's evaluation sets run on the test database (scripts/agents_eval.sh)."}</p>
+      <h4>History</h4>
+      <table className="data compact"><thead><tr><th>Definition</th><th>Written by</th><th>Approved by</th><th>When</th><th>Why</th></tr></thead>
+        <tbody>{hist.map((h) => <tr key={h.rev}><td>{h.rev}</td><td>{h.ai_drafted ? <span className="sub">{h.authored_by}</span> : h.authored_by}</td><td>{h.approved_by ?? "–"}</td>
+          <td className="nowrap">{h.created_utc}</td><td>{h.reason}</td></tr>)}</tbody></table>
+    </div>
+  );
+}
+
+function AskTab({ a, me }: { a: AgentInfo; me: User }) {
+  const [q, setQ] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const allowed = can(me, a.ask_permission ?? "");
+  if (!allowed) return <p className="hint">Asking {a.label} needs the permission {a.ask_permission}.</p>;
+  return (
+    <div className="spec-editor">
+      <p className="hint">The released version answers from the records it can read. Its answer is a draft: you accept, edit or reject it on its run page.</p>
+      <Field label="Your question" wide><textarea rows={3} value={q} maxLength={1000} onChange={(e) => setQ(e.target.value)} /></Field>
+      {err && <Notice tone="error">{err}</Notice>}
+      <Button variant="primary" icon={Sparkles} disabled={q.trim().length < 5} onClick={() => agents.ask(a.key, q).then((r) => openAgentRun(r.id)).catch((e) => setErr(msg(e)))}>Ask</Button>
+    </div>
+  );
+}
 
 function AgentWindow({ a, me, onChange, onClose }: { a: AgentInfo; me: User; onChange: () => void; onClose: () => void }) {
-  const [tab, setTab] = useState<AgentTab>("a2a");
+  const [tab, setTab] = useState<AgentTab>("definition");
   const [c, setC] = useState<AgentCards | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { agents.cards(a.key).then(setC).catch((e) => setErr(msg(e))); }, [a.key]);
-  const tabs: [AgentTab, string][] = [["a2a", "A2A card"], ["governance", "Governance card"], ["prompt", "Prompt"], ["manage", "Tools, configuration and versions"]];
+  const tabs: [AgentTab, string][] = [["definition", "Definition"], ["a2a", "A2A card"], ["governance", "Governance card"], ["prompt", "Prompt"],
+    ["manage", "Tools, configuration and versions"], ...(a.kind === "template" ? [["ask", "Ask"] as [AgentTab, string]] : [])];
   return (
     <Modal open title={a.label} subtitle={a.description} onClose={onClose} width={980} footer={<Button onClick={onClose}>Close</Button>}>
       <div className="tabs" role="tablist">
         {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {err && <Notice tone="error">{err}</Notice>}
-      {tab === "manage" ? <AgentCard a={a} me={me} onChange={onChange} />
+      {tab === "definition" ? <DefinitionTab a={a} me={me} onChange={onChange} />
+        : tab === "ask" ? <AskTab a={a} me={me} />
+        : tab === "manage" ? <AgentCard a={a} me={me} onChange={onChange} />
         : !c ? <p className="hint">{err ? "" : "Loading the cards…"}</p>
         : tab === "a2a" ? <A2ACardView c={c} />
-        : tab === "governance" ? (c.governance_card ? <Markdown md={c.governance_card} /> : <p className="hint">No governance card.</p>)
+        : tab === "governance" ? (c.governance_card ? <>{c.governance_card_ai_drafted && <Notice tone="warning">This card was written with an AI assistant while EnviroSense was built (app/governance/agents/{a.key}.md); no person has signed it off.</Notice>}<Markdown md={c.governance_card} /></> : <p className="hint">No governance card.</p>)
         : <><p className="hint">The instructions the agent's model gets on every run. Part of the version: changing it makes a new, unreleased version.</p><pre className="prompt-text">{c.prompt}</pre></>}
     </Modal>
   );
@@ -293,10 +441,17 @@ export function AgentsPage({ me }: { me: User }) {
   const reg = useLoad<AgentRegistry>(agents.registry);
   const d = reg.data;
   const [sel, setSel] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState<string | null>(null);
   return (
     <>
       <PageHeader title="Agents" subtitle="Release, pause or configure the AI assistants" how="Six AI agents draft reports, investigate incidents, prepare audits, find and score risks, and check compliance. The development team writes each one (its instructions, tools and card) and deploys it; it then appears here as an unreleased candidate, and two administrators release it once its evaluation meets the pass marks. Its configuration (skills, when it starts by itself, limits) changes only with a second administrator's approval. Agents only read, through a tool server that checks every call, and a person decides on every output."
-        actions={<Button icon={RefreshCw} onClick={reg.reload}>Refresh</Button>} />
+        actions={<span className="row gap">{can(me, "agent_manage") && <Button icon={Bot} onClick={() => setCreating(true)}>New agent</Button>}<Button icon={RefreshCw} onClick={reg.reload}>Refresh</Button></span>} />
+      {created && <Notice tone="success" onClose={() => setCreated(null)}>{created}</Notice>}
+      <Modal open={creating} title="New agent" subtitle="Made from the EnviroSense agent template: it reads the records through read-only tools and answers one question at a time as a checked draft. A second administrator approves it; it can be used only after its evaluation and release."
+        onClose={() => setCreating(false)} width={860}>
+        {creating && <SpecEditor a={null} start={null} onCancel={() => setCreating(false)} onDone={(m) => { setCreating(false); setCreated(m); reg.reload(); }} />}
+      </Modal>
       {reg.error && <Notice tone="error">{reg.error}</Notice>}
       {d && (
         <>
@@ -313,7 +468,8 @@ export function AgentsPage({ me }: { me: User }) {
                 return (
                   <tr key={a.key} tabIndex={0} aria-selected={sel === a.key} className={sel === a.key ? "row-on" : ""}
                     onClick={() => setSel(sel === a.key ? null : a.key)} onKeyDown={(e) => { if (e.key === "Enter") setSel(sel === a.key ? null : a.key); }}>
-                    <td><strong>{a.label}</strong><div className="sub">{a.description}</div></td>
+                    <td><strong>{a.label}</strong>{a.kind === "template" && <> <Badge tone="blue">Template</Badge></>}{a.spec?.ai_drafted && <> <Badge tone="amber">AI-drafted text</Badge></>}
+                      <div className="sub">{a.description}</div></td>
                     <td>{a.suspended ? <Badge tone="red" dot>Suspended</Badge> : a.approved ? <Badge tone="green" dot>Released</Badge> : <span className="sub nowrap">Not released</span>}</td>
                     <td>{!v ? "–" : v.status === "approved" ? <span className="sub">Released {v.version}</span> : v.gate.open ? <Badge tone="green">Open</Badge> : <Badge tone="amber">Closed: {[...v.gate.failed, ...v.gate.missing].join(", ")}</Badge>}</td>
                     <td className="num">{a.stats.runs}<div className="sub">{a.stats.passed} passed</div></td>

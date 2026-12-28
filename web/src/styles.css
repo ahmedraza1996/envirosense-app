@@ -990,3 +990,8 @@ pre.prompt-text { white-space: pre-wrap; font-size: 12.5px; line-height: 1.5; ba
 button.linkish { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; font-weight: 500; }
 @media (max-width: 640px) { dl.kv { grid-template-columns: 1fr; gap: 2px; } dl.kv dd { margin-bottom: 8px; } }
 .modal-body > .tabs { overflow: visible; flex-wrap: wrap; margin-bottom: 0; }   /* a scrolling row inside the window's grid would collapse */
+.spec-editor { display: grid; gap: 12px; }
+.tool-picks { display: grid; gap: 4px; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.tool-picks label.check { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+textarea.mono-area { font: 12.5px/1.5 var(--mono); }
+.definition { display: grid; gap: 14px; }

@@ -563,7 +563,7 @@ export const notifications = {
 };
 
 // ---- agents ---------------------------------------------------------------------------------------------------------
-export type AgentKey = "report_drafter" | "incident_investigator" | "audit_assistant" | "risk_identifier" | "risk_assessor";
+export type AgentKey = "report_drafter" | "incident_investigator" | "audit_assistant" | "risk_identifier" | "risk_assessor" | "compliance_analyst" | (string & {});   // agents made in the agent studio have their own keys
 export interface AgentConfigBody { skills_on: string[]; wake: Record<string, unknown>; limits: { max_tool_calls?: number; max_seconds?: number } }
 export interface AgentConfigInfo { agent: AgentKey; current: { version: number; config: AgentConfigBody; set_by?: string; approved_by?: string | null; reason?: string; set_utc?: string };
   skills: { id: string; name: string; description: string }[]; max_limits: { max_tool_calls: number; max_seconds: number }; wake_options: Record<string, string>;
@@ -575,7 +575,13 @@ export interface AgentCriterion { id: string; text: string; target: string; meas
 export interface AgentVersion { id: number; agent_key: AgentKey; version: string; model: string; prompt_sha256: string; tools_sha256: string; schema_sha256: string;
   card_sha256: string; limits: Record<string, number | string>; status: "candidate" | "approved" | "retired"; approved_by: string | null; approved_utc: string | null;
   created_utc: string; scorecard: { evaluated_utc?: string; criteria?: AgentCriterion[]; summary?: Record<string, unknown> }; gate: AgentGate }
-export interface AgentInfo { key: AgentKey; label: string; description: string; port: number; suspended: boolean; suspended_by: string | null; suspend_reason: string | null;
+export interface AgentSpecInfo { rev: number; authored_by: string; ai_drafted: boolean; approved_by: string | null; created_utc: string; released_rev: number | null }
+export interface AgentSpec { agent_key: string; rev: number; label: string; description: string; prompt: string; tools: string[]; limits: { max_tool_calls: number; max_seconds: number };
+  extra: { practice?: string[]; pass_mark?: number }; authored_by: string; ai_drafted: boolean; approved_by: string | null; request_id: number | null; reason: string; created_utc: string }
+export interface SpecBody { label: string; description: string; prompt: string; tools: string[]; limits: { max_tool_calls: number; max_seconds: number }; reason: string;
+  practice?: string[]; pass_mark?: number }
+export interface AgentInfo { key: AgentKey; label: string; description: string; port: number | null; kind: "built_in" | "template"; ask_permission: string | null;
+  created_by: string | null; spec: AgentSpecInfo | null; suspended: boolean; suspended_by: string | null; suspend_reason: string | null;
   suspended_utc: string | null; versions: AgentVersion[]; approved: AgentVersion | null; tools: { tool_name: string; effect: string; description: string }[];
   stats: { runs: number; passed: number; checks_failed: number; failed: number; tokens: number }; config: (AgentConfigBody & { version: number }) | null;
   trust?: AgentTrust;
@@ -591,7 +597,8 @@ export interface AgentCards {
   agent: string; live: boolean; error: string | null; url: string; card: A2ACard; card_sha256: string;
   signature: { present: boolean; valid: boolean; error: string | null; alg: string | null; kid: string | null };
   released: { version: string; matches: boolean } | null; newest: { version: string; matches: boolean } | null;
-  governance_card: string | null; prompt: string | null;
+  governance_card: string | null; prompt: string | null; governance_card_ai_drafted: boolean;
+  definition: { rev: number; authored_by: string; ai_drafted: boolean; approved_by: string | null; created_utc: string; reason: string } | null;
 }
 export interface AgentRegistry { agents: AgentInfo[]; enabled: boolean; tokens_today: number; token_cap: number; trace_ui: string | null }
 export interface AgentChecks { passed?: boolean; errors?: string[]; numbers?: number; claims_total?: number; claims_verified?: number; privacy_errors?: number;
@@ -616,6 +623,12 @@ export interface AgentMonitoring { window: number; runs: number; checks_failed: 
 export const agents = {
   registry: () => fetch("/api/agents").then(json<AgentRegistry>),
   cards: (key: string) => fetch(`/api/agents/${key}/card`).then(json<AgentCards>),
+  specs: (key: string) => fetch(`/api/agents/${key}/specs`).then(json<AgentSpec[]>),
+  studioTools: () => fetch("/api/agents/studio/tools").then(json<{ name: string; description: string }[]>),
+  proposeSpec: (key: string, body: SpecBody) => send("POST", `/api/agents/${key}/spec`, body).then(json<{ status: string; id: number }>),
+  newAgent: (body: SpecBody & { key: string; ask_permission: string }) => send("POST", "/api/agents/new", body).then(json<{ status: string; id: number }>),
+  evaluate: (key: string) => send("POST", `/api/agents/${key}/evaluate`, {}).then(json<{ version: string; runs: number[]; questions: number; pass_mark: number }>),
+  ask: (key: string, question: string) => send("POST", `/api/agents/${key}/ask`, { question }).then(json<{ id: number }>),
   runs: (agent?: string) => fetch(`/api/agents/runs${agent ? `?agent=${agent}` : ""}`).then(json<AgentRunRow[]>),
   run: (id: number) => fetch(`/api/agents/runs/${id}`).then(json<AgentRun>),
   draftReport: (assessment_id: string) => send("POST", "/api/agents/report-drafts", { assessment_id }).then(json<{ id: number }>),
