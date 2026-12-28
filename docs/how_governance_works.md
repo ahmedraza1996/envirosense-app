@@ -594,11 +594,27 @@ Every one of these only records, reminds, proposes or enforces a rule people app
 
 ## 9. What is true on the VM today
 
+As of 29 December 2026.
+
 * **Risk register:** all 20 risks are from the initial assessment. 9 proposals from the risk identifier are waiting for a risk owner
   (2 new risks, 4 new causes, 2 re-scores, 1 not a risk). Accepting some during a demo shows route 3 filling the register.
-* **Compliance:** 47 of 66 controls met, 7 partly met, 11 not met, 1 not measured. G1, D2 and D3 fail because their documents still contain
-  placeholders such as "[to be named]" and "[to confirm]".
-* **Agents:** all six released; the incident investigator under a written exception for supervised use.
-* **Monitoring page:** it failed with a server error because the circuit breaker had a missing import. The fix is committed (`8549ff2`)
-  but not yet deployed. Once deployed, the breaker will suspend the incident investigator at once (4 of its last 5 drafts failed the
-  checks), and two administrators will need to resume it.
+* **Compliance:** 55 of 66 controls met, 4 partly met, 6 not met, 1 not measured. EU AI Act 79%, NIST AI RMF 60%, ISO/IEC 42001 83%,
+  OECD 70%, data governance 75%, Pakistan's legal setting 67%.
+* **Agents:** all six released. The incident investigator is **suspended by its circuit breaker** (4 of its last 5 drafts failed the checks);
+  two administrators must resume it on the Agents page before new incidents get an automatic investigation again.
+
+What is still open, and why:
+
+| Control | Why it is not met | What closes it |
+|---|---|---|
+| T4, V2, V3 | No seed repeats and no event-held-out result yet; V2 also misses AC-4a (calibration error above 0.05) | Seed runs 1 and 2 and the fold-0 run are training on the VM (about a day); their results are then written next to the approved run. AC-4a needs a better-calibrated model |
+| I5 | The 90-day retention change (request #10) waits for an independent co-signature, because the approving administrator has been approving within seconds | The national auditor co-signs on Approvals, then nda.admin approves |
+| H4, N4 | The 3-monthly oversight test and the 6-monthly incident drill have never been run | People run them (`governance/oversight_test_protocol.md`, `incident_procedure.md`) and record the result |
+| F6 | Administrators and officers have not set up two-step sign-in | Each person sets it up with their own authenticator app |
+| F7 | The demo accounts with the published password are on | Intended for the demo; set `ENVIROSENSE_DEMO_ACCOUNTS=0` for real use |
+| M1, AI7 | Not enough real use yet (1 of 30 decided alerts; 3 of 10 decisions on agent drafts) | Real use |
+| AI2 | Runs 134, 136 and 139 had refusal steps written after they ended (a fault fixed on 28 December) | They leave the 50-run window as new runs are made |
+
+Fixed on 28 December 2026: the Monitoring page error (circuit-breaker import); delegated runs hashed with a decimal run id; the tool server
+writing into ended runs; open placeholders in the intended-use, roles, datasheet and model-card documents; the approved run's split hash and
+saved model card; source and licence of 16 early xBD test uploads; the quarterly access review of all 8 accounts.
