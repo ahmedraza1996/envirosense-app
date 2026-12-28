@@ -712,7 +712,11 @@ def _outcome(r: dict, n: dict) -> tuple:
     if d:
         who = r.get("decided_by") or (d.get("decided_by") if isinstance(d, dict) else "")
         word = d if isinstance(d, str) else d.get("decision")
-        return {"accepted": f"Accepted by {who}", "edited": f"Edited and accepted by {who}", "rejected": f"Rejected by {who}"}.get(word, word), "Nothing"
+        after = {"report_drafter": "Nothing for the agent: the accepted report was issued as an export",
+                 "incident_investigator": "Nothing for the agent: the incident manager still assesses and closes the incident",
+                 "audit_assistant": "Nothing for the agent: the signed audit is the record of control G8"}
+        nxt = "Nothing for the agent: the draft was not used" if word == "rejected" else after.get(r["agent_key"], "Nothing for the agent")
+        return {"accepted": f"Accepted by {who}", "edited": f"Edited and accepted by {who}", "rejected": f"Rejected by {who}"}.get(word, word), nxt
     return "Draft ready: it passed its checks", NEXT.get(k, "A person decides")
 
 
