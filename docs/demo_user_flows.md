@@ -179,6 +179,18 @@ Needs the report drafter released first (Flow 6.3 and 7.1).
 
 **Governance shown:** the system watches its own use after release, including over-trusting reviewers (M1, M2, H3).
 
+### Flow 3.8: After confirming: the responders, their answer, and escalation
+
+1. Confirm a proposed alert (Flow 3.1). The unit's responders (Records → Emails, distribution list "responders") get an email with the place, coordinates, a map link, the damage, what is nearby, the time to acknowledge by, and a **report back** link. Responders need no account.
+2. **Dispatch** (left menu) shows the alert as **Waiting for acknowledgement**.
+3. Open the link from the email (on a demo, from the outbox file in `runs/outbox/`): a one-page form with the before/after crop → enter a name such as "Rescue 1122 Korangi" → **Received**, later **Team sent**, then **Damage confirmed on the ground** or **Not as described on the ground** (a note is required). The officers get an in-app notice at each answer.
+4. Back on **Dispatch**: the status, the minutes to acknowledge, and the timeline (who said what, through the link or recorded by an officer). An answer given by phone: open the row → **Record**.
+5. Nobody answers: after 30 minutes (high) or 2 hours (medium) the scheduler sends it again to the responders one unit up and to the officers, at most twice. Still nobody: the sensor "Dispatched alerts nobody acknowledged" raises a risk signal.
+6. Retract the alert instead: the responders are told to stand down, and the link stops taking answers.
+7. On an event: **Situation report** → the report built from the records (every confirmed alert with its place and the responders' status) → **Issue to responders**. Without one in 24 hours, the officers are reminded.
+
+**Governance shown:** a decision reaches the people who act on it, and silence escalates; the link can only report, never approve, and only its hash is stored; field results are ground truth, giving the **Field precision** on Monitoring and feeding the false-alarm sensor; dispatches, their timelines and issued reports can't be changed or deleted.
+
 ---
 
 ## 4. `sindh.officer`: Approving officer, Sindh province

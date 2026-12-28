@@ -350,9 +350,11 @@ def on_review(aid: str, rec: dict, alert_id: str, status: str, user: dict, note:
                  f"Building damage was confirmed by {user['username']} after review by {proposed_by or 'an analyst'}.",
                  facts + ["", LIMITS_TEXT], "assessments", ref, people={"proposer": [proposed_by] if proposed_by else []},
                  exclude={user["username"]}, dedup=f"conf:{aid}:{alert_id}")
-        if r.get("email"):
-            audit.log("alert_notified", user["username"], aid, alert_id=alert_id, responders=r["email"], note="confirmed alert sent to responders")
+        from . import dispatch
+        dispatch.on_confirmed(aid, rec, alert_id, user, unit, proposed_by)      # the responders get it with a link to report back (api/dispatch.py)
     else:
+        from . import dispatch
+        dispatch.stand_down(aid, alert_id, user, note)
         emit("alert_retracted", sev, unit, f"Retracted: damage alert {alert_id} ({name})",
              f"Alert {alert_id}, confirmed earlier, was retracted by {user['username']}. Do not act on it.",
              facts + [f"Reason given: {note}"], "assessments", ref, exclude={user["username"]}, dedup=f"retr:{aid}:{alert_id}")
@@ -445,7 +447,7 @@ def run_once(actor: str = "system (scheduler)") -> dict:
         out["reminders"] = reminders()
         for name, fn in (("assigned", _assign_unassigned), ("risk_proposals", _risk_proposals), ("idle_accounts", _idle_accounts),
                          ("retention", _retention), ("compliance_history", _compliance_history),
-                         ("corrective_actions", _corrective_actions)):
+                         ("corrective_actions", _corrective_actions), ("dispatch", _dispatch_escalate), ("event_reports", _event_reports)):
             try:
                 out[name] = fn()
             except Exception as e:  # noqa: BLE001  one failed step does not stop the others
@@ -453,6 +455,16 @@ def run_once(actor: str = "system (scheduler)") -> dict:
         out["delivery"] = deliver()
     _state.update(last_run_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), last_result=out)
     return out
+
+
+def _dispatch_escalate() -> dict:
+    from . import dispatch
+    return dispatch.escalate()
+
+
+def _event_reports() -> int:
+    from . import dispatch
+    return dispatch.report_reminders()
 
 
 def _assign_unassigned() -> list:

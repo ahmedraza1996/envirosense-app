@@ -93,9 +93,10 @@ def test_a_confirmed_alert_goes_to_the_responders_and_the_proposer_learns_of_it(
     officer = auth.public_user("test_officer", auth.get_user("test_officer"))
     notify.on_review("scene_x", rec, "AL-1", "confirmed", officer, "checked", "an_analyst")
     got = _sent("alert_confirmed")
-    assert [m["recipient_email"] for m in got if m["channel"] == "email"] == ["field@example.org"]
     assert [m["recipient_username"] for m in got if m["channel"] == "inbox"] == ["an_analyst"]
-    assert notify.LIMITS_TEXT in got[0]["body"] and "24.86000, 67.01000" in got[0]["body"]
+    sent = _sent("alert_dispatched")                     # the responders get it as a dispatch, with a link to report back (api/dispatch.py)
+    assert [m["recipient_email"] for m in sent if m["channel"] == "email"] == ["field@example.org"]
+    assert notify.LIMITS_TEXT in sent[0]["body"] and "24.86000, 67.01000" in sent[0]["body"] and "?field=" in sent[0]["body"]
 
 
 def test_an_approval_request_tells_the_other_administrator_not_the_requester():

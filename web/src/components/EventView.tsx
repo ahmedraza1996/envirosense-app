@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Globe2, Plus, Upload as UploadIcon } from "lucide-react";
-import { api, can, DISASTER_TYPES, EventDetail, EventSample, EventSummary, NewEvent, titleCase, Upload, User } from "../api";
+import { ArrowLeft, FileText, Globe2, Plus, Upload as UploadIcon } from "lucide-react";
+import { api, can, DISASTER_TYPES, EventDetail, EventReport, EventSample, EventSummary, NewEvent, titleCase, Upload, User } from "../api";
 import { Badge, Button, Card, Empty, Field, IconButton, Modal, Notice, PageHeader, when } from "../ui";
 import { StatusBadge } from "./AssessmentList";
 
@@ -45,9 +45,27 @@ function EventList({ events, onOpen, onNew, canCreate }: { events: EventSummary[
   );
 }
 
-function EventPage({ id, onBack, onOpenPair, onAdd, canAdd, refreshKey, onChanged }: {
-  id: string; onBack: () => void; onOpenPair: (uploadId: string) => void; onAdd: () => void; canAdd: boolean; refreshKey: number; onChanged: () => void;
+function ReportDialog({ id, canIssue, onClose }: { id: string; canIssue: boolean; onClose: () => void }) {
+  const [r, setR] = useState<EventReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.eventReport(id).then(setR).catch((e) => setError(String(e))); }, [id]);
+  const issue = () => { setBusy(true); api.issueEventReport(id).then(setR).catch((e) => setError(String(e).replace(/^Error: /, ""))).finally(() => setBusy(false)); };
+  return (
+    <Modal open title="Situation report" subtitle={r?.last_issued ? `Last issued ${r.last_issued.at} UTC by ${r.last_issued.issued_by}` : "Not issued yet"} onClose={onClose} width={720}
+      footer={<><Button onClick={onClose}>Close</Button>{canIssue && <Button variant="primary" disabled={!r || busy || r.issued !== undefined} onClick={issue}>{r?.issued !== undefined ? "Issued" : busy ? "Issuing…" : "Issue to responders"}</Button>}</>}>
+      {r?.issued !== undefined && <Notice tone="success">Issued to the responders ({r.emails ?? 0} {r.emails === 1 ? "email" : "emails"}); a copy is kept with its hash.</Notice>}
+      {!r ? <p className="empty-note">{error ?? "Building the report…"}</p> : <pre className="report-text">{r.body}</pre>}
+      {!canIssue && <p className="subtle">An approving officer issues the report.</p>}
+      {error && r && <Notice tone="error">{error}</Notice>}
+    </Modal>
+  );
+}
+
+function EventPage({ id, onBack, onOpenPair, onAdd, canAdd, canIssue, refreshKey, onChanged }: {
+  id: string; onBack: () => void; onOpenPair: (uploadId: string) => void; onAdd: () => void; canAdd: boolean; canIssue: boolean; refreshKey: number; onChanged: () => void;
 }) {
+  const [report, setReport] = useState(false);
   const [ev, setEv] = useState<EventDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = () => api.event(id).then((d) => { setEv(d); setError(null); }).catch((e) => setError(String(e)));
@@ -68,6 +86,7 @@ function EventPage({ id, onBack, onOpenPair, onAdd, canAdd, refreshKey, onChange
           <h1>{ev.name}</h1>
           <p>{titleCase(ev.disaster_type)}{ev.event_date ? ` · ${ev.event_date}` : ""}{ev.place ? ` · ${ev.place}` : ""} · created by {ev.created_by}, {when(ev.created_utc)}</p>
         </div>
+        <Button icon={FileText} onClick={() => setReport(true)}>Situation report</Button>
         {canAdd && <Button variant="primary" icon={UploadIcon} onClick={onAdd}>Add image pairs</Button>}
       </div>
       <div className="kpis">
@@ -101,6 +120,7 @@ function EventPage({ id, onBack, onOpenPair, onAdd, canAdd, refreshKey, onChange
           </div>
         )}
       </Card>
+      {report && <ReportDialog id={ev.id} canIssue={canIssue} onClose={() => setReport(false)} />}
     </div>
   );
 }
@@ -200,7 +220,7 @@ export default function EventsPage({ user, eventId, onEvent, onOpenPair, onUploa
               </Notice>
             </div>
           )}
-          <EventPage id={eventId} onBack={() => onEvent(null)} onOpenPair={onOpenPair} onAdd={() => setDialog("add")} canAdd={canCreate && current?.unit === user.unit}
+          <EventPage id={eventId} onBack={() => onEvent(null)} onOpenPair={onOpenPair} onAdd={() => setDialog("add")} canAdd={canCreate && current?.unit === user.unit} canIssue={can(user, "export")}
             refreshKey={tick} onChanged={onUploadsChanged} />
         </>
       ) : (

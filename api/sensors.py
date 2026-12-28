@@ -265,12 +265,33 @@ def _actions_overdue(p: dict, ctx: dict) -> dict:
             "text": f"{len(late)} corrective action(s) past their due date" + (f": {', '.join(r['control_id'] for r in late)}" if late else "")}
 
 
+def _field_false_alarms(p: dict, ctx: dict) -> dict:
+    from . import dispatch
+    fp = dispatch.field_precision(int(p.get("window") or 20))
+    if not fp["results"]:
+        return {"value": None, "n": 0, "evidence": {}, "text": "no field results from responders yet"}
+    share = fp["not_as_described"] / fp["results"]
+    return {"value": share, "n": fp["results"], "evidence": fp,
+            "text": f"{fp['not_as_described']} of the latest {fp['results']} field results were not as described ({share:.0%})"}
+
+
+def _dispatches_unacknowledged(p: dict, ctx: dict) -> dict:
+    from . import dispatch
+    ds = dispatch.unacknowledged()
+    return {"value": float(len(ds)), "n": 1, "evidence": {"dispatches": [{"id": d["id"], "name": d["name"], "alert": d["alert_id"]} for d in ds]},
+            "text": f"{len(ds)} dispatched alert(s) escalated as far as they go and still not acknowledged" + (f": {', '.join(d['name'] for d in ds[:5])}" if ds else "")}
+
+
 MEASURES: dict[str, Measure] = {
     "controls_stopped_met": Measure("Controls that stopped being met", "audit", "count", "Compliance controls met in the last daily snapshot and not "
                                     "met now", _controls_stopped_met),
     "corrective_actions_overdue": Measure("Corrective actions overdue", "audit", "count", "Open corrective actions past their due date", _actions_overdue),
     "live_precision": Measure("Live precision", "prediction", "share", "Share of the most recently decided alerts that people confirmed (a retracted alert "
                               "counts as wrong); per hazard type and model", _live_precision, ("hazard", "model"), window=True, incident_kind="model_quality"),
+    "field_false_alarm_share": Measure("Confirmed alerts not found on the ground", "alerts", "share", "Share of the latest field results where "
+                                       "responders found the damage not as described", _field_false_alarms, window=True, incident_kind="model_quality"),
+    "dispatches_unacknowledged": Measure("Dispatched alerts nobody acknowledged", "alerts", "count", "Confirmed alerts escalated as far as they go "
+                                         "and still not acknowledged by a responder", _dispatches_unacknowledged),
     "unusual_upload_share": Measure("Uploads unlike the training images", "image_intake", "share", "Share of uploads in the last 30 days flagged as unlike "
                                     "the training images, with the 30 days before as the previous period", _unusual_uploads, baseline=True,
                                     incident_kind="data_drift"),

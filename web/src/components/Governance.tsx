@@ -551,6 +551,8 @@ export function MonitoringView() {
           <div className="kpis">
             <Kpi label="Live precision" value={pct(d.live_precision.overall.precision)} tone={d.live_precision.below_floor ? "red" : d.live_precision.enough_data ? "green" : "neutral"}
               sub={d.live_precision.enough_data ? `floor ${pct(d.live_precision.floor)}, last ${d.live_precision.window} decided` : `${d.live_precision.overall.decided} of ${d.live_precision.window} decided alerts needed`} />
+            <Kpi label="Field precision" value={pct(d.field_precision.precision)} tone={d.field_precision.precision != null && d.field_precision.precision < 0.7 ? "red" : "neutral"}
+              sub={d.field_precision.results ? `${d.field_precision.confirmed_ground} of ${d.field_precision.results} confirmed on the ground` : "no field results from responders yet"} />
             <Kpi label="Abstained (30 days)" value={pct(d.abstention.rate)} sub={`${d.abstention.abstained} of ${d.abstention.total} assessments`} />
             <Kpi label="Unusual uploads (30 days)" value={pct(d.drift.last_30_days.share)} tone={d.drift.rising ? "red" : "neutral"}
               sub={`before: ${pct(d.drift.previous_30_days.share)}`} />

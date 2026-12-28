@@ -592,6 +592,29 @@ Every one of these only records, reminds, proposes or enforces a rule people app
 
 ---
 
+## 8a. After an alert is confirmed: dispatch
+
+```mermaid
+flowchart LR
+    C[Officer confirms<br/>an alert] --> D[Dispatch email to<br/>the unit's responders<br/>with a response link]
+    D --> R{Acknowledged<br/>in time?}
+    R -- yes --> F[Received / Team sent]
+    F --> G[Damage confirmed<br/>on the ground]
+    F --> N[Not as described]
+    R -- no --> E[Scheduler escalates:<br/>responders one unit up<br/>and the officers]
+    E --> R
+    E -- after the last level --> S1[Sensor: dispatches<br/>nobody acknowledged]
+    G --> P[Field precision<br/>on Monitoring]
+    N --> P
+    N --> S2[Sensor: false alarms]
+    X[Officer retracts] --> SD[Stand down:<br/>link stops working]
+```
+
+* **Who acts:** the officer confirms; the responders answer through the link (they have no account, the link only reports, and only its SHA-256 is stored); an officer can record an answer given by phone; the scheduler escalates.
+* **Settings, changed with a second administrator:** `dispatch_ack_minutes_high` (30), `dispatch_ack_minutes_medium` (120), `dispatch_max_escalations` (2), `dispatch_link_days` (7).
+* **Records:** `wf.dispatches`, `wf.dispatch_events` and `wf.event_reports` can't be deleted; what was sent and a final result can't be changed.
+* **An event's situation report** is built from the records and issued by an officer; the officers are reminded when an event with confirmed alerts has none from the last 24 hours.
+
 ## 9. What is true on the VM today
 
 As of 29 December 2026.

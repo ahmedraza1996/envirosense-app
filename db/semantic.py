@@ -54,6 +54,10 @@ LIMITS = {
     "risk_rescore_incidents": (3.0, 1.0, 50.0, "A higher likelihood is proposed for a risk linked to this many incidents in 90 days"),
     "risk_rescore_trips": (3.0, 1.0, 50.0, "A higher likelihood is proposed for a risk whose sensors tripped this many times in 30 days"),
     "upload_retention_days": (0.0, 0.0, 3650.0, "Uploaded imagery is deleted by the system this many days after upload (0: kept until the uploader deletes it)"),
+    "dispatch_ack_minutes_high": (30.0, 5.0, 1440.0, "A high-severity alert not acknowledged by the responders within this many minutes is escalated"),
+    "dispatch_ack_minutes_medium": (120.0, 10.0, 2880.0, "A medium-severity alert not acknowledged within this many minutes is escalated"),
+    "dispatch_max_escalations": (2.0, 0.0, 5.0, "How many times an unacknowledged alert is escalated, one unit up each time"),
+    "dispatch_link_days": (7.0, 1.0, 30.0, "Days the responders' response link keeps working"),
     "risk_quiet_days": (90.0, 30.0, 730.0, "A lower likelihood is proposed for a risk whose sensors have not tripped, and nobody changed, for this many days"),
 }
 DEFAULTS = {k: v[0] for k, v in LIMITS.items()}

@@ -5,6 +5,7 @@ see damage on the image and on the street map, raise area alerts, review and exp
 
 - **Uploads:** GeoTIFF or PNG/JPEG with corner coordinates, before image uploaded or found in an archive, learned registration
   (shift, rotation, zoom), images up to 8192 px a side processed in blocks, rename/delete.
+- **Dispatch:** a confirmed alert is emailed to the unit's responders with the place, a map link, what is nearby and a response link (no account needed: Received, Team sent, Damage confirmed on the ground, Not as described); unacknowledged alerts escalate one unit up; field results give the field precision; an officer issues an event's situation report.
 - **Alerts:** area alerts from severely damaged roof, analyst review (confirm / needs information / dismiss, notes), GeoJSON and CSV export,
   situation report, facilities and roads from OpenStreetMap around each alert.
 - **Maps:** image view and street-map view with outlines on pixel edges, north-up images for rotated grids, image opacity slider.

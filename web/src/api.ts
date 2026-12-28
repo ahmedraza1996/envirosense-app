@@ -98,6 +98,21 @@ export interface Context {
   facilities: Facility[]; alerts: Record<string, AlertContext>;
 }
 
+/** Dispatch: a confirmed alert sent to the responders, and what they reported back (api/dispatch.py). */
+export type DispatchStatus = "sent" | "received" | "team_sent" | "confirmed_ground" | "not_as_described" | "stood_down";
+export interface Dispatch {
+  id: number; assessment_id: string; alert_id: string; unit_id: string; event_id: string | null; severity: "high" | "medium"; name: string;
+  lat: number | null; lon: number | null; sent_by: string; status: DispatchStatus; level: number; sent_utc: string; due_utc: string;
+  acknowledged_utc: string | null; ack_minutes: number | null; overdue: boolean; facts: { severe?: number; structures?: number; event?: string | null };
+}
+export interface DispatchDetail extends Dispatch { timeline: { at: string; actor: string; via: "link" | "app" | "system"; action: string; note: string }[]; lines: string[] }
+export interface DispatchBoard { dispatches: Dispatch[]; counts: Record<string, number>; field: FieldPrecision }
+export interface FieldView {
+  name: string; alert_id: string; severity: string; lat: number | null; lon: number | null; status: DispatchStatus; facts: string[]; due: string; sent: string;
+  open: boolean; expired: boolean; responses: Record<string, string>; timeline: { at: string; what: string; note: string }[]; limits: string; crops: boolean;
+}
+export interface EventReport { event: string; name: string; body: string; confirmed: number; last_issued: { issued_by: string; at: string } | null; issued?: number; emails?: number }
+
 /** An event: a disaster an analyst recorded, and the image pairs uploaded for it (api/events.py). */
 export interface EventAlerts { alerts: number; high: number; medium: number; pending: number; proposed: number; confirmed: number; dismissed: number; needs_info: number; retracted: number }
 export interface EventSummary {
@@ -223,6 +238,16 @@ export const api = {
   confirmAlignment: (id: string) => fetch(`/api/uploads/${id}/alignment/confirm`, { method: "POST" }).then(json<Upload>),
   events: () => fetch("/api/events").then(json<EventSummary[]>),
   event: (id: string) => fetch(`/api/events/${id}`).then(json<EventDetail>),
+  eventReport: (id: string) => fetch(`/api/events/${id}/report`).then(json<EventReport>),
+  issueEventReport: (id: string) => fetch(`/api/events/${id}/report`, { method: "POST" }).then(json<EventReport>),
+  dispatchBoard: () => fetch("/api/dispatch").then(json<DispatchBoard>),
+  dispatch: (id: number) => fetch(`/api/dispatch/${id}`).then(json<DispatchDetail>),
+  dispatchUpdate: (id: number, action: string, note: string) =>
+    fetch(`/api/dispatch/${id}/update`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, note }) }).then(json<DispatchDetail>),
+  field: (token: string) => fetch(`/api/field/${encodeURIComponent(token)}`, { credentials: "omit" }).then(json<FieldView>),
+  fieldRespond: (token: string, action: string, note: string, who: string) =>
+    fetch(`/api/field/${encodeURIComponent(token)}`, { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, note, who }) }).then(json<FieldView>),
+  fieldCropUrl: (token: string, phase: "pre" | "post") => `/api/field/${encodeURIComponent(token)}/crop/${phase}`,
   eventSamples: () => fetch("/api/events/samples").then(json<EventSample[]>),
   createEvent: (e: NewEvent) => fetch("/api/events", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(e) }).then(json<EventDetail>),
   addEventPairs: (id: string, zip: File | null, sample?: string) => {
@@ -365,7 +390,9 @@ export interface Scorecard { model: string; criteria: Criterion[]; passed: numbe
 export interface RegistryModel { id: string; label: string; run: string; status: "approved" | "candidate" | "retired"; approved_by: string | null; approved_utc: string | null;
   checkpoint_sha256: string | null; test_score: number | null; hold_score: number | null; passed: number; failed: string[]; missing: string[]; gate_open: boolean; card_saved: boolean }
 export interface Precision { decided: number; confirmed: number; dismissed: number; retracted: number; precision: number | null }
+export interface FieldPrecision { results: number; confirmed_ground: number; not_as_described: number; precision: number | null; window: number }
 export interface Monitoring {
+  field_precision: FieldPrecision;
   live_precision: { window: number; floor: number; overall: Precision; by_model: Record<string, Precision>; by_hazard: Record<string, Precision>;
     dismissal_reasons: { note: string; reviewed_by: string; utc: string }[]; below_floor: boolean; enough_data: boolean };
   abstention: { days: number; total: number; abstained: number; rate: number | null; reasons: { reason: string; n: number }[] };

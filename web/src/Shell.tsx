@@ -10,10 +10,16 @@ import { Policies, RiskFrameworkView, Sensors, Signals, Triage } from "./compone
 import { Training } from "./components/Training";
 import { Workspace } from "./App";
 import { MyWork } from "./components/MyWork";
+import { DispatchBoardView, FieldPage } from "./components/Dispatch";
 
 /** Signed-out, first-sign-in and the one application frame for every role. The server decides what each role may do; this only
  *  chooses which sections to show. */
 export default function Shell() {
+  const field = new URLSearchParams(window.location.search).get("field");      // a responder's link from a dispatch email: no sign-in
+  return field ? <FieldPage token={field} /> : <SignedIn />;
+}
+
+function SignedIn() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [section, setSection] = useState<Section | null>(() => (new URLSearchParams(window.location.search).get("section") as Section | null));   // a link in an email opens its page
   const [visit, setVisit] = useState(0);            // a click on the current section (or its crumb) goes back to that section's start
@@ -56,6 +62,7 @@ export default function Shell() {
       {current === "thresholds" && <Thresholds me={user} />}
       {current === "monitoring" && <MonitoringView />}
       {current === "incidents" && <Incidents me={user} />}
+      {current === "dispatch" && <DispatchBoardView me={user} />}
       {current === "risks" && <RiskRegister me={user} />}
       {current === "triage" && <Triage me={user} />}
       {current === "signals" && <Signals me={user} />}

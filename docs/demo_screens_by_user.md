@@ -77,7 +77,7 @@ Uploads images, runs assessments, and proposes or dismisses alerts. Can't confir
 
 Everything an analyst does, plus confirms other people's proposals, retracts, exports and handles incidents. Sees every unit.
 
-**Menu:** Assessments · Events · Model check · Monitoring · Incidents · Agent runs
+**Menu:** Assessments · Events · Model check · Dispatch · Monitoring · Incidents · Agent runs
 
 ### My work
 
@@ -104,6 +104,11 @@ Everything an analyst does, plus confirms other people's proposals, retracts, ex
 - **You do:** pick a **Disaster** and a tile → see where the model is weak (for example flooding) before trusting its alerts of that kind.
 - **Governance:** the people who confirm alerts can see how often the model is right; weak spots are visible, not hidden. Analysts don't get this page: their job is reviewing real events.
 
+
+### Dispatch
+- **You see:** every confirmed alert sent to the responders: **Waiting for acknowledgement**, **Received**, **Team sent**, **Confirmed on the ground**, **Not as described**, **Stood down**; overdue ones in red with how often they were escalated; the median time to acknowledge and the **Field precision**.
+- **You do:** open a row → the timeline → **Record** what responders said by phone or radio. On an event: **Situation report** → **Issue to responders**.
+- **Governance:** a confirmed alert reaches the responders with a response link; silence escalates one unit up; a retraction stands them down; field results are ground truth for live accuracy; every dispatch and report is a permanent record.
 
 ### Oversight → Monitoring
 - **You see:** **Live precision**, **Abstained (30 days)**, unusual uploads, **Possible rubber stamps** (confirmations made too fast or without opening the evidence, per reviewer), open incidents.

@@ -631,6 +631,97 @@ async def post_event_pairs(eid: str, archive: UploadFile | None = File(None), sa
         raise HTTPException(409, str(e))
 
 
+@app.get("/api/events/{eid}/report")
+def get_event_report(eid: str):
+    """The event's situation report as it would be issued now, built from the records."""
+    from . import dispatch
+    try:
+        return dispatch.event_report(eid, auth.current())
+    except KeyError:
+        raise HTTPException(404, f"no event {eid}")
+
+
+@app.post("/api/events/{eid}/report")
+def post_event_report(eid: str):
+    """An officer issues the situation report to the event's responders (stored, hashed and logged)."""
+    from . import dispatch
+    try:
+        return dispatch.issue_event_report(eid, auth.current())
+    except KeyError:
+        raise HTTPException(404, f"no event {eid}")
+
+
+# ---- dispatch: confirmed alerts sent to the responders, and what they report back (api/dispatch.py) --------------
+
+class DispatchUpdate(BaseModel):
+    action: str
+    note: str = ""
+
+
+class FieldResponse(BaseModel):
+    action: str
+    note: str = ""
+    who: str = ""
+
+
+@app.get("/api/dispatch")
+def get_dispatch_board():
+    from . import dispatch
+    return dispatch.board(auth.current())
+
+
+@app.get("/api/dispatch/{did}")
+def get_dispatch(did: int):
+    from . import dispatch
+    try:
+        return dispatch.detail(did, auth.current())
+    except KeyError:
+        raise HTTPException(404, f"no dispatch {did}")
+
+
+@app.post("/api/dispatch/{did}/update")
+def post_dispatch_update(did: int, body: DispatchUpdate):
+    from . import dispatch
+    try:
+        return dispatch.officer_update(did, body.action, body.note, auth.current())
+    except KeyError:
+        raise HTTPException(404, f"no dispatch {did}")
+    except dispatch.DispatchError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/field/{token}")
+def get_field(token: str):
+    """The responders' page behind the link in a dispatch email (no sign-in; the token is the key and only its hash is stored)."""
+    from . import dispatch
+    try:
+        return dispatch.field_view(token)
+    except KeyError:
+        raise HTTPException(404, "this link is not valid")
+
+
+@app.post("/api/field/{token}")
+def post_field(token: str, body: FieldResponse):
+    from . import dispatch
+    try:
+        return dispatch.field_respond(token, body.action, body.note, body.who)
+    except KeyError:
+        raise HTTPException(404, "this link is not valid")
+    except dispatch.DispatchError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/field/{token}/crop/{phase}")
+def get_field_crop(token: str, phase: str):
+    from . import dispatch
+    if phase not in ("pre", "post"):
+        raise HTTPException(400, "phase must be pre or post")
+    try:
+        return Response(dispatch.field_crop(token, phase), media_type="image/png", headers={"Cache-Control": "no-store"})
+    except (KeyError, StopIteration, FileNotFoundError):
+        raise HTTPException(404, "no evidence image")
+
+
 @app.post("/api/assess")
 def run_assessment(req: AssessRequest):
     known_scene(req.pair_id)

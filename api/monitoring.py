@@ -108,7 +108,8 @@ def agents() -> dict:
 def summary() -> dict:
     with tx() as c:
         approvals = one(c, "SELECT count(*) AS n FROM wf.approval_requests WHERE state = 'pending'")["n"]
-    return {"live_precision": live_precision(), "abstention": abstention(), "drift": drift(), "review_behaviour": review_behaviour(),
+    from . import dispatch
+    return {"field_precision": dispatch.field_precision(), "live_precision": live_precision(), "abstention": abstention(), "drift": drift(), "review_behaviour": review_behaviour(),
             "agents": agents(), "incidents": incident_register.counts(), "pending_approvals": approvals, "checks": statuses(),
             "scheduler": _scheduler()}
 

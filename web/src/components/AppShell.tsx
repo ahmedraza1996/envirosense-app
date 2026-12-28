@@ -1,7 +1,7 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import {
   Activity, AlertOctagon, BadgeCheck, Bot, ClipboardCheck, ClipboardList, Cpu, Database, FlaskConical, Gauge, Globe2, Layers, LucideIcon, Mail, Network, Radar, ScrollText, Shapes,
-  ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, UserCheck, Users as UsersIcon, ListChecks, Inbox,
+  ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, UserCheck, Users as UsersIcon, ListChecks, Inbox, Siren,
 } from "lucide-react";
 import { accounts, can, User } from "../api";
 import { AccountChip } from "./Account";
@@ -11,7 +11,7 @@ import { NotificationBell } from "./Notifications";
  *  the server still decides what each request may do. */
 
 export type Section = "home" | "assessments" | "events" | "benchmark" | "compliance" | "registry" | "thresholds" | "monitoring" | "incidents" | "risks" | "training" | "triage" | "signals" | "policies" | "sensors" | "framework" | "data"
-  | "decisions" | "approvals" | "notifications" | "audit" | "agents" | "agent-runs" | "users" | "units" | "roles" | "access";
+  | "decisions" | "approvals" | "notifications" | "audit" | "agents" | "agent-runs" | "users" | "units" | "roles" | "access" | "dispatch";
 
 interface NavItem { id: Section; label: string; icon: LucideIcon; group: string; show: (u: User) => boolean; full?: boolean }
 
@@ -27,6 +27,7 @@ export const NAV: NavItem[] = [
   { id: "training", label: "Training", icon: FlaskConical, group: "Governance", show: oversee },
   { id: "thresholds", label: "Settings", icon: SlidersHorizontal, group: "Governance", show: oversee },
   { id: "monitoring", label: "Monitoring", icon: Activity, group: "Governance", show: (u) => oversee(u) || can(u, "approve") },
+  { id: "dispatch", label: "Dispatch", icon: Siren, group: "Damage assessment", show: (u) => can(u, "approve") },
   { id: "incidents", label: "Incidents", icon: ShieldAlert, group: "Governance", show: () => true },
   { id: "data", label: "Data register", icon: Database, group: "Governance", show: (u) => can(u, "audit") },
   { id: "decisions", label: "Decision log", icon: ClipboardList, group: "Governance", show: (u) => can(u, "audit") },
@@ -57,6 +58,7 @@ export const HUBS: Hub[] = [
   { id: "assessments", label: "Assessments", icon: Layers, group: "Work", tabs: [["assessments", "Assessments"]] },
   { id: "events", label: "Events", icon: Globe2, group: "Work", tabs: [["events", "Events"]] },
   { id: "benchmark", label: "Model check", icon: FlaskConical, group: "Work", tabs: [["benchmark", "Model check"]] },
+  { id: "dispatch", label: "Dispatch", icon: Siren, group: "Work", tabs: [["dispatch", "Dispatch"]] },
   { id: "incidents", label: "Incidents", icon: ShieldAlert, group: "Work", tabs: [["incidents", "Incidents"]] },
   { id: "oversight", label: "Oversight", icon: ShieldCheck, group: "Governance", tabs: [["compliance", "Compliance"], ["monitoring", "Monitoring"], ["thresholds", "Settings"]] },
   { id: "risk", label: "Risk", icon: AlertOctagon, group: "Governance", tabs: [["risks", "Register"], ["triage", "To decide"], ["signals", "Signals"], ["policies", "Policies"], ["sensors", "Sensors"], ["framework", "Framework"]] },
