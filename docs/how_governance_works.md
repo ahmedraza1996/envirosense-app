@@ -406,8 +406,8 @@ The person who files a request can never approve it; the database enforces this.
 flowchart TB
     REQ[Person A files a request<br/>with a reason] --> POL1{Policies at filing}
     POL1 -->|block| STOP[Refused, with the risks behind it]
-    POL1 -->|warn| W[Goes ahead; the warning travels with it]
-    POL1 -->|notify| N[Goes ahead; permission holders are told]
+    POL1 -->|warn| W[Goes ahead, the warning travels with it]
+    POL1 -->|notify| N[Goes ahead, permission holders are told]
     POL1 -->|cosign| CS[Needs an independent co-signature first]
     W --> WAIT
     N --> WAIT
@@ -487,11 +487,11 @@ sequenceDiagram
 
     AN->>APP: Report incident: outline covers an empty parking lot
     APP->>ROTA: assign
-    ROTA->>OF: assigned; risk R02 suggested
+    ROTA->>OF: assigned, risk R02 suggested
     APP->>GW: new incident (wake rule on_incident)
     GW->>II: investigate incident 4 (run 131)
     II->>II: reads incident, monitoring, reviews, thresholds, decisions, audit log (33 tool calls)
-    II->>GW: draft 1 refused by the checks; draft 2 passes (11 of 11 numbers)
+    II->>GW: draft 1 refused by the checks, draft 2 passes (11 of 11 numbers)
     GW->>OF: AI investigation box: timeline, likely causes, recommended action
     OF->>APP: accept the draft as a note
     OF->>APP: writes the cause and the fix (alert retracted and proposed again)
@@ -550,7 +550,7 @@ flowchart TB
     AGENT --> DRAFT[Draft]
     DRAFT --> G4{Claim checker:<br/>every number traced to a tool record?<br/>schema and allowed values?}
     G4 -->|refused, first time| FIX[Asked once to fix it] --> G4
-    G4 -->|refused twice| FAIL[Run fails; nothing is shown or used]
+    G4 -->|refused twice| FAIL[Run fails, nothing is shown or used]
     G4 -->|passes| HOLD[Draft shown to the person,<br/>labelled AI-drafted]
     HOLD --> HUM{Person}
     HUM -->|accept| USE[Report issued, note added,<br/>proposal filed or audit signed]
@@ -674,7 +674,7 @@ sequenceDiagram
     GW->>GW: claim check (run 133: 29 of 35 numbers, refused)
     AU->>GW: start again (run 135: passed)
     AU->>GW: sign
-    GW->>GW: governance/records/internal_audit_...md; control G8 becomes met
+    GW->>GW: governance/records/internal_audit_...md, control G8 becomes met
 ```
 
 ---

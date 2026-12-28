@@ -55,38 +55,26 @@ accountability record, so a person must choose to start them.
 ## 3. The architecture
 
 ```mermaid
-flowchart LR
-    subgraph APP[EnviroSense application]
-        UI[Pages: Risk triage, Compliance,<br/>Incidents, Assessments, Agents]
-        SCH[Scheduler and event hooks]
-        GW[Agent gateway<br/>api/agent_gateway.py]
-        CHK[Claim checker<br/>api/agent_checks.py]
-        LED[(Ledger<br/>agt.runs, agt.steps)]
-        DB[(EnviroSense records)]
-    end
-    subgraph AG[Agent services, one port each]
-        A1[Risk identifier :8105]
-        A2[Risk assessor :8106]
-        A3[Compliance analyst :8107]
-        A4[Incident investigator :8102]
-        A5[Report drafter :8101]
-        A6[Audit assistant :8103]
-    end
-    TS[Tool server :8104<br/>read-only tools]
-    LLM[GPUStack models:<br/>the agent model and<br/>the guard model]
-
-    UI -- a person asks --> GW
-    SCH -- wake rule --> GW
-    GW -- task over A2A,<br/>signed run token --> AG
-    AG -- tool calls with the token --> TS
-    TS -- reads --> DB
-    TS -- every call recorded --> LED
-    AG -- model calls --> LLM
-    AG -- draft --> GW
-    GW --> CHK
-    CHK --> LED
-    GW -- checked draft --> UI
+flowchart TB
+    P["A person on a page,<br/>or a wake rule"] --> GW["Agent gateway<br/>decides if it may run<br/>and records everything"]
+    GW -->|"task over A2A<br/>with a signed run token"| AG["Agent service<br/>one of six, own port"]
+    AG -->|"model calls"| LLM["GPUStack<br/>agent model and guard model"]
+    AG -->|"read-only tool calls"| TS["Tool server"]
+    TS -->|"reads"| DB[("EnviroSense records")]
+    TS -->|"every call recorded"| LED[("Ledger")]
+    AG -->|"draft"| CHK["Claim checker<br/>in the gateway"]
+    CHK -->|"checked draft"| PER["The person decides"]
+    CHK -->|"result recorded"| LED
 ```
+
+The six agent services and the tool server each run on their own port:
+
+| Service | Port | | Service | Port |
+|---|---|---|---|---|
+| Report drafter | 8101 | | Risk identifier | 8105 |
+| Incident investigator | 8102 | | Risk assessor | 8106 |
+| Audit assistant | 8103 | | Compliance analyst | 8107 |
+| Tool server | 8104 | | | |
 
 * **The gateway is the only door.** The pages and the scheduler never call an agent directly; they go through the gateway, which decides
   whether the agent may run and records everything.
@@ -104,24 +92,23 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    T[Trigger: a person, a wake rule,<br/>or another agent over A2A] --> Q1
-    Q1{Step 1: May it run?<br/>approved version, switched on,<br/>not suspended, under its daily token cap,<br/>trust score at least 0.6 if starting by itself}
-    Q1 -->|no| R0[Refused, with the reason shown]
-    Q1 -->|yes| S2[Step 2: Open a run in the ledger;<br/>issue a signed run token Ed25519]
-    S2 --> S3[Step 3: Check the agent's signed card;<br/>send the task over A2A]
-    S3 --> S4[Step 4: The agent works:<br/>tool calls through the tool server,<br/>model calls to GPUStack]
-    S4 --> S5[Step 5: The agent returns a draft]
-    S5 --> Q2{Step 6: Claim check:<br/>every number matches a tool result?<br/>only ids it read? schema and allowed values?}
-    Q2 -->|refused, first time| FIX[Sent back once with the reasons] --> S5
-    Q2 -->|refused twice| FAIL[Run fails; nothing is shown or filed]
-    Q2 -->|passes| S7[Step 7: Draft shown, labelled AI-drafted]
-    S7 --> Q3{Step 8: A person decides}
-    Q3 -->|accept or edit| USE[It takes effect:<br/>proposal filed, note added,<br/>report issued, audit signed]
-    Q3 -->|reject, with a reason| NO[Nothing changes]
-    FAIL --> L[Step 9: Run closed: steps, tokens,<br/>SHA-256 over the steps, audit-log entry]
-    USE --> L
+    T["Trigger<br/>a person, a wake rule<br/>or another agent"] --> Q1{"May it run?"}
+    Q1 -->|"no"| R0["Refused,<br/>reason shown"]
+    Q1 -->|"yes"| S2["Open a run in the ledger<br/>and issue a run token"]
+    S2 --> S3["Send the task over A2A"]
+    S3 --> S4["The agent reads through its tools<br/>and calls its model"]
+    S4 --> S5["The agent returns a draft"]
+    S5 --> Q2{"Claim check<br/>passes?"}
+    Q2 -->|"no, first time"| FIX["Sent back once<br/>with the reasons"]
+    FIX --> S5
+    Q2 -->|"no, second time"| FAIL["Run fails,<br/>nothing shown"]
+    Q2 -->|"yes"| S7["Draft shown to the person"]
+    S7 --> Q3{"The person decides"}
+    Q3 -->|"accept or edit"| USE["It takes effect"]
+    Q3 -->|"reject"| NO["Nothing changes"]
+    USE --> L["Run closed and hashed,<br/>trust score updated"]
     NO --> L
-    L --> TR[Trust score and circuit breaker updated]
+    FAIL --> L
 ```
 
 In words:
@@ -165,23 +152,21 @@ administrator. A wake rule can only start a released, trusted agent; it never sk
 ```mermaid
 sequenceDiagram
     autonumber
-    participant W as Trigger (signals, change, Find risks)
+    participant T as Trigger
     participant GW as Gateway
     participant ID as Risk identifier
     participant AS as Risk assessor
-    participant TS as Tool server
     participant RO as Risk owner
-    W->>GW: start
-    GW->>ID: task (A2A, run token)
-    ID->>TS: signals, register, framework, sensors, the change
-    ID-->>GW: up to six drafts
-    loop each draft that is not "not a risk"
-        GW->>AS: score it (A2A, its own run)
-        AS->>TS: the evidence
-        AS-->>GW: likelihood, severity, reasons, links
+    T->>GW: new signals, an approved change, or Find risks
+    GW->>ID: task over A2A
+    ID->>ID: reads signals, register, framework and sensors
+    ID-->>GW: up to six draft proposals
+    loop every draft except not-a-risk
+        GW->>AS: score this draft
+        AS-->>GW: likelihood, severity and reasons
     end
-    GW->>GW: claim check (one retry)
-    GW->>RO: proposals on Risk → To decide
+    GW->>GW: claim check, one retry
+    GW->>RO: proposals on Risk, To decide
     RO-->>GW: accept or reject each
 ```
 
@@ -197,21 +182,17 @@ sequenceDiagram
 ### 6.2 Compliance analyst
 
 ```mermaid
-flowchart LR
-    T1[Approved change<br/>of a listed kind] --> CA
-    T2[A control stops<br/>being met] --> CA
-    T3[A compliance owner:<br/>map a framework clause] --> CA
-    CA[Compliance analyst] -->|review a change| F1[Controls and articles affected]
-    CA -->|explain a gap| F2[Why it fails and the next action]
-    CA -->|map a clause| F3[Controls that cover it,<br/>quoted word for word]
-    F1 --> CHK{Checks: only controls and articles it read;<br/>quotes really in the clause;<br/>never says a control is met}
-    F2 --> CHK
-    F3 --> CHK
-    CHK --> FIND[Analyst findings on Compliance]
-    FIND --> OWN{Compliance owner}
-    OWN -->|open action| ACT[Corrective action with owner and due date]
-    OWN -->|accept a mapping| CC[Rulebook change, approved by a second owner]
-    OWN -->|reject, with a reason| REJ[Nothing changes]
+flowchart TB
+    T1["Approved change"] --> CA["Compliance analyst"]
+    T2["A control stops<br/>being met"] --> CA
+    T3["An owner asks<br/>to map a clause"] --> CA
+    CA --> F["Draft findings<br/>affected controls, a gap and its next action,<br/>or a clause mapping"]
+    F --> CHK{"Checks pass?"}
+    CHK -->|"no"| X1["Nothing filed"]
+    CHK -->|"yes"| OWN{"Compliance owner"}
+    OWN -->|"open action"| ACT["Corrective action<br/>owner and due date"]
+    OWN -->|"accept mapping"| CC["Rulebook change,<br/>a second owner approves"]
+    OWN -->|"reject"| REJ["Nothing changes"]
 ```
 
 * It never decides whether a control is met: only the evidence does. A finding that claims a control is met is refused.
@@ -220,18 +201,16 @@ flowchart LR
 ### 6.3 Incident investigator
 
 ```mermaid
-flowchart LR
-    NEW[Every new incident] --> II[Incident investigator]
-    AUD[Audit assistant over A2A] --> II
-    II --> R[Reads: the incident, monitoring,<br/>reviews, thresholds, decisions, audit log]
-    R --> D[Draft: timeline, likely causes ranked,<br/>one recommended action from a fixed list]
-    D --> C{Claim check}
-    C -->|passes| BOX[AI investigation box<br/>on the incident]
-    C -->|fails twice| NONE[Nothing shown]
-    BOX --> M{Incident manager}
-    M -->|accept| NOTE[Added to the incident as a note]
-    M -->|reject| X[Nothing changes]
-    NOTE --> HUMAN[The manager, not the agent,<br/>records the cause and fix and closes]
+flowchart TB
+    NEW["A new incident"] --> II["Incident investigator"]
+    AUD["The audit assistant asks"] --> II
+    II --> D["Draft<br/>timeline, likely causes, one action"]
+    D --> C{"Claim check<br/>passes?"}
+    C -->|"no, twice"| NONE["Nothing shown"]
+    C -->|"yes"| M{"Incident manager"}
+    M -->|"accept"| NOTE["Added as a note"]
+    M -->|"reject"| X["Nothing changes"]
+    NOTE --> CL["The manager records the cause<br/>and the fix, and closes"]
 ```
 
 Why it runs by itself but does not close incidents: an investigation should start the moment something goes wrong, so it wakes on every new
@@ -241,14 +220,14 @@ incident. But a named person owns every cause and fix, people must be able to ov
 ### 6.4 Situation-report drafter
 
 ```mermaid
-flowchart LR
-    O[Officer presses Draft with AI<br/>on an assessment] --> RD[Report drafter]
-    RD --> R[Reads the stored results:<br/>alerts, coverage, model and its limits]
-    R --> D[Draft: summary, coverage,<br/>area alerts, model and limits]
-    D --> C{Every number checked}
-    C --> O2{Officer}
-    O2 -->|accept or edit| EXP[Issued as an export<br/>for responders]
-    O2 -->|reject| X[Nothing issued]
+flowchart TB
+    O["An officer presses<br/>Draft with AI"] --> RD["Report drafter"]
+    RD --> D["Draft<br/>summary, coverage, area alerts,<br/>model and its limits"]
+    D --> C{"Every number<br/>checked?"}
+    C -->|"no, twice"| X0["Nothing shown"]
+    C -->|"yes"| O2{"The officer"}
+    O2 -->|"accept or edit"| EXP["Issued as an export<br/>for responders"]
+    O2 -->|"reject"| X["Nothing issued"]
 ```
 
 The event-level situation report on the Events page is different: it is built from the records without an agent, and an officer issues it.
@@ -261,18 +240,16 @@ sequenceDiagram
     participant AU as Auditor
     participant GW as Gateway
     participant AA as Audit assistant
-    participant II as Incident investigator
-    participant TS as Tool server
+    participant II as Investigator
     AU->>GW: Prepare internal audit
-    GW->>AA: task, plus a delegated token for the investigator
-    AA->>TS: 20 random decisions, each traced to its evidence
-    AA->>II: how are incidents being handled? (A2A)
-    II-->>AA: its own checked answer (its own run)
-    AA-->>GW: the audit draft
+    GW->>AA: task, with a delegated token
+    AA->>AA: samples 20 decisions and their evidence
+    AA->>II: how are incidents being handled?
+    II-->>AA: its own checked answer
+    AA-->>GW: audit draft
     GW->>GW: claim check
-    GW->>AU: the draft
-    AU->>GW: sign, or reject
-    GW->>GW: signed: saved under governance/records; control G8 becomes met
+    GW->>AU: checked draft
+    AU->>GW: sign or reject
 ```
 
 On the VM, the first audit (run 133) was refused because 29 of its 35 numbers matched the records and 6 didn't; the auditor started it again
@@ -302,18 +279,15 @@ On the VM, the first audit (run 133) was refused because 29 of its 35 numbers ma
 ## 8. Releasing, changing and stopping an agent
 
 ```mermaid
-flowchart LR
-    CH[Prompt, tools, model<br/>or card changed] --> NV[New version:<br/>not released]
-    NV --> EV[Evaluation against the<br/>pass marks, real model]
-    EV --> RQ[An administrator files<br/>the release]
-    RQ --> AP{A second administrator}
-    AP -->|approve| LIVE[Released: may run live]
-    AP -->|refuse| NV
-    LIVE --> CB{Circuit breaker:<br/>too many failed drafts?}
-    CB -->|yes| SUS[Suspended by itself]
-    LIVE -->|an administrator| SUS
-    SUS --> RES{Two administrators resume}
-    RES --> LIVE
+flowchart TB
+    CH["Prompt, tools, model<br/>or card changed"] --> NV["New version,<br/>not released"]
+    NV --> EV["Evaluated against<br/>its pass marks"]
+    EV --> RQ["An administrator<br/>files the release"]
+    RQ --> AP{"A second<br/>administrator"}
+    AP -->|"refuse"| NV
+    AP -->|"approve"| LIVE["Released,<br/>may run live"]
+    LIVE -->|"too many failed drafts,<br/>or an administrator"| SUS["Suspended"]
+    SUS -->|"two administrators resume"| LIVE
 ```
 
 * **Add or change an agent:** write its card and prompt, give it tools from the tool server, set its pass marks, evaluate it, then release it
