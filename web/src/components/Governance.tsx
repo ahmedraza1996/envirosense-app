@@ -734,7 +734,7 @@ export function Incidents({ me }: { me: User }) {
               {sel.closed_by && <><dt>Closed by</dt><dd>{sel.closed_by}</dd></>}
             </dl>
             {sel.description && <p className="pre-line incident-desc">{sel.description}</p>}
-            <AiInvestigation inc={sel} />
+            <AiInvestigation inc={sel} canOpen={manage || can(me, "audit")} />
             {Object.keys(sel.links ?? {}).length > 0 && <p className="sub">Linked: {Object.entries(sel.links).map(([k, v]) => `${k} ${v}`).join(", ")}</p>}
             {manage && (
               <div className="btn-row">
@@ -784,7 +784,7 @@ export function Incidents({ me }: { me: User }) {
 
 /** What the incident investigator did on this incident: it starts by itself on every new incident, reads the records (read-only), builds a
  *  timeline, ranks the likely causes and recommends one action from a fixed list. Its draft is used only when the incident manager accepts it. */
-function AiInvestigation({ inc }: { inc: Incident }) {
+function AiInvestigation({ inc, canOpen }: { inc: Incident; canOpen: boolean }) {
   const latest = inc.ai?.runs?.[0];
   return (
     <div className="ai-box">
@@ -794,7 +794,7 @@ function AiInvestigation({ inc }: { inc: Incident }) {
           <div><strong>{latest.outcome}</strong>
             <div className="sub">Run {latest.id} · {latest.started_how.toLowerCase().startsWith("by ") ? `started ${latest.started_how.toLowerCase()}` : latest.started_how.toLowerCase()} · {when(latest.started_utc)}</div>
             <div className="sub"><strong>Next:</strong> {latest.next}</div></div>
-          <Button size="sm" onClick={() => openAgentRun(latest.id)}>Open the investigation</Button>
+          {canOpen && <Button size="sm" onClick={() => openAgentRun(latest.id)}>Open the investigation</Button>}
         </div>
       ) : inc.ai?.not_automatic ? (
         <p className="sub">The investigator did not start by itself: {inc.ai.not_automatic}.</p>
