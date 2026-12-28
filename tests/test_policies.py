@@ -215,3 +215,19 @@ def test_an_agent_tool_policy_closes_tools_that_read_peoples_decisions(risk):
     with pytest.raises(policies.PolicyBlocked, match="closed to agents"):
         policies.enforce_tool("audit_assistant", "review_behaviour", "agent.audit_assistant")
     assert policies.enforce_tool("audit_assistant", "list_controls", "agent.audit_assistant") == []     # other tools stay open
+
+
+def test_circuit_breaker_suspends_an_agent_whose_drafts_keep_failing():
+    """Monitoring's circuit breaker (monitoring._breaker) suspends an agent at once when too many of its recent drafts fail the checks."""
+    from app.api import agent_gateway, monitoring
+    agent_gateway.sync_version("report_drafter")
+    with dbe.engine("owner").begin() as conn:
+        vid = conn.execute(sa.text("SELECT max(id) FROM agt.agent_versions WHERE agent_key = 'report_drafter'")).scalar()
+        for i, state in enumerate(("checks_failed",) * 4 + ("completed",)):
+            conn.execute(sa.text("INSERT INTO agt.runs (task_id, context_id, agent_key, version_id, purpose, trigger, state, requested_by, finished_at) "
+                                 "VALUES (:t, :t, 'report_drafter', :v, 'use', 'person', :s, 'x', now())"), {"t": f"brk-{i}", "v": vid, "s": state})
+    assert "report_drafter" in monitoring._breaker("system (monitoring)")
+    with dbe.engine("owner").begin() as conn:
+        row = conn.execute(sa.text("SELECT suspended, suspend_reason FROM agt.agents WHERE key = 'report_drafter'")).one()
+    assert row.suspended and "4 of its last 5" in row.suspend_reason
+    assert monitoring._breaker("system (monitoring)") == []

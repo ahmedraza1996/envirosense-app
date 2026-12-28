@@ -12,7 +12,7 @@ whose action is "incident" (one open incident per problem); it runs on every sch
 compliance page. The functions here are how the measures are computed.
 """
 from ..db import semantic
-from ..db.engine import one, rows, tx
+from ..db.engine import one, rows, run, tx
 from . import audit, incident_register
 
 ACTOR = "system (monitoring)"
