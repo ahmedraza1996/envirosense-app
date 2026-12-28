@@ -107,7 +107,7 @@ def resume_agent(key: str, approver: str, c) -> dict:
         raise KeyError(key)
     if not a["suspended"]:
         raise ValueError(f"{key} is not suspended")
-    run(c, "UPDATE agt.agents SET suspended = false, suspended_by = NULL, suspended_at = NULL, suspend_reason = NULL WHERE key = :k", k=key)
+    run(c, "UPDATE agt.agents SET suspended = false, suspended_by = NULL, suspended_at = NULL, suspend_reason = NULL, resumed_at = now() WHERE key = :k", k=key)
     return {"agent": key, "resumed_by": approver}
 
 

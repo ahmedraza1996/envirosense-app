@@ -146,9 +146,10 @@ def _breaker(actor: str) -> list:
     from . import decisions, notify
     hit = []
     with tx() as c:
-        for a in rows(c, "SELECT key FROM agt.agents WHERE NOT suspended ORDER BY key"):
+        for a in rows(c, "SELECT key, resumed_at FROM agt.agents WHERE NOT suspended ORDER BY key"):
+            # only the drafts since the last resume: the ones that tripped the breaker were weighed already, by the people who resumed it
             rs = rows(c, "SELECT state FROM agt.runs WHERE agent_key = :k AND purpose = 'use' AND state IN ('completed', 'checks_failed') "
-                         "ORDER BY id DESC LIMIT :w", k=a["key"], w=window)
+                         "AND started_at > COALESCE(CAST(:since AS timestamptz), '-infinity') ORDER BY id DESC LIMIT :w", k=a["key"], since=a["resumed_at"], w=window)
             failed = sum(r["state"] == "checks_failed" for r in rs)
             if len(rs) >= 5 and failed / len(rs) > floor:
                 reason = f"{failed} of its last {len(rs)} drafts failed the checks (floor {floor:.0%})"

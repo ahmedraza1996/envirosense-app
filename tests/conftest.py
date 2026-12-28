@@ -116,7 +116,7 @@ def reset_database():
         c.exec_driver_sql("ALTER TABLE agt.agent_specs ENABLE TRIGGER USER")
         c.exec_driver_sql("DELETE FROM agt.agents WHERE kind = 'template'")
         c.exec_driver_sql("DELETE FROM iam.roles WHERE NOT builtin")
-        c.exec_driver_sql("UPDATE agt.agents SET suspended = false, suspended_by = NULL, suspended_at = NULL, suspend_reason = NULL")
+        c.exec_driver_sql("UPDATE agt.agents SET suspended = false, suspended_by = NULL, suspended_at = NULL, suspend_reason = NULL, resumed_at = NULL")
     semantic._threshold_cache.clear()
     auth.invalidate_roles()
     from app.api import agent_config, policies, risk_framework, sensors

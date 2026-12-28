@@ -231,3 +231,7 @@ def test_circuit_breaker_suspends_an_agent_whose_drafts_keep_failing():
         row = conn.execute(sa.text("SELECT suspended, suspend_reason FROM agt.agents WHERE key = 'report_drafter'")).one()
     assert row.suspended and "4 of its last 5" in row.suspend_reason
     assert monitoring._breaker("system (monitoring)") == []
+    with dbe.tx() as c:                                      # resumed (two administrators): judged again only on drafts made after the resume
+        dbe.run(c, "UPDATE agt.agents SET suspended = false, suspended_by = NULL, suspended_at = NULL, suspend_reason = NULL, resumed_at = now() "
+                   "WHERE key = 'report_drafter'")
+    assert "report_drafter" not in monitoring._breaker("system (monitoring)")
