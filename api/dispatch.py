@@ -76,7 +76,7 @@ def _facts(d: dict) -> list:
                  f"Map: https://www.openstreetmap.org/?mlat={d['lat']:.5f}&mlon={d['lon']:.5f}#map=17/{d['lat']:.5f}/{d['lon']:.5f}"]
     return [f"Area: {d['name']}" + (f" (event: {f['event']})" if f.get("event") else ""),
             f"Severity: {d['severity']}; severely damaged roof about {f.get('severe_m2', 0):,.0f} m2 across {f.get('severe', 0)} of {f.get('structures', 0)} structures",
-            *where, *f.get("nearby", []),
+            *where, *(f.get("nearby") or _nearby(d["assessment_id"], d["alert_id"])),
             f"Confirmed by {d['sent_by']} after review by {f.get('proposed_by') or 'an analyst'}"]
 
 
@@ -106,6 +106,12 @@ def _send(aid, rec, alert_id, user, unit, proposed_by):
         if eid:
             with tx() as c:
                 ev = one(c, "SELECT id, name FROM ingest.events WHERE id = :i", i=eid)
+    try:                                                           # nearby facilities: fetched in the background if not yet; later messages and the page show them
+        from . import context
+        if (rec.get("scene") or {}).get("geotransform"):
+            context.for_assessment(aid, rec)
+    except Exception:  # noqa: BLE001
+        pass
     facts = {"severe_m2": round(float(a.get("severe_area_m2") or 0)), "severe": a.get("severe", 0), "structures": a.get("structures", 0),
              "proposed_by": proposed_by, "event": ev["name"] if ev else None, "nearby": _nearby(aid, alert_id)}
     token = secrets.token_urlsafe(24)
