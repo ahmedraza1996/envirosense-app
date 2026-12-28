@@ -455,6 +455,20 @@ Nothing to press: every 5 minutes the scheduler checks each risk's sensors (the 
 
 ---
 
+### Flow 6.26: Agent studio: adopt, change or add an agent
+
+1. **Agents** → click an agent → **Definition**: who wrote its text, who approved it, its history. The built-in agents say "drafted with an AI
+   assistant": read the text, then **Adopt as written** or **Edit the definition** (name, description, prompt, tools from the read-only
+   catalogue, limits, reason) → filed for a second administrator.
+2. Sign in as `nda.admin` → **Approvals** → read the definition → **Approve**. The new definition becomes a candidate version; the released
+   version keeps running until the new one is evaluated and released.
+3. **New agent** → key, name, description, prompt, tools, who may ask it, 3 to 10 practice questions and a pass mark → filed → approved by
+   `nda.admin` → **Evaluate the newest version** (asks every practice question) → **Release** (two administrators) → people with its permission
+   use **Ask**; each answer is a checked draft they accept, edit or reject.
+
+**Governance shown:** a named person writes and a second person approves every agent's text, prompt and tools; AI-drafted text is labelled
+until adopted; pass marks are fixed before the evaluation; nothing runs before release; tools stay read-only.
+
 ## 7. `nda.admin`: System administrator, National (the second administrator)
 
 The second administrator, and the four-eyes rule in action. Whatever `admin` files arrives here as **Approval needed**, in the bell and by email. They open **My work → Approvals** and approve or reject it. The database refuses if the person who filed a request tries to approve it, so a release, a threshold change or a role change always takes two different people. Otherwise it has the same rights as `admin`.

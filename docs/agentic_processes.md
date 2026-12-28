@@ -262,6 +262,7 @@ On the VM, the first audit (run 133) was refused because 29 of its 35 numbers ma
 | Rail | What it does | Why |
 |---|---|---|
 | **Release gate** | A version runs live only after it meets its pass marks (written before the evaluation) and two administrators release it; an exception needs a written reason in the decision log | No untested agent acts on real records |
+| **Definition** | Name, description, prompt, tools and limits are a definition written by a named person and approved by a second administrator; every revision is kept | Someone stands behind every agent's text |
 | **Version fingerprint** | Any change to the model, prompt, tools, schema, card or limits makes a new, unreleased version | A released agent can't drift quietly |
 | **Read-only tools, per agent** | Agents read through the tool server, only the tools on their card; a call outside the list is refused and lowers the trust score | An agent can't change anything, or read what it doesn't need |
 | **Signed run token** | Ed25519 token for one run, expiring with the agent's time limit | A tool call can be traced to its run; no reuse |
@@ -290,8 +291,20 @@ flowchart TB
     SUS -->|"two administrators resume"| LIVE
 ```
 
-* **Add or change an agent:** write its card and prompt, give it tools from the tool server, set its pass marks, evaluate it, then release it
-  through two administrators. Its wake rules and lower limits are its configuration, also changed with a second administrator.
+* **Change an agent (Agents → the agent → Definition → Edit the definition):** an administrator rewrites its name, description, prompt,
+  read-only tools or limits, with a reason. A second administrator approves it on Approvals. The approved text is a new definition with the
+  author's and approver's names; it makes a new candidate version. The released version keeps running with its own definition until the new
+  version is evaluated and released by two administrators.
+* **Adopt as written:** the six built-in agents' text was drafted with an AI assistant during development, and each one says so until a person
+  reads it and adopts it (or rewrites it). Adopting the same text keeps the same version.
+* **Add an agent (Agents → New agent):** an administrator defines an agent from the template: key, name, description, prompt, read-only tools,
+  limits, who may ask it (a permission), 3 to 10 practice questions and a pass mark, written before any evaluation. A second administrator
+  approves it. Then **Evaluate the newest version** asks each practice question (criteria TA-1: the share that passes every check meets the pass
+  mark; TA-2: no errors), and two administrators release it. Only then can holders of its permission **Ask** it; each answer is a checked draft
+  the asker accepts, edits or rejects. Template agents run in one service (port 8108, each under `/a/<key>`), with their own signed A2A card.
+* **Built-in agents keep their code:** their output format, extra checks and wake rules stay in code; their evaluation sets run on the test
+  database (`scripts/agents_eval.sh`).
+* **Wake rules and lower limits** are the agent's configuration, also changed with a second administrator.
 * **Stop an agent:** one administrator may suspend it at once; resuming always needs two.
 
 ---
