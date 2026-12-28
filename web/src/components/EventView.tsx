@@ -1,151 +1,214 @@
 import { useEffect, useState } from "react";
-import L from "leaflet";
-import { MapContainer, Polygon, TileLayer, Tooltip, useMap } from "react-leaflet";
-import { api, CLASS_COLOUR, EventDetail, EventJob, EventSummary, EventTile, ModelInfo, titleCase } from "../api";
+import { ArrowLeft, Globe2, Plus, Upload as UploadIcon } from "lucide-react";
+import { api, can, DISASTER_TYPES, EventDetail, EventSample, EventSummary, NewEvent, titleCase, Upload, User } from "../api";
+import { Badge, Button, Card, Empty, Field, IconButton, Modal, Notice, PageHeader, when } from "../ui";
+import { StatusBadge } from "./AssessmentList";
 
-// Event view: every tile of one disaster on the street map with its alerts, and a ranking of the tiles.
+// Events: a disaster an analyst records, and the before/after image pairs uploaded for it in one ZIP. Each pair is assessed as soon as it
+// arrives (the background worker, approved model); the analyst opens a pair to review its alerts like any assessment.
 
-const area = (m2: number) => (m2 >= 10000 ? `${(m2 / 10000).toFixed(1)} ha` : `${Math.round(m2).toLocaleString()} m²`);
-const ll = (ring: [number, number][]) => ring.map(([lon, lat]) => L.latLng(lat, lon));
+const waiting = (a: Partial<EventDetail["alerts"]>) => (a.pending ?? 0) + (a.needs_info ?? 0);
 
-export function EventList({ events, selected, onSelect, model, note }: { events: EventSummary[]; selected: string | null; onSelect: (d: string) => void; model: ModelInfo | undefined; note?: string }) {
+function EventList({ events, onOpen, onNew, canCreate }: { events: EventSummary[] | null; onOpen: (id: string) => void; onNew: () => void; canCreate: boolean }) {
   return (
-    <>
-      <div className="sidebar-head">
-        <span className="count">
-          Every tile of a disaster, ranked by severely damaged roof. {model ? `Model: ${model.label}.` : ""}
-        </span>
-      </div>
-      {note && events.length === 0 && <p className="empty-note">{note}</p>}
-      <ul className="scene-list" role="listbox">
-        {events.map((e) => (
-          <li key={e.disaster} role="option" aria-selected={e.disaster === selected} onClick={() => onSelect(e.disaster)}>
-            <div className="scene-title">
-              <strong>{titleCase(e.disaster)}</strong>
-              <span className="subtle">{e.assessed}/{e.tiles}</span>
-            </div>
-            <span className="scene-id">{titleCase(e.disaster_type)} · {e.alerts} {e.alerts === 1 ? "alert" : "alerts"}</span>
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
-function Fit({ points, id }: { points: L.LatLng[]; id: string }) {
-  const map = useMap();
-  // refit when another event's tiles arrive, not when the same tiles are refreshed during a running job
-  useEffect(() => { if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 15 }); }, [map, id, points.length > 0]);
-  return null;
-}
-
-export default function EventView({ disaster, modelId, onTile, onChanged }: {
-  disaster: string | null; modelId: string | null; onTile: (pairId: string) => void; onChanged: () => void;
-}) {
-  const [detail, setDetail] = useState<EventDetail | null>(null);
-  const [job, setJob] = useState<EventJob>({ state: "idle" });
-  const [error, setError] = useState<string | null>(null);
-
-  const load = () => {
-    if (!disaster || !modelId) return Promise.resolve();
-    return api.event(disaster, modelId).then((d) => { setDetail(d); setJob(d.job); setError(null); }).catch((e) => setError(String(e)));
-  };
-  useEffect(() => { setDetail(null); void load(); }, [disaster, modelId]);
-
-  // While tiles are being assessed, refresh every 4 s.
-  useEffect(() => {
-    if (job.state !== "running") return;
-    const t = setTimeout(() => { void load().then(onChanged); }, 4000);
-    return () => clearTimeout(t);
-  }, [job, detail]);
-
-  const start = (n: number) => {
-    if (!disaster || !modelId) return;
-    api.assessEvent(disaster, modelId, n).then(setJob).catch((e) => setError(String(e)));
-  };
-
-  const missing = detail ? detail.tiles.filter((t) => !t.assessed).length : 0;
-  const points = detail ? detail.frames.flatMap((f) => ll(f.ring)) : [];
-  const done = detail ? detail.tiles.filter((t) => t.assessed) : [];
-  const totals = detail ? detail.tiles.reduce((a, t) => ({ high: a.high + (t.high ?? 0), medium: a.medium + (t.medium ?? 0), m2: a.m2 + (t.severe_m2 ?? 0) }), { high: 0, medium: 0, m2: 0 }) : null;
-
-  return (
-    <>
-      <main className="map">
-        <MapContainer center={[0, 0]} zoom={2} maxZoom={20} zoomSnap={0.5} preferCanvas style={{ height: "100%" }}>
-          <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" maxNativeZoom={19} maxZoom={20}
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' />
-          {detail?.frames.map((f) => (
-            <Polygon key={f.pair_id} positions={ll(f.ring)}
-              pathOptions={f.assessed ? { color: "#1C1B19", weight: 1, dashArray: "2 4", fill: false } : { color: "#8F8C84", weight: 1, dashArray: "2 4", fillColor: "#8F8C84", fillOpacity: 0.1 }}
-              eventHandlers={{ click: () => onTile(f.pair_id) }}>
-              <Tooltip sticky>Tile {f.pair_id.split("_").pop()}{f.assessed ? "" : ": not assessed yet (click to assess)"}</Tooltip>
-            </Polygon>
-          ))}
-          {detail?.alerts.map((a) => {
-            const c = a.severity === "high" ? CLASS_COLOUR.destroyed : CLASS_COLOUR["major-damage"];
-            return (
-              <Polygon key={a.alert_id} positions={ll(a.ring)} pathOptions={{ color: c, weight: 2, fillColor: c, fillOpacity: 0.3 }}
-                eventHandlers={{ click: () => onTile(a.pair_id) }}>
-                <Tooltip sticky>{a.severity === "high" ? "High" : "Medium"} alert · {area(a.severe_m2)} severe roof · tile {a.pair_id.split("_").pop()}</Tooltip>
-              </Polygon>
-            );
-          })}
-          <Fit points={points} id={disaster ?? ""} />
-        </MapContainer>
-        {(!disaster || error) && <div className={`map-status ${error ? "error" : ""}`}><div>{error ?? "Select an event"}</div></div>}
-        <div className="legend panel-float">
-          <span><i className="swatch" style={{ background: CLASS_COLOUR.destroyed }} />High alert</span>
-          <span><i className="swatch" style={{ background: CLASS_COLOUR["major-damage"] }} />Medium alert</span>
-          <span><i className="swatch dashed" />Tile</span>
-        </div>
-      </main>
-      <aside className="detail">
-        <section>
-          <h1>{disaster ? titleCase(disaster) : "Event"}</h1>
-          {detail && totals && (
-            <p className="meta">{detail.tiles.length} tiles · {detail.tiles.length - missing} assessed · {totals.high} high, {totals.medium} medium alerts · {area(totals.m2)} severe roof</p>
-          )}
-          {missing > 0 && (
-            <div className="actions">
-              {job.state === "running" ? (
-                <span className="status-running">Assessing tile {(job.done ?? 0) + 1} of {job.total}…</span>
-              ) : (
-                <>
-                  <button className="button primary" onClick={() => start(10)}>Assess {Math.min(10, missing)} more</button>
-                  {missing > 10 && <button className="button" onClick={() => start(25)} title="About a minute per tile on this server">Assess {Math.min(25, missing)}</button>}
-                </>
-              )}
-            </div>
-          )}
-          {job.state === "running" && job.total ? <div className="progress"><span style={{ width: `${((job.done ?? 0) / job.total) * 100}%` }} /></div> : null}
-          {job.state === "failed" && <p className="meta error-text">{job.error}</p>}
-        </section>
-        <section>
-          <h2>Tiles by severely damaged roof</h2>
-          {detail && done.length === 0 ? <p className="empty-note">No tile of this event has been assessed yet. The server assesses about one tile a minute; assessed tiles are kept.</p> : detail ? (
-            <table>
-              <thead><tr><th>#</th><th>Tile</th><th className="num">Alerts</th><th className="num">Severe roof</th><th className="num" title="Severely damaged buildings in the xBD labels (scoring only)">xBD</th></tr></thead>
+    <div className="page-inner">
+      <PageHeader title="Events" subtitle="A disaster and the image pairs uploaded for it. Each pair is assessed when it arrives; you review the alerts."
+        how="An analyst creates the event and uploads its before/after pairs as one ZIP. The approved model assesses every pair in the background, one at a time. Alerts stay drafts until an analyst proposes them and a different officer confirms them."
+        actions={canCreate ? <Button variant="primary" icon={Plus} onClick={onNew}>New event</Button> : undefined} />
+      <Card flush title={events === null ? "Events" : `${events.length} ${events.length === 1 ? "event" : "events"}`}>
+        {events === null ? <p className="empty-note" style={{ padding: 20 }}>Loading events…</p> : events.length === 0 ? (
+          <Empty icon={Globe2} title="No events yet">{canCreate ? <>Create one with <strong>New event</strong>, then upload its image pairs.</> : "An analyst creates events."}</Empty>
+        ) : (
+          <div className="table-wrap">
+            <table className="data clickable">
+              <thead><tr><th>Event</th><th>Hazard</th><th>Date</th><th className="end">Pairs</th><th>Progress</th><th className="end">Alerts</th><th className="end">To review</th><th className="end">Confirmed</th></tr></thead>
               <tbody>
-                {done.map((t: EventTile) => (
-                  <tr key={t.pair_id} className="clickable" onClick={() => onTile(t.pair_id)}>
-                    <td>{t.rank ?? "–"}</td>
-                    <td className="mono">{t.tile}</td>
-                    <td className="num">{t.assessed ? <>{t.high ? <span className="sev sev-high">{t.high}</span> : 0}{t.medium ? <> + <span className="sev sev-medium">{t.medium}</span></> : null}</> : <span className="subtle">–</span>}</td>
-                    <td className="num">{t.assessed ? area(t.severe_m2 ?? 0) : <span className="subtle">–</span>}</td>
-                    <td className="num subtle">{t.xbd_severe}</td>
+                {events.map((e) => (
+                  <tr key={e.id} onClick={() => onOpen(e.id)} tabIndex={0} onKeyDown={(k) => { if (k.key === "Enter") onOpen(e.id); }}>
+                    <td><strong>{e.name}</strong>{e.place && <div className="subtle">{e.place}</div>}</td>
+                    <td>{titleCase(e.disaster_type)}</td>
+                    <td className="nowrap">{e.event_date ?? "–"}</td>
+                    <td className="end">{e.pairs}</td>
+                    <td>{e.pairs === 0 ? <span className="subtle">No pairs yet</span> : e.processing > 0 ? <Badge tone="blue" dot>Assessing {e.processing}</Badge>
+                      : (e.states.failed ?? 0) > 0 ? <Badge tone="red" dot>{e.states.failed} failed</Badge> : (e.states.review ?? 0) > 0 ? <Badge tone="amber" dot>Check alignment</Badge> : <Badge tone="green" dot>Done</Badge>}</td>
+                    <td className="end">{e.alerts.alerts}</td>
+                    <td className="end">{waiting(e.alerts) || "–"}</td>
+                    <td className="end">{e.alerts.confirmed || "–"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          ) : <p className="empty-note">{error ?? (disaster ? "Loading…" : "Select an event.")}</p>}
-          <p className="rank-note">
-            {missing > 0 && <>{missing} of {detail?.tiles.length} tiles are not assessed yet (grey on the map). </>}
-            Alerts: high + medium. The xBD column counts severely damaged buildings in the labels, for scoring only.
-            {detail?.rank_agreement_with_xbd != null && <> Rank agreement between model and labels: ρ = {detail.rank_agreement_with_xbd.toFixed(2)}.</>}
-          </p>
-        </section>
-      </aside>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function EventPage({ id, onBack, onOpenPair, onAdd, canAdd, refreshKey, onChanged }: {
+  id: string; onBack: () => void; onOpenPair: (uploadId: string) => void; onAdd: () => void; canAdd: boolean; refreshKey: number; onChanged: () => void;
+}) {
+  const [ev, setEv] = useState<EventDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = () => api.event(id).then((d) => { setEv(d); setError(null); }).catch((e) => setError(String(e)));
+  useEffect(() => { void load(); }, [id, refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {                                     // while pairs are being assessed, refresh every 4 s
+    if (!ev || ev.processing === 0) return;
+    const t = setTimeout(() => { void load().then(onChanged); }, 4000);
+    return () => clearTimeout(t);
+  }, [ev]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (error) return <div className="page-inner"><Notice tone="error">{error}</Notice></div>;
+  if (!ev) return <div className="page-inner"><p className="empty-note">Loading the event…</p></div>;
+  const done = ev.states.done ?? 0;
+  return (
+    <div className="page-inner">
+      <div className="work-title row" style={{ marginBottom: 12 }}>
+        <IconButton icon={ArrowLeft} label="All events" onClick={onBack} />
+        <div>
+          <h1>{ev.name}</h1>
+          <p>{titleCase(ev.disaster_type)}{ev.event_date ? ` · ${ev.event_date}` : ""}{ev.place ? ` · ${ev.place}` : ""} · created by {ev.created_by}, {when(ev.created_utc)}</p>
+        </div>
+        {canAdd && <Button variant="primary" icon={UploadIcon} onClick={onAdd}>Add image pairs</Button>}
+      </div>
+      <div className="kpis">
+        <div className="kpi"><span className="kpi-label">Pairs assessed</span><strong>{done} of {ev.pairs}</strong>{ev.processing > 0 && <small className="kpi-sub">{ev.processing} in progress</small>}</div>
+        <div className="kpi"><span className="kpi-label">Alerts</span><strong>{ev.alerts.alerts}</strong><small className="kpi-sub">{ev.alerts.high} high, {ev.alerts.medium} medium</small></div>
+        <div className="kpi"><span className="kpi-label">To review</span><strong>{waiting(ev.alerts)}</strong><small className="kpi-sub">{ev.alerts.proposed} proposed, waiting for an officer</small></div>
+        <div className="kpi"><span className="kpi-label">Confirmed</span><strong>{ev.alerts.confirmed}</strong><small className="kpi-sub">{ev.alerts.dismissed} dismissed</small></div>
+      </div>
+      <Card flush title="Image pairs" subtitle={`Imagery: ${ev.source} · ${ev.licence} · rights confirmed by ${ev.rights_confirmed_by}`}>
+        {ev.items.length === 0 ? (
+          <Empty icon={UploadIcon} title="No image pairs yet">{canAdd ? <>Use <strong>Add image pairs</strong> to upload a ZIP of before/after pairs. Each is assessed as soon as it arrives.</> : "The event's unit uploads its pairs."}</Empty>
+        ) : (
+          <div className="table-wrap">
+            <table className="data clickable">
+              <thead><tr><th>Pair</th><th>Status</th><th className="end">Alerts</th><th className="end">High</th><th className="end">To review</th><th className="end">Proposed</th><th className="end">Confirmed</th><th>Uploaded</th></tr></thead>
+              <tbody>
+                {ev.items.map((p) => (
+                  <tr key={p.id} onClick={() => onOpenPair(p.id)} tabIndex={0} onKeyDown={(k) => { if (k.key === "Enter") onOpenPair(p.id); }}>
+                    <td><strong>{p.name.startsWith(`${ev.name} · `) ? p.name.slice(ev.name.length + 3) : p.name}</strong></td>
+                    <td>{p.status.state === "running" ? <Badge tone="blue" dot>{p.status.step || "Assessing"}</Badge> : <StatusBadge u={{ status: p.status } as Upload} />}</td>
+                    <td className="end">{p.status.state === "done" ? (p.reviews.high ?? 0) + (p.reviews.medium ?? 0) : "–"}</td>
+                    <td className="end">{p.status.state === "done" ? p.reviews.high ?? 0 : "–"}</td>
+                    <td className="end">{waiting(p.reviews) || "–"}</td>
+                    <td className="end">{p.reviews.proposed || "–"}</td>
+                    <td className="end">{p.reviews.confirmed || "–"}</td>
+                    <td className="nowrap">{when(p.created_utc)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function NewEventDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (e: EventDetail) => void }) {
+  const [f, setF] = useState<NewEvent>({ name: "", disaster_type: "flooding", event_date: "", place: "", source: "", licence: "", rights_confirmed: false });
+  const [samples, setSamples] = useState<EventSample[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.eventSamples().then(setSamples).catch(() => undefined); }, []);
+  const set = (k: keyof NewEvent, v: string | boolean) => setF((x) => ({ ...x, [k]: v }));
+  const fromSample = (s: EventSample) => setF({ name: s.name, disaster_type: s.disaster_type, event_date: s.event_date, place: s.place, source: s.source, licence: s.licence, rights_confirmed: false });
+  const ok = f.name.trim().length >= 3 && f.source.trim().length >= 3 && f.licence.trim().length >= 2 && f.rights_confirmed;
+  const submit = () => {
+    setBusy(true); setError(null);
+    api.createEvent(f).then(onCreated).catch((e) => setError(String(e).replace(/^Error: /, ""))).finally(() => setBusy(false));
+  };
+  return (
+    <Modal open title="New event" subtitle="Record the disaster once; its image pairs are uploaded next." onClose={onClose} width={560}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ok || busy} onClick={submit}>{busy ? "Creating…" : "Create event"}</Button></>}>
+      {samples.length > 0 && (
+        <p className="subtle">To try it, fill this from a sample event:{" "}
+          {samples.map((s) => <button key={s.id} type="button" className="link" onClick={() => fromSample(s)}>{s.name}</button>)}
+        </p>
+      )}
+      <div className="form-grid">
+        <Field label="Name" wide><input type="text" value={f.name} maxLength={80} autoFocus onChange={(e) => set("name", e.target.value)} placeholder="e.g. Karachi urban flood, August 2026" /></Field>
+        <Field label="Hazard"><select value={f.disaster_type} onChange={(e) => set("disaster_type", e.target.value)}>{DISASTER_TYPES.map((t) => <option key={t} value={t}>{titleCase(t)}</option>)}</select></Field>
+        <Field label="Date of the event"><input type="date" value={f.event_date} onChange={(e) => set("event_date", e.target.value)} /></Field>
+        <Field label="Place" wide><input type="text" value={f.place} maxLength={120} onChange={(e) => set("place", e.target.value)} placeholder="District or area" /></Field>
+        <Field label="Where the imagery comes from" wide hint="Every pair uploaded for this event carries this."><input type="text" value={f.source} maxLength={200} onChange={(e) => set("source", e.target.value)} placeholder="e.g. Maxar Open Data Program" /></Field>
+        <Field label="Licence or agreement" wide><input type="text" value={f.licence} maxLength={200} onChange={(e) => set("licence", e.target.value)} placeholder="e.g. CC BY-NC 4.0" /></Field>
+      </div>
+      <label className="check"><input type="checkbox" checked={f.rights_confirmed} onChange={(e) => set("rights_confirmed", e.target.checked)} /> My unit has the right to process this imagery.</label>
+      {error && <Notice tone="error">{error}</Notice>}
+    </Modal>
+  );
+}
+
+function AddPairsDialog({ event, onClose, onAdded }: { event: EventDetail; onClose: () => void; onAdded: (r: { added: string[]; skipped: { pair: string; why: string }[] }) => void }) {
+  const [zip, setZip] = useState<File | null>(null);
+  const [samples, setSamples] = useState<EventSample[]>([]);
+  const [sample, setSample] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.eventSamples().then(setSamples).catch(() => undefined); }, []);
+  const submit = () => {
+    setBusy(true); setError(null);
+    api.addEventPairs(event.id, sample ? null : zip, sample || undefined).then(onAdded).catch((e) => setError(String(e).replace(/^Error: /, ""))).finally(() => setBusy(false));
+  };
+  return (
+    <Modal open title="Add image pairs" subtitle={event.name} onClose={onClose} width={580}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={(!zip && !sample) || busy} onClick={submit}>{busy ? "Uploading…" : "Upload and assess"}</Button></>}>
+      <Field label="ZIP of image pairs" hint="Up to 50 pairs and 1 GB. Each pair is assessed as soon as it arrives, one at a time.">
+        <input type="file" accept=".zip,application/zip" onChange={(e) => { setZip(e.target.files?.[0] ?? null); setSample(""); }} />
+      </Field>
+      {samples.length > 0 && (
+        <Field label="Or use a sample event on the server">
+          <select value={sample} onChange={(e) => { setSample(e.target.value); setZip(null); }}>
+            <option value="">None</option>
+            {samples.map((s) => <option key={s.id} value={s.id}>{s.name}{s.pairs ? ` (${s.pairs} pairs)` : ""}</option>)}
+          </select>
+        </Field>
+      )}
+      <details className="about">
+        <summary>How to lay out the ZIP</summary>
+        <p>One folder per pair. In each folder put the <code>before</code> and <code>after</code> image (also read: <code>pre</code>/<code>post</code>, <code>*_pre_disaster</code>/<code>*_post_disaster</code>).</p>
+        <pre>{"block-01/before.tif\nblock-01/after.tif\nblock-02/before.jpg\nblock-02/after.jpg\nblock-02/metadata.json"}</pre>
+        <p>GeoTIFFs carry their own map position. JPEG or PNG pairs need <code>metadata.json</code> with <code>after_corners</code> (west, south, east, north in degrees), and <code>before_corners</code> if they differ. A pair without a before image is still assessed. The event's source, licence and your rights confirmation apply to every pair; camera metadata is removed.</p>
+      </details>
+      {error && <Notice tone="error">{error}</Notice>}
+    </Modal>
+  );
+}
+
+export default function EventsPage({ user, eventId, onEvent, onOpenPair, onUploadsChanged }: {
+  user: User; eventId: string | null; onEvent: (id: string | null) => void; onOpenPair: (uploadId: string) => void; onUploadsChanged: () => void;
+}) {
+  const [events, setEvents] = useState<EventSummary[] | null>(null);
+  const [dialog, setDialog] = useState<"new" | "add" | null>(null);
+  const [current, setCurrent] = useState<EventDetail | null>(null);
+  const [result, setResult] = useState<{ added: string[]; skipped: { pair: string; why: string }[] } | null>(null);
+  const [tick, setTick] = useState(0);
+  const canCreate = can(user, "upload");
+  useEffect(() => { if (!eventId) api.events().then(setEvents).catch(() => setEvents([])); }, [eventId, tick]);
+  useEffect(() => { setResult(null); if (eventId) api.event(eventId).then(setCurrent).catch(() => undefined); }, [eventId]);
+
+  return (
+    <>
+      {eventId ? (
+        <>
+          {result && (
+            <div className="page-inner" style={{ paddingBottom: 0 }}>
+              <Notice tone={result.skipped.length ? "warning" : "success"} onClose={() => setResult(null)}>
+                {result.added.length} {result.added.length === 1 ? "pair" : "pairs"} added and queued for assessment.
+                {result.skipped.length > 0 && <> Skipped: {result.skipped.map((s) => `${s.pair} (${s.why})`).join("; ")}.</>}
+              </Notice>
+            </div>
+          )}
+          <EventPage id={eventId} onBack={() => onEvent(null)} onOpenPair={onOpenPair} onAdd={() => setDialog("add")} canAdd={canCreate && current?.unit === user.unit}
+            refreshKey={tick} onChanged={onUploadsChanged} />
+        </>
+      ) : (
+        <EventList events={events} onOpen={onEvent} onNew={() => setDialog("new")} canCreate={canCreate} />
+      )}
+      {dialog === "new" && <NewEventDialog onClose={() => setDialog(null)} onCreated={(e) => { setDialog("add"); setCurrent(e); onEvent(e.id); setTick((t) => t + 1); }} />}
+      {dialog === "add" && current && <AddPairsDialog event={current} onClose={() => setDialog(null)}
+        onAdded={(r) => { setDialog(null); setResult(r); setTick((t) => t + 1); onUploadsChanged(); }} />}
     </>
   );
 }

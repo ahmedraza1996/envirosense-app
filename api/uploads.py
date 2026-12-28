@@ -70,7 +70,7 @@ def read_json(path: Path, default=None):
 # ---- records in the database ----------------------------------------------------------------------------------
 
 _SELECT = (f"SELECT u.id, u.unit_id, u.created_by, u.name, u.disaster_type, to_char(u.event_date, 'YYYY-MM-DD') AS event_date, u.model_id, u.after_file, "
-           f"u.before_file, u.after_bounds, u.before_bounds, u.meta, u.source, u.licence, u.rights_confirmed_by, u.input_quality, "
+           f"u.before_file, u.after_bounds, u.before_bounds, u.meta, u.source, u.licence, u.rights_confirmed_by, u.input_quality, u.event_id, "
            f"to_char(u.created_at AT TIME ZONE 'UTC', '{_STAMP}') AS created_utc, "
            f"j.id AS job_id, j.state, j.step, j.error, j.error_detail, j.result, j.attempts, "
            f"to_char(COALESCE(j.finished_at, j.heartbeat_at, j.created_at) AT TIME ZONE 'UTC', '{_STAMP}') AS updated_utc "
@@ -88,7 +88,7 @@ def _shape(r: dict) -> dict:
     return {**meta, "id": r["id"], "name": r["name"], "disaster_type": r["disaster_type"], "event_date": r["event_date"], "model_id": r["model_id"],
             "after_bounds": r["after_bounds"], "before_bounds": r["before_bounds"], "after_file": r["after_file"], "before_file": r["before_file"],
             "created_utc": r["created_utc"], "created_by": r["created_by"], "unit": r["unit_id"], "source": r["source"], "licence": r["licence"],
-            "rights_confirmed_by": r["rights_confirmed_by"], "input_quality": r["input_quality"] or {}, "status": st}
+            "rights_confirmed_by": r["rights_confirmed_by"], "input_quality": r["input_quality"] or {}, "event_id": r["event_id"], "status": st}
 
 
 def get_meta(uid: str) -> dict:
@@ -157,16 +157,16 @@ def purge_expired() -> list:
 def register(uid: str, meta: dict, unit: str, by: str, queue: bool = True) -> None:
     """Insert the upload's row (details, owner unit) and, unless `queue` is False, its job."""
     cols = ("id", "name", "disaster_type", "event_date", "model_id", "after_file", "before_file", "after_bounds", "before_bounds", "created_utc",
-            "source", "licence", "rights_confirmed_by", "input_quality")
+            "source", "licence", "rights_confirmed_by", "input_quality", "event_id")
     keep = {k: v for k, v in meta.items() if k not in cols}
     with tx() as c:
         run(c, "INSERT INTO ingest.uploads (id, unit_id, created_by, name, disaster_type, event_date, model_id, after_file, before_file, after_bounds, before_bounds, meta, "
-               "source, licence, rights_confirmed_by, created_at) "
-               "VALUES (:i, :u, :b, :n, :t, CAST(:d AS date), :m, :af, :bf, CAST(:ab AS jsonb), CAST(:bb AS jsonb), CAST(:meta AS jsonb), :src, :lic, :rc, "
+               "source, licence, rights_confirmed_by, event_id, created_at) "
+               "VALUES (:i, :u, :b, :n, :t, CAST(:d AS date), :m, :af, :bf, CAST(:ab AS jsonb), CAST(:bb AS jsonb), CAST(:meta AS jsonb), :src, :lic, :rc, :ev, "
                "COALESCE(CAST(:at AS timestamptz), now()))",
             i=uid, u=unit, b=by, n=meta["name"], t=meta["disaster_type"], d=meta.get("event_date"), m=meta.get("model_id"), af=meta["after_file"], bf=meta.get("before_file"),
             ab=json.dumps(meta.get("after_bounds")), bb=json.dumps(meta.get("before_bounds")), meta=json.dumps(keep), at=meta.get("created_utc"),
-            src=meta.get("source"), lic=meta.get("licence"), rc=meta.get("rights_confirmed_by"))
+            src=meta.get("source"), lic=meta.get("licence"), rc=meta.get("rights_confirmed_by"), ev=meta.get("event_id"))
         if queue:
             run(c, "INSERT INTO ingest.jobs (upload_id, step, created_by) VALUES (:i, 'Waiting for the previous job', :b)", i=uid, b=by)
 

@@ -205,21 +205,6 @@ def test_streaming_inference_matches_whole_image_inference():
     assert np.abs(ls / 255 - lp).max() < 0.01 and np.abs(ds / 255 - dp).max() < 0.01
 
 
-# ---- events --------------------------------------------------------------------------------------------------
-
-@pytest.mark.skipif("unet_post" not in service.models(), reason="needs the post-only U-Net checkpoint")
-def test_events_list_and_detail():
-    c = TestClient(app)
-    ev = c.get("/api/events?model_id=unet_post").json()
-    assert ev and {"disaster", "tiles", "assessed", "alerts"} <= set(ev[0])
-    resp = c.get(f"/api/events/{ev[0]['disaster']}?model_id=unet_post")
-    assert resp.status_code == 200, resp.text
-    d = resp.json()
-    assert len(d["tiles"]) == ev[0]["tiles"] and all("pair_id" in t for t in d["tiles"])
-    assert c.get("/api/events/nowhere?model_id=unet_post").status_code == 404
-    assert c.get("/api/events?model_id=clf_B").status_code == 400
-
-
 # ---- map offset ----------------------------------------------------------------------------------------------
 
 def _record():

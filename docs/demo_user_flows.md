@@ -7,14 +7,14 @@ A demo script. For each of the eight demo accounts: what the account is for, the
 - **To switch account:** account menu (your name, top right) → **Sign out**, then pick the next account.
 - The menu on the left is built from each account's permissions, so each account sees different screens.
 - **Every account lands on My work:** what is waiting for that person now, most urgent first, each with one button to the page that handles it, and under it the few jobs the role exists for. Start each account's demo there.
-- **The menu is grouped by job:** My work, Assessments, Events, Model check, Incidents, then Oversight, Risk, Models, Agents, Records and People. Pages that belong together are tabs at the top of one entry, written here as *Entry → Tab* (for example **Risk → To decide**).
+- **The menu is grouped by job:** My work, Assessments, Events, Model check (officers), Incidents, then Oversight, Risk, Models, Agents, Records and People. Pages that belong together are tabs at the top of one entry, written here as *Entry → Tab* (for example **Risk → To decide**).
 - Each page has one line saying what you do there; **+ How this works** under it opens the detail.
 
 ---
 
 ## 1. `karachi.analyst1`: Analyst, Karachi district team
 
-This is where a disaster starts. The analyst uploads before-and-after satellite images, confirms they have the right to use them, checks that the two pictures line up, and runs the assessment. The model marks damaged buildings and turns them into alerts. The analyst opens each alert, compares the before and after evidence, and either **proposes it for confirmation** or **dismisses it with a reason**. They can't confirm an alert themselves; an officer has to. They only see Karachi's work. They can also report a problem on **Incidents**, browse past disasters on **Events**, and check the model against known answers on **Model check**. When an officer confirms one of their alerts, the bell tells them.
+This is where a disaster starts. The analyst uploads before-and-after satellite images, confirms they have the right to use them, checks that the two pictures line up, and runs the assessment. The model marks damaged buildings and turns them into alerts. The analyst opens each alert, compares the before and after evidence, and either **proposes it for confirmation** or **dismisses it with a reason**. They can't confirm an alert themselves; an officer has to. They only see Karachi's work. They can also upload a whole disaster at once on **Events** (every image pair is assessed automatically; they only review the results) and report a problem on **Incidents**. When an officer confirms one of their alerts, the bell tells them.
 
 ### Flow 1.1: Run a damage assessment from a ready-made example
 
@@ -79,13 +79,14 @@ For a pair of images that isn't one of the examples.
 
 **Governance shown:** anyone can report a problem; only an officer or administrator handles it; nothing is ever deleted (N1).
 
-### Flow 1.6: Check the model against known answers
+### Flow 1.6: Upload a whole event and review what the model found
 
-1. **Model check** (left menu) → pick a disaster from **Disaster** and a tile from the list.
-2. The tile opens with the model's result next to the xBD answer key: the **Agreement with xBD labels** and the **Accuracy** in the summary panel.
-3. **Events** (left menu) shows whole past disasters, with tiles ranked by severe damage.
+1. **Events** (left menu) → **New event** → name (for example "Hurricane Michael (xBD sample)"), hazard, date, place, source, licence, tick **My unit has the right to process this imagery** → **Create event**. To try it, the form can be filled from a sample event.
+2. **Add image pairs** opens by itself → choose a ZIP (one folder per pair, see "How to lay out the ZIP") or **Or use a sample event on the server** → **Upload and assess**.
+3. The event page shows **Pairs assessed 0 of 6** and each pair **Queued**, then **Assessing**, then **Ready**. Nothing has to be started: the approved model assesses every pair in the background.
+4. Click a ready pair → the same map and alerts as any assessment → **Propose for confirmation**, **Needs information** or **Dismiss** with a note → **Back to the event**. The event's **To review**, **Proposed** and **Confirmed** counts follow.
 
-**Governance shown:** anyone using the model can see how often it's right, on data it was never trained on.
+**Governance shown:** the event's source, licence and rights confirmation are recorded once and travel with every pair (I1); camera metadata is removed from every image (I3); only the approved model runs (P4); every alert is still a draft that a different officer confirms (A1, H1); the event and each pair are in the audit log.
 
 ### Flow 1.7: Notifications
 

@@ -29,7 +29,7 @@ def test_without_the_dataset_the_benchmark_is_empty_and_the_models_still_load(mo
     try:
         r = client.get("/api/scenes", params={"split": "hold"})
         assert r.status_code == 200 and r.json() == {"disasters": [], "scenes": [], "dataset": False}
-        assert client.get("/api/events", params={"model_id": "unet_paired_mis"}).json() == []
+        assert client.get("/api/events").json() == []
         assert "unet_paired_mis" in [m["id"] for m in client.get("/api/models").json()]
     finally:
         scenes.catalogue.cache_clear()

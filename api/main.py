@@ -560,47 +560,75 @@ def measure_geo_offset(aid: str):
         raise HTTPException(503, str(e))
 
 
-# ---- events ---------------------------------------------------------------------------------------------------
+# ---- events: a disaster and the image pairs uploaded for it (api/events.py) -------------------------------------
 
-class EventJob(BaseModel):
-    model_id: str
-    limit: int = 10
-
-
-def known_unet(model_id):
-    m = service.models()
-    if model_id not in m or m[model_id]["kind"] != "unet":
-        raise HTTPException(400, "events use a full-image U-Net model")
+class NewEvent(BaseModel):
+    name: str
+    disaster_type: str
+    event_date: str = ""
+    place: str = ""
+    source: str
+    licence: str
+    rights_confirmed: bool = False
 
 
 @app.get("/api/events")
-def get_events(model_id: str):
-    known_unet(model_id)
-    return events.list_events(model_id)
+def get_events():
+    return events.list_events(auth.current())
 
 
-@app.get("/api/events/job")
-def get_event_job():
-    return events.job_state()
+@app.get("/api/events/samples")
+def get_event_samples():
+    """Sample events on the server (ZIPs of xBD image pairs) to try the event upload with."""
+    return events.samples()
 
 
-@app.get("/api/events/{disaster}")
-def get_event(disaster: str, model_id: str):
-    known_unet(model_id)
+@app.post("/api/events")
+def post_event(body: NewEvent):
     try:
-        return events.detail(disaster, model_id)
-    except KeyError:
-        raise HTTPException(404, f"unknown event {disaster}")
+        return events.create(body.model_dump(), auth.current())
+    except events.EventError as e:
+        raise HTTPException(400, str(e))
 
 
-@app.post("/api/events/{disaster}/assess")
-def assess_event(disaster: str, body: EventJob):
-    """Assess up to `limit` tiles of the event that have no result yet, spread over the event (one at a time, in the background)."""
-    known_unet(body.model_id)
+@app.get("/api/events/{eid}")
+def get_event(eid: str):
     try:
-        return events.start(disaster, body.model_id, min(body.limit, 50))
+        return events.get(eid, auth.current())
     except KeyError:
-        raise HTTPException(404, f"unknown event {disaster}")
+        raise HTTPException(404, f"no event {eid}")
+
+
+@app.post("/api/events/{eid}/pairs")
+async def post_event_pairs(eid: str, archive: UploadFile | None = File(None), sample: str = Form("")):
+    """A ZIP of image pairs (one folder per pair, see api/events.py), or the id of a sample event. Every pair is queued for assessment at once."""
+    if sample:
+        try:
+            data = events.sample_bytes(sample)
+        except KeyError:
+            raise HTTPException(404, f"no sample event {sample}")
+    elif archive and archive.filename:
+        if Path(archive.filename).suffix.lower() != ".zip":
+            raise HTTPException(400, "upload the pairs as one .zip file")
+        buf, size = bytearray(), 0
+        while chunk := await archive.read(1 << 20):
+            size += len(chunk)
+            if size > events.MAX_ZIP_BYTES:
+                raise HTTPException(413, f"the ZIP is larger than {events.MAX_ZIP_BYTES >> 20} MB")
+            buf.extend(chunk)
+        data = bytes(buf)
+    else:
+        raise HTTPException(400, "attach a .zip of image pairs, or choose a sample event")
+    try:
+        return events.add_pairs(eid, data, auth.current(), sample or None)
+    except KeyError:
+        raise HTTPException(404, f"no event {eid}")
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except events.EventError as e:
+        raise HTTPException(400, str(e))
+    except policies.PolicyBlocked as e:
+        raise HTTPException(409, str(e))
 
 
 @app.post("/api/assess")

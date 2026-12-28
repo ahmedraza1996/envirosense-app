@@ -8,7 +8,7 @@ see damage on the image and on the street map, raise area alerts, review and exp
 - **Alerts:** area alerts from severely damaged roof, analyst review (confirm / needs information / dismiss, notes), GeoJSON and CSV export,
   situation report, facilities and roads from OpenStreetMap around each alert.
 - **Maps:** image view and street-map view with outlines on pixel edges, north-up images for rotated grids, image opacity slider.
-- **Events:** all tiles of a disaster on one map, ranked.
+- **Events:** an analyst records a disaster and uploads its before/after pairs as one ZIP; every pair is assessed automatically with the approved model, and the event page shows progress and the alerts waiting for review.
 - **Agents:** a report drafter, an incident investigator and an audit assistant (A2A services) that read only through a read-only MCP tool
   server; every number they write is checked against the recorded tool results, and a person accepts, edits or rejects each output. They use
   any OpenAI-compatible language model (see below).
@@ -50,7 +50,14 @@ uv run uvicorn app.api.main:app --host 127.0.0.1 --port 8000  # 6. start
 Open http://127.0.0.1:8000 and pick one of the demo accounts on the sign-in page (password `abc12345`; see `docs/operations.md`).
 To try it, **New assessment → Start from an example** offers the before/after pairs in `demo_set/` with everything filled in; to use your
 own images (GeoTIFF, or PNG/JPEG with corner coordinates) see the parent README, "Try it: example images and your own".
-Uploads work with any before/after pair, for example the folders in `demo_set/`. The **Events** and **Model check** pages compare against the xBD benchmark tiles, so they stay empty (with a note) until the xBD dataset is in `data/`; everything else works without it.
+Uploads work with any before/after pair, for example the folders in `demo_set/`. **Model check** (officers) compares the model with the xBD answer key, so it stays empty (with a note) until the xBD dataset is in `data/`; everything else works without it.
+
+**Events (bulk upload).** **Events → New event** records the disaster once: name, hazard, date, place, where the imagery comes from, its licence, and the rights tick. **Add image pairs** then takes one ZIP (up to 50 pairs, 1 GB); every pair is queued at once and assessed in the background with the approved model, one at a time (about a minute each on a CPU). Nobody starts a batch: the analyst opens a pair when it is ready and reviews its alerts as usual. Layout of the ZIP, one folder per pair:
+```
+block-01/before.tif   block-01/after.tif                          GeoTIFF: the map position is inside the files
+block-02/before.jpg   block-02/after.jpg   block-02/metadata.json  JPEG/PNG: metadata.json gives the corners
+```
+`metadata.json` holds `after_corners` (and `before_corners` if different) as `{"west": .., "south": .., "east": .., "north": ..}` in degrees, and optionally a `name`. `pre`/`post` and xBD's `*_pre_disaster`/`*_post_disaster` names are read too; a pair without a before image is still assessed. Sample ZIPs from xBD's hold split: `uv run --no-sync python app/scripts/make_sample_event.py` writes them to `runs/app/sample_events/`, and the New event and Add image pairs forms then offer them.
 
 Next time only step 6 is needed (Docker Desktop must be running). Tests: `uv run python -m pytest app/tests -q` (they use their own database, `envirosense_test`, made by step 1; without the xBD dataset the 18 tests that compare against it are skipped, with the reason).
 Port 5432 taken by another database? Run step 1 as `ENVIROSENSE_DB_PORT=5441 sh app/scripts/db_docker.sh`.

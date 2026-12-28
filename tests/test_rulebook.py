@@ -65,5 +65,5 @@ def test_documents_and_roles_are_checked_live_not_only_for_existing():
     roles = next(e for e in g3["evidence"] if e["type"] == "live")
     assert roles["status"] == "ok" and "none both manages accounts and reviews" in roles["detail"]
     doc = next(e for e in g3["evidence"] if e["type"] == "document")
-    assert ("placeholder" in doc["detail"]) == (doc["status"] != "ok")
+    assert ("no open placeholders" in doc["detail"]) if doc["status"] == "ok" else ("placeholder" in doc["detail"])   # roles.md is filled in since 28 December
     assert by["AI6"]["evidence"][0]["check"] == "agent_cards_complete" and by["AI6"]["status"] == "met"

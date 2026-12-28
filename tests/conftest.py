@@ -17,7 +17,7 @@ from app.db import engine as dbe
 from app.db import semantic
 
 APP = Path(__file__).resolve().parents[1]
-RESET = ("audit.log, iam.sessions, iam.login_throttle, iam.users, iam.units, ingest.job_steps, ingest.jobs, ingest.uploads, "
+RESET = ("audit.log, iam.sessions, iam.login_throttle, iam.users, iam.units, ingest.job_steps, ingest.jobs, ingest.uploads, ingest.events, "
          "core.alerts, core.assessments, wf.alert_review_events, wf.alert_reviews, wf.approval_requests, sem.model_versions, "
          "gov.check_status, gov.risk_links, gov.risk_signals, gov.risk_proposals, gov.incident_events, gov.incidents, gov.decisions, gov.access_reviews, gov.notifications, agt.output_decisions, agt.claims, agt.steps, agt.runs, "
          "agt.agent_versions, gov.policy_hits, wf.approval_endorsements")

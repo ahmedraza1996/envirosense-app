@@ -12,7 +12,8 @@ A second way to read the demo. For each account: the screens in its left menu, i
 | Menu entry (tabs) | Analyst | Officer | Administrator | Auditor |
 | --- | :-: | :-: | :-: | :-: |
 | My work (To do, Approvals) | To do | To do | ✓ | ✓, co-sign |
-| Assessments, Events, Model check | ✓ | ✓ | – | – |
+| Assessments, Events | ✓ | ✓ | – | – |
+| Model check | – | ✓ | – | – |
 | Incidents | report | report, handle | report, handle | report, read |
 | Oversight (Compliance, Monitoring, Settings) | – | Monitoring | ✓ | ✓ (read) |
 | Risk (Register, To decide, Signals, Policies, Sensors, Framework) | – | – | ✓ | ✓ (read) |
@@ -29,7 +30,7 @@ Every account lands on **My work**: what is waiting for that person now (most ur
 
 Uploads images, runs assessments, and proposes or dismisses alerts. Can't confirm, export or see other districts.
 
-**Menu:** Assessments · Events · Model check · Incidents
+**Menu:** Assessments · Events · Incidents
 
 ### My work
 
@@ -48,14 +49,13 @@ Uploads images, runs assessments, and proposes or dismisses alerts. Can't confir
 - **Governance:** rights and licence required (I1); camera metadata removed (I3); input checks (I2); a person confirms alignment (I4); the system abstains when unsure (P1); alerts start as drafts (A1); proposing is not confirming (H1); a reason to dismiss (H2).
 
 ### Events
-- **You see:** past disasters from the xBD dataset, each with its tiles ranked by severe damage, and the alerts the model would raise.
-- **You do:** pick a disaster → open a tile → see how the model graded a real event.
-- **Governance:** shows the model on real disasters it wasn't trained on.
-
-### Model check
-- **You see:** the model's result next to the xBD answer key for any test tile: **Agreement with xBD labels** and **Accuracy**.
-- **You do:** pick a **Disaster** and a tile → compare the model with the answer key → judge whether to trust it for that kind of hazard.
-- **Governance:** anyone using the model can check how often it's right; weak spots (such as floods) are visible, not hidden.
+- **You see:** the disasters your unit recorded: pairs uploaded, how many are still being assessed, alerts, and how many wait for review or are confirmed.
+- **You do:**
+  - **New event** → name, hazard, date, place, source, licence, the rights tick → **Create event**.
+  - **Add image pairs** → a ZIP with one folder per before/after pair (or a sample event) → **Upload and assess**. Every pair is assessed automatically; nothing to start.
+  - Click a ready pair → review its alerts exactly as in Assessments → **Back to the event**.
+- **You can't:** add pairs to another unit's event, or use a model that isn't approved.
+- **Governance:** source, licence and rights recorded once for the whole event (I1); camera metadata removed from every image (I3); only the approved model runs (P4); alerts start as drafts and need a different officer (A1, H1).
 
 ### Incidents
 - **You see:** incidents in your unit and the units above.
@@ -96,8 +96,14 @@ Everything an analyst does, plus confirms other people's proposals, retracts, ex
 - **You can't:** confirm an alert you proposed yourself.
 - **Governance:** two different people per confirmed alert (H1); every export carries the model version, hashes and limits text, and is logged (E1, E2, A3); a retraction opens an incident (N2); AI numbers are checked and a person decides (AI1–AI10).
 
-### Events · Model check
-- Same as the analyst.
+### Events
+- Same as the analyst, for every unit's events.
+
+### Model check
+- **You see:** the model's result next to the xBD answer key for a test tile it was never trained on: **Agreement with xBD labels** and **Accuracy**.
+- **You do:** pick a **Disaster** and a tile → see where the model is weak (for example flooding) before trusting its alerts of that kind.
+- **Governance:** the people who confirm alerts can see how often the model is right; weak spots are visible, not hidden. Analysts don't get this page: their job is reviewing real events.
+
 
 ### Oversight → Monitoring
 - **You see:** **Live precision**, **Abstained (30 days)**, unusual uploads, **Possible rubber stamps** (confirmations made too fast or without opening the evidence, per reviewer), open incidents.

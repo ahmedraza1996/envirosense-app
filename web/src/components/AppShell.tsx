@@ -21,7 +21,7 @@ export const NAV: NavItem[] = [
   { id: "home", label: "To do", icon: Inbox, group: "My work", show: () => true },
   { id: "assessments", label: "Assessments", icon: Layers, group: "Damage assessment", show: (u) => can(u, "view"), full: true },
   { id: "events", label: "Events", icon: Globe2, group: "Damage assessment", show: (u) => can(u, "view"), full: true },
-  { id: "benchmark", label: "Model check", icon: FlaskConical, group: "Damage assessment", show: (u) => can(u, "view"), full: true },
+  { id: "benchmark", label: "Model check", icon: FlaskConical, group: "Damage assessment", show: (u) => can(u, "view") && can(u, "approve"), full: true },   // officers: where the model is weak, before they trust its alerts
   { id: "compliance", label: "Compliance", icon: ShieldCheck, group: "Governance", show: (u) => can(u, "audit") },
   { id: "registry", label: "Model registry", icon: Cpu, group: "Governance", show: oversee },
   { id: "training", label: "Training", icon: FlaskConical, group: "Governance", show: oversee },

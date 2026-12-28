@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, api, Assessment, bestUnet, Context, EventSummary, ModelInfo, NO_XBD, Reviews, ReviewStatus, Scene, tileNo, titleCase, Upload, User } from "./api";
+import { Alert, api, Assessment, bestUnet, Context, ModelInfo, NO_XBD, Reviews, ReviewStatus, Scene, tileNo, titleCase, Upload, User } from "./api";
 import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
 import ScenePanel from "./components/ScenePanel";
 import UploadDialog from "./components/UploadDialog";
@@ -10,12 +10,12 @@ import { Button, IconButton, Modal, Notice } from "./ui";
 import DamageMap, { MapOptions } from "./components/DamageMap";
 import SummaryPanel from "./components/SummaryPanel";
 import AlertsPanel from "./components/AlertsPanel";
-import EventView, { EventList } from "./components/EventView";
+import EventsPage from "./components/EventView";
 import BuildingInspector from "./components/BuildingInspector";
 
 export type Focus = { x: number; y: number; zoom: number; key: number } | null;
 export type Mode = "area" | "building";
-type Source = "xbd" | "upload" | "events";
+type Source = "xbd" | "upload";
 
 // Area alerts need no building inventory (full-image U-Net); the building check needs xBD outlines.
 const preferred = (models: ModelInfo[], mode: Mode) =>
@@ -25,7 +25,7 @@ const preferred = (models: ModelInfo[], mode: Mode) =>
 
 const pending = (u: Upload) => u.status.state === "queued" || u.status.state === "running";
 
-const SOURCE: Record<string, Source> = { assessments: "upload", events: "events", benchmark: "xbd" };
+const SOURCE: Record<string, Source> = { assessments: "upload", events: "upload", benchmark: "xbd" };
 
 /** The damage-assessment sections (assessments, events, model check) inside the one application frame. */
 export function Workspace({ user, section, visit, onSection, onCrumb }:
@@ -55,8 +55,7 @@ export function Workspace({ user, section, visit, onSection, onCrumb }:
   const [reviews, setReviews] = useState<Reviews | null>(null);
   const [context, setContext] = useState<Context | null>(null);
   const [contextTick, setContextTick] = useState(0);
-  const [events, setEvents] = useState<EventSummary[]>([]);
-  const [eventName, setEventName] = useState<string | null>(null);
+  const [eventId, setEventId] = useState<string | null>(null);
 
   useEffect(() => {
     api.uploads().then((u) => { setUploads(u); setUploadsLoaded(true); }).catch((e) => { setError(String(e)); setUploadsLoaded(true); });
@@ -170,9 +169,7 @@ export function Workspace({ user, section, visit, onSection, onCrumb }:
     if (uploadId === id) { setUploadId(null); setAssessment(null); }
   };
 
-  const loadEvents = () => { const m = bestUnet(models); if (m) api.events(m.id).then(setEvents).catch((e) => setError(String(e))); };
-  useEffect(() => { if (source === "events") loadEvents(); }, [source, models]);
-  const openTile = (pairId: string) => { onSection("benchmark"); setMode("area"); setSceneId(pairId); setSelected(null); setAssessment(null); };
+  const reloadUploads = () => { api.uploads().then(setUploads).catch(() => undefined); };
 
   const building = useMemo(() => assessment?.features.find((f) => f.id === selected) ?? null, [assessment, selected]);
   const zoomTo = (p: { centroid_px: [number, number] }) => setFocus({ x: p.centroid_px[0], y: p.centroid_px[1], zoom: 1, key: Date.now() });
@@ -182,12 +179,13 @@ export function Workspace({ user, section, visit, onSection, onCrumb }:
   useEffect(() => {
     const s = SOURCE[section];
     if (s && s !== source) switchSource(s);
-    if (section === "assessments") { setUploadId(null); setAssessment(null); }
+    if (section === "assessments" || section === "events") { setUploadId(null); setAssessment(null); }
+    if (section === "events") setEventId(null);
   }, [section, visit]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    onCrumb(section === "assessments" ? upload?.name ?? null : section === "events" ? (eventName ? titleCase(eventName) : null)
+    onCrumb(section === "assessments" || section === "events" ? upload?.name ?? null
       : assessment && source === "xbd" ? `${titleCase(assessment.scene.disaster)} · tile ${tileNo(assessment.pair_id)}` : null);
-  }, [section, upload?.name, eventName, assessment?.pair_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [section, upload?.name, assessment?.pair_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mapAndPanel = (message?: string) => (
     <>
@@ -213,11 +211,10 @@ export function Workspace({ user, section, visit, onSection, onCrumb }:
   const created = (u: Upload) => { setDialog(false); setUploads((xs) => [u, ...xs.filter((x) => x.id !== u.id)]); setUploadId(u.id); };
   const dialogEl = dialog && <UploadDialog models={models} onClose={() => setDialog(false)} onCreated={created} />;
 
-  if (section === "events") {
+  if (section === "events" && !upload) {
     return (
-      <div className="work-grid events">
-        <nav className="sidebar" aria-label="Events"><EventList events={events} selected={eventName} onSelect={setEventName} model={bestUnet(models)} note={dataset ? undefined : NO_XBD} /></nav>
-        <EventView disaster={eventName} modelId={bestUnet(models)?.id ?? null} onTile={openTile} onChanged={loadEvents} />
+      <div className="work-page">
+        <EventsPage user={user} eventId={eventId} onEvent={setEventId} onOpenPair={(id) => { reloadUploads(); setUploadId(id); }} onUploadsChanged={reloadUploads} />
       </div>
     );
   }
@@ -251,7 +248,7 @@ export function Workspace({ user, section, visit, onSection, onCrumb }:
   if (!upload) {
     return (
       <div className="work-page">
-        <AssessmentList uploads={uploads} loading={!uploadsLoaded} onOpen={setUploadId} onNew={() => setDialog(true)} />
+        <AssessmentList uploads={uploads.filter((u) => !u.event_id)} loading={!uploadsLoaded} onOpen={setUploadId} onNew={() => setDialog(true)} />
         {dialogEl}
       </div>
     );
@@ -267,7 +264,7 @@ export function Workspace({ user, section, visit, onSection, onCrumb }:
     <div className="work-col">
       <div className="work-head">
         <div className="work-title row">
-          <IconButton icon={ArrowLeft} label="All assessments" onClick={() => setUploadId(null)} />
+          <IconButton icon={ArrowLeft} label={section === "events" ? "Back to the event" : "All assessments"} onClick={() => setUploadId(null)} />
           <div>
             <h1>{upload.name}</h1>
             <p>{titleCase(upload.disaster_type)}{upload.event_date ? ` · event ${upload.event_date}` : ""} · uploaded {upload.created_utc.slice(0, 10)}</p>

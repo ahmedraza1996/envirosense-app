@@ -57,6 +57,7 @@ export interface Upload {
   after_file: string; before_file: string | null; source?: string | null; licence?: string | null; rights_confirmed_by?: string | null;
   input_quality?: InputQuality; privacy?: { removed: string[]; kept: string };
   status: { state: "queued" | "running" | "review" | "done" | "failed"; step?: string; error?: string; assessment_id?: string; alerts?: number };
+  event_id?: string | null;
 }
 
 export type AlignChoice = "auto" | "manual" | "placed" | "after_only";
@@ -97,17 +98,16 @@ export interface Context {
   facilities: Facility[]; alerts: Record<string, AlertContext>;
 }
 
-export interface EventSummary { disaster: string; disaster_type: string; tiles: number; assessed: number; alerts: number; xbd_severe: number }
-export interface EventTile {
-  pair_id: string; tile: string; centre_lat: number; centre_lon: number; xbd_buildings: number; xbd_severe: number;
-  assessed: boolean; rank: number | null; alerts?: number; high?: number; medium?: number; severe_m2?: number; structures?: number;
+/** An event: a disaster an analyst recorded, and the image pairs uploaded for it (api/events.py). */
+export interface EventAlerts { alerts: number; high: number; medium: number; pending: number; proposed: number; confirmed: number; dismissed: number; needs_info: number; retracted: number }
+export interface EventSummary {
+  id: string; name: string; disaster_type: string; event_date: string | null; place: string; source: string; licence: string; unit: string;
+  created_by: string; rights_confirmed_by: string; created_utc: string; pairs: number; processing: number; states: Record<string, number>; alerts: EventAlerts;
 }
-export interface EventJob { state: "idle" | "running" | "done" | "failed"; disaster?: string; done?: number; total?: number; current?: string | null; error?: string }
-export interface EventDetail {
-  disaster: string; model_id: string; tiles: EventTile[]; rank_agreement_with_xbd: number | null; job: EventJob;
-  alerts: { pair_id: string; alert_id: string; severity: "high" | "medium"; severe_m2: number; ring: [number, number][] }[];
-  frames: { pair_id: string; assessed: boolean; ring: [number, number][] }[];
-}
+export interface EventItem { id: string; name: string; status: Upload["status"]; created_utc: string; created_by: string; reviews: Partial<EventAlerts> }
+export interface EventDetail extends EventSummary { items: EventItem[] }
+export interface EventSample { id: string; name: string; about: string; pairs: number | null; disaster_type: string; event_date: string; place: string; source: string; licence: string; mb: number }
+export interface NewEvent { name: string; disaster_type: string; event_date: string; place: string; source: string; licence: string; rights_confirmed: boolean }
 
 export const DISASTER_TYPES = ["earthquake", "fire", "flooding", "wind", "tsunami", "volcano", "other"];
 
@@ -221,11 +221,16 @@ export const api = {
   chooseAlignment: (id: string, choice: AlignChoice) =>
     fetch(`/api/uploads/${id}/alignment/choose`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ choice }) }).then(json<Alignment>),
   confirmAlignment: (id: string) => fetch(`/api/uploads/${id}/alignment/confirm`, { method: "POST" }).then(json<Upload>),
-  events: (model: string) => fetch(`/api/events?model_id=${model}`).then(json<EventSummary[]>),
-  event: (disaster: string, model: string) => fetch(`/api/events/${disaster}?model_id=${model}`).then(json<EventDetail>),
-  assessEvent: (disaster: string, model_id: string, limit: number) =>
-    fetch(`/api/events/${disaster}/assess`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model_id, limit }) }).then(json<EventJob>),
-  eventJob: () => fetch("/api/events/job").then(json<EventJob>),
+  events: () => fetch("/api/events").then(json<EventSummary[]>),
+  event: (id: string) => fetch(`/api/events/${id}`).then(json<EventDetail>),
+  eventSamples: () => fetch("/api/events/samples").then(json<EventSample[]>),
+  createEvent: (e: NewEvent) => fetch("/api/events", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(e) }).then(json<EventDetail>),
+  addEventPairs: (id: string, zip: File | null, sample?: string) => {
+    const f = new FormData();
+    if (zip) f.append("archive", zip);
+    if (sample) f.append("sample", sample);
+    return fetch(`/api/events/${id}/pairs`, { method: "POST", body: f }).then(json<{ added: string[]; skipped: { pair: string; why: string }[]; event: EventDetail }>);
+  },
   imageUrl: (pair_id: string, phase: "pre" | "post") => `/api/scenes/${pair_id}/image/${phase}`,
   cropUrl: (aid: string, fid: string, phase: "pre" | "post") => `/api/assessments/${aid}/features/${fid}/crop/${phase}`,
   geoUrl: (id: string, layer: "pre" | "post" | "damage") => `/api/assessments/${id}/geo/${layer}`,
